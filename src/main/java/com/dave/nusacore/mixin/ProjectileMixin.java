@@ -18,8 +18,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  * Stops a projectile from interacting with a claimed block when its owner has no access.
  *
  * <p>{@code Projectile.mayInteract} and {@code mayBreak} are the vanilla permission points used by arrows, tridents,
- * and dispensed projectiles. A projectile owned by a player is judged as that player; one with no player owner is
- * refused in claims, which also covers dispensers and skeletons.
+ * and dispensed projectiles. A projectile owned by a player is judged as that player; one with no player owner, such
+ * as a projectile fired by a dispenser or a skeleton, cannot interact with a claimed block. Breaking is checked at
+ * the projectile's own position, so an impact projectile cannot break a block inside a claim across a border.
  */
 @Mixin(Projectile.class)
 abstract class ProjectileMixin {

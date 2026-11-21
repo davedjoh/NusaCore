@@ -1,12 +1,14 @@
 package com.dave.nusacore.server.storage;
 
 import com.dave.nusacore.core.cache.ClaimCache;
+import com.dave.nusacore.core.claim.ClaimService;
 import com.dave.nusacore.core.claim.ClaimStore;
 import com.dave.nusacore.core.storage.ClaimRepository;
 import com.dave.nusacore.core.storage.StorageResult;
 import com.dave.nusacore.core.storage.sqlite.SqliteClaimRepository;
 
 import java.nio.file.Path;
+import java.time.Clock;
 import java.util.Objects;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
@@ -26,6 +28,7 @@ final class ClaimStorageSession {
     private final Executor delivery;
     private final ClaimCache cache = new ClaimCache();
     private final ClaimStore store;
+    private final ClaimService service;
     private final CompletableFuture<StorageResult<ClaimRepository.ClaimSnapshot>> load;
 
     /** True once the initial load reported an outcome, successful or not. */
@@ -42,6 +45,7 @@ final class ClaimStorageSession {
         // Cache activation and command replies go to the caller's executor, normally the server thread, never to the
         // storage worker.
         this.store = new ClaimStore(repository, cache, delivery);
+        this.service = new ClaimService(store, Clock.systemUTC());
         // Starting the load only queues it on the storage worker; this constructor does not wait for it.
         this.load = store.load().whenComplete((loaded, loadFailure) -> {
             this.result = loaded;
@@ -58,6 +62,11 @@ final class ClaimStorageSession {
     /** The committed claim view. Reads are cache-only. */
     ClaimStore store() {
         return store;
+    }
+
+    /** Claim rules over this session's store, for commands and protection. */
+    ClaimService service() {
+        return service;
     }
 
     /** The committed claims, for a read path that holds the cache directly. */

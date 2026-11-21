@@ -46,12 +46,38 @@ public final class PermissionNodes {
      */
     public static final String CLAIM_BYPASS = "nusacore.admin.bypass";
 
+    /** Allows opening the read-only claim screen through {@code /menu}. */
+    public static final String MENU_OPEN = "nusacore.menu.open";
+
+    /**
+     * Allows the land HUD chip. Separate from {@link #MENU_OPEN} so a server can hand new players the menu without
+     * turning on a persistent overlay, and so toggling the chip off costs nothing when the node is missing.
+     */
+    public static final String HUD_VIEW = "nusacore.hud.land";
+
+    /** Allows reading the executing player's Scrip balance. */
+    public static final String CURRENCY_BALANCE = "nusacore.currency.balance";
+
+    /** Allows granting Scrip to an online player. */
+    public static final String CURRENCY_ADMIN_GRANT = "nusacore.currency.admin.grant";
+
     private PermissionNodes() {
     }
 
     /** Checks a node for a command source, denying when no provider answers. */
     public static boolean check(CommandSourceStack source, String node) {
         return Permissions.check(source, Objects.requireNonNull(node, "node"), DEFAULT_DENIED);
+    }
+
+    /**
+     * Checks a node for a player entity, denying when no provider answers.
+     *
+     * <p>Protection runs on gameplay callbacks that have a player but no command source, so the same
+     * default-deny fallback has to be reachable from an entity. LuckPerms resolves an entity through its player
+     * adapter, so the node is the same one a command would check.
+     */
+    public static boolean check(net.minecraft.world.entity.Entity entity, String node) {
+        return Permissions.check(entity, Objects.requireNonNull(node, "node"), DEFAULT_DENIED);
     }
 
     /** The message shown when a command is denied because the node is missing. */

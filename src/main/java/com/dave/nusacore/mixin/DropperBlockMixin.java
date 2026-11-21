@@ -16,7 +16,10 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Stops a dropper from pushing items into a claim it is not part of.
+ * Stops a dropper from pushing items across a claim border in either direction.
+ *
+ * <p>A dropper and the block it drops into must be both unclaimed or both in the same claim: a dropper inside a claim
+ * may still drop within it but not out of it, and one outside may not drop into a claim.
  *
  * <p>{@link DropperBlock} overrides {@code dispenseFrom}, so the dispenser mixin does not cover it and this separate
  * injection is required.

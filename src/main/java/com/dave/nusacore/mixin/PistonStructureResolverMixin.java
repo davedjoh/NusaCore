@@ -4,6 +4,7 @@ import com.dave.nusacore.core.claim.ClaimProtection;
 import com.dave.nusacore.server.protection.ProtectionRuntime;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.piston.PistonStructureResolver;
 
@@ -21,8 +22,10 @@ import java.util.List;
  *
  * <p>Vanilla resolves the whole movement before it touches the world, and that resolved plan is exactly what the
  * check needs. Returning {@code false} from {@code resolve} makes the piston behave as if it were blocked, so no
- * block is moved and nothing is dropped. A piston inside one claim may still move blocks within that claim or out of
- * it; a piston outside a claim can never push into one.
+ * block is moved and nothing is dropped. The check covers both ends of the move: every block that leaves its
+ * position and every position it lands on must be both unclaimed or both in the same claim. Without the destination,
+ * a piston just outside a claim could shove an unclaimed block into it, and without the source rule, a piston inside
+ * a claim could shove a claimed block out into the wilderness.
  */
 @Mixin(PistonStructureResolver.class)
 abstract class PistonStructureResolverMixin {
@@ -33,6 +36,10 @@ abstract class PistonStructureResolverMixin {
     @Shadow
     @Final
     private BlockPos pistonPos;
+
+    @Shadow
+    @Final
+    private Direction pushDirection;
 
     @Shadow
     @Final
@@ -48,7 +55,8 @@ abstract class PistonStructureResolverMixin {
             return;
         }
         ClaimProtection protection = ProtectionRuntime.get();
-        if (protection != null && !protection.canPiston(level, pistonPos, toPush, toDestroy)) {
+        if (protection != null
+                && !protection.canPiston(level, pistonPos, pushDirection, toPush, toDestroy)) {
             callback.setReturnValue(false);
         }
     }

@@ -1,8 +1,12 @@
 package com.dave.nusacore.server.storage;
 
+import com.dave.nusacore.core.claim.ClaimProtection;
+import com.dave.nusacore.core.claim.ClaimService;
 import com.dave.nusacore.core.claim.ClaimStore;
+import com.dave.nusacore.core.permission.PermissionNodes;
 import com.dave.nusacore.core.storage.ClaimRepository;
 import com.dave.nusacore.core.storage.StorageResult;
+import com.dave.nusacore.server.protection.ProtectionRuntime;
 
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.minecraft.server.MinecraftServer;
@@ -85,7 +89,7 @@ public final class ClaimStorageLifecycle {
 
     /** Where one server's claim database lives. */
     public static Path databasePath(MinecraftServer server) {
-        return server.getWorldPath(LevelResource.DATA).resolve(DATABASE_FILE_NAME);
+        return server.getWorldPath(LevelResource.ROOT).resolve("data").resolve(DATABASE_FILE_NAME);
     }
 
     /**
@@ -153,6 +157,8 @@ public final class ClaimStorageLifecycle {
      * closing, so a read during shutdown sees no store rather than a closed one.
      */
     static void close() {
+        // Deny before the close drains, so no gameplay check can slip through while the view is being torn down.
+        ProtectionRuntime.denyAll();
         ClaimStorageSession current = session;
         session = null;
         if (current == null) {
@@ -172,6 +178,17 @@ public final class ClaimStorageLifecycle {
     public static Optional<ClaimStore> store() {
         ClaimStorageSession current = session;
         return current == null ? Optional.empty() : Optional.of(current.store());
+    }
+
+    /**
+     * The claim service for the running server, or empty when storage is not open.
+     *
+     * <p>Commands resolve this on every execution rather than holding a service, because an integrated server can
+     * start more than once in one game session and each start has its own store.
+     */
+    public static Optional<ClaimService> claimService() {
+        ClaimStorageSession current = session;
+        return current == null ? Optional.empty() : Optional.of(current.service());
     }
 
     /**
@@ -222,10 +239,26 @@ public final class ClaimStorageLifecycle {
         ClaimStorageSession opened = openWith(opener, database, WORKER_THREAD_NAME, serverThread);
         session = opened;
         if (opened != null) {
+            ProtectionRuntime.install(new ClaimProtection(
+                    opened.cache(),
+                    opened::ready,
+                    player -> PermissionNodes.check(player, PermissionNodes.CLAIM_BYPASS)));
             // Attached after publishing, so a load that already finished is reported rather than seen as stale.
             watch(opened, serverThread);
+        } else {
+            // Storage never opened. Protection must deny rather than treat every chunk as unclaimed.
+            ProtectionRuntime.denyAll();
         }
         return opened;
+    }
+
+    /**
+     * Marks a published session whose storage will never become usable, so a reader can say "unavailable" instead of
+     * "still loading". Protection is flipped to deny-all at the same time.
+     */
+    static void markUnavailable(ClaimStorageSession opened) {
+        opened.store().markUnavailable();
+        ProtectionRuntime.denyAll();
     }
 
     /** Closes a session left behind by a start without a stop, without waiting on its drain. */
@@ -260,10 +293,12 @@ public final class ClaimStorageLifecycle {
         }
         if (failure != null) {
             LOGGER.error("Claim cache could not be loaded from {}: {}", database, failure);
+            markUnavailable(opened);
             return;
         }
         if (result == null) {
             LOGGER.error("Claim load from {} reported neither a result nor a failure", database);
+            markUnavailable(opened);
             return;
         }
         if (result.failed()) {
@@ -271,15 +306,18 @@ public final class ClaimStorageLifecycle {
             if (opening != null && opening.failed()) {
                 LOGGER.error("Claim cache could not be loaded from {}: storage did not open ({} {}); claims stay"
                         + " unavailable for this session", database, opening.failureOrNull(), opening.detail());
+                markUnavailable(opened);
                 return;
             }
             LOGGER.error("Claim cache could not be loaded from {}: {} {}; claims stay unavailable for this session",
                     database, result.failureOrNull(), result.detail());
+            markUnavailable(opened);
             return;
         }
         if (!opened.ready()) {
             LOGGER.error("Claim storage at {} reported a load that did not make it ready; claims stay unavailable",
                     database);
+            markUnavailable(opened);
             return;
         }
         ClaimRepository.ClaimSnapshot snapshot = result.valueOrNull();

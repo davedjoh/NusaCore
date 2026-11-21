@@ -45,7 +45,23 @@ public final class Messages {
     public static final String CLAIM_TRUST_REMOVED = "nusacore.claim.trust.removed";
     public static final String CLAIM_TRUST_NOT_FOUND = "nusacore.claim.trust.not_found";
     public static final String CLAIM_TRUST_SELF = "nusacore.claim.trust.self";
+    public static final String CLAIM_TRUST_SCOPE = "nusacore.claim.trust.scope";
     public static final String CLAIM_PLAYER_NOT_FOUND = "nusacore.claim.player.not_found";
+    public static final String CLAIM_READY_LOADING = "nusacore.claim.ready.loading";
+    public static final String CLAIM_READY_UNAVAILABLE = "nusacore.claim.ready.unavailable";
+    public static final String CLAIM_READY_READY = "nusacore.claim.ready.ready";
+    public static final String CLAIM_OWNED = "nusacore.claim.owned";
+    public static final String CLAIM_OWNED_ADMIN = "nusacore.claim.owned.admin";
+    public static final String CLAIM_OWNED_TRUSTED = "nusacore.claim.owned.trusted";
+    public static final String CLAIM_OWNED_NONE = "nusacore.claim.owned.unclaimed";
+
+    public static final String CURRENCY_BALANCE = "nusacore.currency.balance";
+    public static final String CURRENCY_GRANTED = "nusacore.currency.granted";
+    public static final String CURRENCY_STORAGE_LOADING = "nusacore.currency.storage.loading";
+    public static final String CURRENCY_STORAGE_UNAVAILABLE = "nusacore.currency.storage.unavailable";
+    public static final String CURRENCY_STORAGE_ERROR = "nusacore.currency.storage.error";
+    public static final String CURRENCY_TARGET_OFFLINE = "nusacore.currency.target.offline";
+    public static final String CURRENCY_GRANT_OVERFLOW = "nusacore.currency.grant.overflow";
 
     /** Number of seconds in one lobby countdown, the unit the countdown messages are formatted with. */
     public static final int LOBBY_COUNTDOWN_SECONDS = 5;
@@ -189,23 +205,23 @@ public final class Messages {
     }
 
     /** A player was added to the claim's trusted list. */
-    public static Component claimTrustAdded(String player) {
-        return MessageText.component(CLAIM_TRUST_ADDED, player);
+    public static Component claimTrustAdded() {
+        return MessageText.component(CLAIM_TRUST_ADDED);
     }
 
     /** The player already had every requested permission. */
-    public static Component claimTrustAlready(String player) {
-        return MessageText.component(CLAIM_TRUST_ALREADY, player);
+    public static Component claimTrustAlready() {
+        return MessageText.component(CLAIM_TRUST_ALREADY);
     }
 
     /** A player was removed from the claim's trusted list. */
-    public static Component claimTrustRemoved(String player) {
-        return MessageText.component(CLAIM_TRUST_REMOVED, player);
+    public static Component claimTrustRemoved() {
+        return MessageText.component(CLAIM_TRUST_REMOVED);
     }
 
     /** The player was not trusted on this claim. */
-    public static Component claimTrustNotFound(String player) {
-        return MessageText.component(CLAIM_TRUST_NOT_FOUND, player);
+    public static Component claimTrustNotFound() {
+        return MessageText.component(CLAIM_TRUST_NOT_FOUND);
     }
 
     /** A claim owner cannot trust themselves. */
@@ -213,8 +229,50 @@ public final class Messages {
         return MessageText.component(CLAIM_TRUST_SELF);
     }
 
+    /** The trust scope argument is not one of the supported scopes. */
+    public static Component claimTrustScope() {
+        return MessageText.component(CLAIM_TRUST_SCOPE);
+    }
+
     /** A player name or UUID could not be resolved. */
     public static Component claimPlayerNotFound(String input) {
         return MessageText.component(CLAIM_PLAYER_NOT_FOUND, input);
+    }
+
+    // --- Readiness, kept separate from "this chunk is unclaimed" on purpose ------------------------------------
+
+    /** The claim view has not finished loading, so nothing is known about any chunk yet. */
+    public static Component claimReadyLoading() {
+        return MessageText.component(CLAIM_READY_LOADING);
+    }
+
+    /** Claim storage is unavailable for this session; a chunk's state is unknown, not wilderness. */
+    public static Component claimReadyUnavailable() {
+        return MessageText.component(CLAIM_READY_UNAVAILABLE);
+    }
+
+    /** The claim view is loaded, so an unclaimed chunk really is unclaimed. */
+    public static Component claimReadyReady() {
+        return MessageText.component(CLAIM_READY_READY);
+    }
+
+    /** The chunk is a player's claim. */
+    public static Component claimOwned(String owner) {
+        return MessageText.component(CLAIM_OWNED, owner);
+    }
+
+    /** The chunk is an administrator claim. */
+    public static Component claimOwnedAdmin() {
+        return MessageText.component(CLAIM_OWNED_ADMIN);
+    }
+
+    /** The claim's trusted list, as one line. */
+    public static Component claimOwnedTrusted(String trusted) {
+        return MessageText.component(CLAIM_OWNED_TRUSTED, trusted);
+    }
+
+    /** The chunk is genuinely unclaimed in a loaded claim view. */
+    public static Component claimOwnedNone() {
+        return MessageText.component(CLAIM_OWNED_NONE);
     }
 }

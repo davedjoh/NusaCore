@@ -1,0 +1,348 @@
+package com.dave.nusacore.core.storage.sqlite;
+
+import com.dave.nusacore.core.currency.CurrencyMutation;
+import com.dave.nusacore.core.currency.CurrencyMutationResult;
+import com.dave.nusacore.core.currency.CurrencyReason;
+import com.dave.nusacore.core.currency.CurrencyRepository;
+import com.dave.nusacore.core.storage.StorageFailure;
+import com.dave.nusacore.core.storage.StorageResult;
+import org.sqlite.SQLiteDataSource;
+
+import java.io.File;
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/** SQLite implementation of the integer Scrip wallet and idempotent transaction ledger. */
+public final class SqliteCurrencyRepository implements CurrencyRepository {
+    private static final long CLOSE_TIMEOUT_SECONDS = 10;
+    private final ExecutorService executor;
+    private final AtomicBoolean closed = new AtomicBoolean();
+    private final AtomicBoolean ready = new AtomicBoolean();
+    private final Object shutdownLock = new Object();
+    private final Set<Pending<?>> pending = ConcurrentHashMap.newKeySet();
+    private volatile SQLiteDataSource source;
+    private final CompletableFuture<StorageResult<Path>> openFuture = new CompletableFuture<>();
+
+    private SqliteCurrencyRepository(String threadName) {
+        this(Executors.newSingleThreadExecutor(runnable -> {
+            Thread thread = new Thread(runnable, threadName);
+            thread.setDaemon(true);
+            return thread;
+        }));
+    }
+
+    private SqliteCurrencyRepository(ExecutorService executor) {
+        this.executor = Objects.requireNonNull(executor, "executor");
+    }
+
+    public static SqliteCurrencyRepository open(Path database, String threadName) throws SQLException {
+        Objects.requireNonNull(database, "database");
+        SqliteCurrencyRepository repository = new SqliteCurrencyRepository(threadName);
+        try {
+            repository.prepare(database);
+        } catch (SQLException | RuntimeException failure) {
+            repository.close();
+            throw failure;
+        }
+        repository.openFuture.complete(StorageResult.success(database));
+        return repository;
+    }
+
+    static SqliteCurrencyRepository open(Path database, ExecutorService executor) throws SQLException {
+        Objects.requireNonNull(database, "database");
+        SqliteCurrencyRepository repository = new SqliteCurrencyRepository(executor);
+        try {
+            repository.prepare(database);
+        } catch (SQLException | RuntimeException failure) {
+            repository.close();
+            throw failure;
+        }
+        repository.openFuture.complete(StorageResult.success(database));
+        return repository;
+    }
+
+    public static SqliteCurrencyRepository openAsync(Path database, String threadName) {
+        Objects.requireNonNull(database, "database");
+        SqliteCurrencyRepository repository = new SqliteCurrencyRepository(threadName);
+        repository.submit(() -> {
+            try {
+                repository.prepare(database);
+                return StorageResult.success(database);
+            } catch (SQLException | RuntimeException failure) {
+                StorageResult<Path> result = StorageResult.failure(StorageFailure.FAILURE,
+                        failure.getMessage() == null ? failure.toString() : failure.getMessage());
+                repository.failInitialization();
+                return result;
+            }
+        }, repository.openFuture);
+        return repository;
+    }
+
+    public CompletableFuture<StorageResult<Path>> openFuture() { return openFuture; }
+    public boolean ready() { return ready.get(); }
+
+    /** Stops the worker after asynchronous initialisation failed, without waiting from that worker on itself. */
+    private void failInitialization() {
+        if (closed.compareAndSet(false, true)) {
+            executor.shutdown();
+        }
+    }
+
+    @Override
+    public CompletableFuture<StorageResult<CurrencyRepository.CurrencySnapshot>> loadAll() {
+        return submit(this::loadAllNow).thenApply(result -> {
+            if (result.ok()) ready.set(true);
+            return result;
+        });
+    }
+
+    @Override
+    public CompletableFuture<StorageResult<CurrencyMutationResult>> apply(CurrencyMutation mutation) {
+        Objects.requireNonNull(mutation, "mutation");
+        return submit(() -> applyNow(mutation));
+    }
+
+    @Override
+    public void close() {
+        if (!closed.compareAndSet(false, true)) return;
+        java.util.List<Runnable> queued;
+        synchronized (shutdownLock) {
+            queued = executor.shutdownNow();
+        }
+        for (Runnable task : queued) {
+            if (task instanceof Pending<?> pendingTask) pendingTask.cancel();
+        }
+        try {
+            if (!executor.awaitTermination(CLOSE_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                for (Pending<?> task : pending) task.cancel();
+                executor.shutdownNow();
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            for (Pending<?> task : pending) task.cancel();
+            executor.shutdownNow();
+        }
+    }
+
+    private void prepare(Path database) throws SQLException {
+        Path parent = database.toAbsolutePath().getParent();
+        if (parent != null) {
+            File directory = parent.toFile();
+            if (!directory.isDirectory() && !directory.mkdirs() && !directory.isDirectory()) {
+                throw new SQLException("cannot create currency database directory: " + directory);
+            }
+        }
+        SQLiteDataSource prepared = SqliteDataSourceFactory.create(database);
+        try (Connection connection = prepared.getConnection()) {
+            CurrencySchema.apply(connection);
+        }
+        source = prepared;
+    }
+
+    private StorageResult<CurrencyRepository.CurrencySnapshot> loadAllNow() throws SQLException {
+        Map<UUID, Long> balances = new HashMap<>();
+        List<String> unreadable = new ArrayList<>();
+        try (Connection connection = source.getConnection();
+                Statement statement = connection.createStatement();
+                ResultSet result = statement.executeQuery("SELECT player_uuid, balance FROM currency_wallets")) {
+            while (result.next()) {
+                try {
+                    UUID player = UUID.fromString(result.getString(1));
+                    long balance = result.getLong(2);
+                    if (balance < 0) throw new IllegalArgumentException("negative balance");
+                    balances.put(player, balance);
+                } catch (RuntimeException invalid) {
+                    unreadable.add("wallet row " + result.getString(1) + ": " + invalid.getMessage());
+                }
+            }
+        }
+        return StorageResult.success(new CurrencyRepository.CurrencySnapshot(balances, unreadable));
+    }
+
+    private StorageResult<CurrencyMutationResult> applyNow(CurrencyMutation mutation) throws SQLException {
+        try (Connection connection = source.getConnection()) {
+            connection.setAutoCommit(false);
+            try {
+                CurrencyMutationResult replay = existing(connection, mutation);
+                if (replay != null) {
+                    connection.rollback();
+                    return StorageResult.success(replay);
+                }
+                long before = balance(connection, mutation.playerId());
+                long after;
+                try {
+                    after = Math.addExact(before, mutation.delta());
+                } catch (ArithmeticException overflow) {
+                    connection.rollback();
+                    return StorageResult.success(new CurrencyMutationResult(CurrencyMutationResult.Status.OVERFLOW,
+                            mutation.operationId(), mutation.playerId(), mutation.delta(), before, before));
+                }
+                if (after < 0) {
+                    connection.rollback();
+                    return StorageResult.success(new CurrencyMutationResult(CurrencyMutationResult.Status.INSUFFICIENT_FUNDS,
+                            mutation.operationId(), mutation.playerId(), mutation.delta(), before, before));
+                }
+                upsertBalance(connection, mutation.playerId(), after);
+                insertTransaction(connection, mutation, before, after);
+                connection.commit();
+                return StorageResult.success(new CurrencyMutationResult(CurrencyMutationResult.Status.APPLIED,
+                        mutation.operationId(), mutation.playerId(), mutation.delta(), before, after));
+            } catch (SQLException failure) {
+                connection.rollback();
+                throw failure;
+            }
+        }
+    }
+
+    private static CurrencyMutationResult existing(Connection connection, CurrencyMutation mutation) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(
+                "SELECT player_uuid, delta, reason, reference, occurred_at, balance_before, balance_after"
+                        + " FROM currency_transactions"
+                        + " WHERE operation_id = ?")) {
+            statement.setString(1, mutation.operationId().toString());
+            try (ResultSet result = statement.executeQuery()) {
+                if (!result.next()) return null;
+                boolean same = mutation.playerId().toString().equals(result.getString(1))
+                        && mutation.delta() == result.getLong(2)
+                        && mutation.reason().name().equals(result.getString(3))
+                        && Objects.equals(mutation.reference(), result.getString(4));
+                long before = result.getLong(6);
+                long after = result.getLong(7);
+                return new CurrencyMutationResult(same ? CurrencyMutationResult.Status.REPLAYED
+                                : CurrencyMutationResult.Status.IDEMPOTENCY_CONFLICT,
+                        mutation.operationId(), mutation.playerId(), mutation.delta(), before, after);
+            }
+        }
+    }
+
+    private static long balance(Connection connection, UUID player) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(
+                "SELECT balance FROM currency_wallets WHERE player_uuid = ?")) {
+            statement.setString(1, player.toString());
+            try (ResultSet result = statement.executeQuery()) {
+                return result.next() ? result.getLong(1) : 0L;
+            }
+        }
+    }
+
+    private static void upsertBalance(Connection connection, UUID player, long balance) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(
+                "INSERT INTO currency_wallets(player_uuid, balance) VALUES(?, ?)"
+                        + " ON CONFLICT(player_uuid) DO UPDATE SET balance = excluded.balance")) {
+            statement.setString(1, player.toString());
+            statement.setLong(2, balance);
+            statement.executeUpdate();
+        }
+    }
+
+    private static void insertTransaction(Connection connection, CurrencyMutation mutation, long before, long after)
+            throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(
+                "INSERT INTO currency_transactions(operation_id, player_uuid, delta, balance_before, balance_after,"
+                        + " reason, reference, occurred_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?)")) {
+            statement.setString(1, mutation.operationId().toString());
+            statement.setString(2, mutation.playerId().toString());
+            statement.setLong(3, mutation.delta());
+            statement.setLong(4, before);
+            statement.setLong(5, after);
+            statement.setString(6, mutation.reason().name());
+            statement.setString(7, mutation.reference());
+            statement.setString(8, mutation.occurredAt().toString());
+            statement.executeUpdate();
+        }
+    }
+
+    private <T> CompletableFuture<StorageResult<T>> submit(SqlOperation<T> operation) {
+        CompletableFuture<StorageResult<T>> future = new CompletableFuture<>();
+        if (closed.get()) {
+            future.complete(StorageResult.failure(StorageFailure.CLOSED, "currency storage is closed"));
+            return future;
+        }
+        submit(operation, future);
+        return future;
+    }
+
+    private <T> void submit(SqlOperation<T> operation, CompletableFuture<StorageResult<T>> future) {
+        Pending<T> task = new Pending<>(operation, future);
+        synchronized (shutdownLock) {
+            if (closed.get()) {
+                future.complete(StorageResult.failure(StorageFailure.CLOSED, "currency storage is closed"));
+                return;
+            }
+            pending.add(task);
+            try {
+                executor.execute(task);
+            } catch (RejectedExecutionException rejected) {
+                pending.remove(task);
+                future.complete(StorageResult.failure(StorageFailure.CLOSED, "currency storage is closed"));
+            }
+        }
+    }
+
+    private final class Pending<T> implements Runnable {
+        private final SqlOperation<T> operation;
+        private final CompletableFuture<StorageResult<T>> future;
+        private final AtomicBoolean cancelled = new AtomicBoolean();
+        private volatile boolean started;
+
+        private Pending(SqlOperation<T> operation, CompletableFuture<StorageResult<T>> future) {
+            this.operation = operation;
+            this.future = future;
+        }
+
+        @Override
+        public void run() {
+            synchronized (shutdownLock) {
+                if (cancelled.get() || future.isDone()) {
+                    pending.remove(this);
+                    return;
+                }
+                started = true;
+            }
+            try {
+                if (closed.get()) {
+                    future.complete(StorageResult.failure(StorageFailure.CLOSED, "currency storage is closed"));
+                } else {
+                    future.complete(operation.run());
+                }
+            } catch (SQLException failure) {
+                future.complete(StorageResult.failure(StorageFailure.FAILURE, failure.getMessage()));
+            } catch (RuntimeException failure) {
+                future.complete(StorageResult.failure(StorageFailure.FAILURE, failure.toString()));
+            } finally {
+                pending.remove(this);
+            }
+        }
+
+        private void cancel() {
+            if (cancelled.compareAndSet(false, true)) {
+                future.complete(StorageResult.failure(StorageFailure.CLOSED, started
+                        ? "currency storage closed while operation was running; outcome may be unknown"
+                        : "currency operation cancelled before it ran"));
+                pending.remove(this);
+            }
+        }
+    }
+
+    @FunctionalInterface
+    private interface SqlOperation<T> { StorageResult<T> run() throws SQLException; }
+}

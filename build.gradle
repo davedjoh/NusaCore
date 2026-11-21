@@ -1,5 +1,5 @@
 plugins {
-    id 'net.fabricmc.fabric-loom' version "${loom_version}"
+    id 'net.fabricmc.fabric-loom-remap' version "${loom_version}"
 }
 
 repositories {
@@ -18,13 +18,18 @@ loom {
 
 dependencies {
     minecraft "com.mojang:minecraft:${minecraft_version}"
-    implementation "net.fabricmc:fabric-loader:${loader_version}"
-    implementation "net.fabricmc.fabric-api:fabric-api:${fabric_api_version}"
-    clientImplementation "net.fabricmc.fabric-api:fabric-api:${fabric_api_version}"
-    include(implementation("me.lucko:fabric-permissions-api:${permissions_api_version}"))
+    mappings loom.officialMojangMappings()
+    modImplementation "net.fabricmc:fabric-loader:${loader_version}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:${fabric_api_version}"
+    include(modImplementation("me.lucko:fabric-permissions-api:${permissions_api_version}"))
     include(implementation("org.xerial:sqlite-jdbc:${sqlite_jdbc_version}"))
     testImplementation 'org.junit.jupiter:junit-jupiter:5.14.0'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.14.0'
+    // Test-only. Mockito 5.11 ships byte-buddy 1.14, which cannot instrument class files from Java 25, so the
+    // newer byte-buddy is pinned first. Both stay on the test classpath and never reach the mod jar.
+    testImplementation 'net.bytebuddy:byte-buddy:1.18.16'
+    testImplementation 'net.bytebuddy:byte-buddy-agent:1.18.16'
+    testImplementation 'org.mockito:mockito-core:5.11.0'
 }
 
 processResources {
@@ -35,19 +40,26 @@ processResources {
 }
 
 java {
-    toolchain.languageVersion = JavaLanguageVersion.of(25)
+    toolchain.languageVersion = JavaLanguageVersion.of(21)
     withSourcesJar()
 }
 
 tasks.withType(JavaCompile).configureEach {
-    options.release = 25
+    options.release = 21
     options.encoding = 'UTF-8'
 }
 
 test {
     useJUnitPlatform()
-    dependsOn jar
-    systemProperty 'nusacore.jar', tasks.jar.archiveFile.get().asFile.absolutePath
+    dependsOn remapJar, jar
+    // Expected storage-failure tests belong in the test report, not in the runtime-looking logs/latest.log.
+    systemProperty 'log4j.configurationFile', file('src/test/resources/log4j2-test.xml').absolutePath
+    systemProperty 'nusacore.jar', tasks.remapJar.archiveFile.get().asFile.absolutePath
+    // Unremapped dev jar: the packaged mixins still name their targets with Mojang names, which is what
+    // MixinTargetTest resolves against this Minecraft version.
+    systemProperty 'nusacore.devjar', tasks.jar.archiveFile.get().asFile.absolutePath
     systemProperty 'nusacore.version', project.version
     systemProperty 'nusacore.sqlite.version', sqlite_jdbc_version
+    systemProperty 'nusacore.permissions.version', permissions_api_version
 }
+

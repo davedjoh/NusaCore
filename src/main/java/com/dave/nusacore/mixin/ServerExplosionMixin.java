@@ -49,8 +49,9 @@ abstract class ServerExplosionMixin {
         if (protection == null) {
             return positions;
         }
+        Entity source = ((Explosion) (Object) this).getIndirectSourceEntity();
         return positions.stream()
-                .filter(pos -> protection.canFire(level, pos))
+                .filter(pos -> protection.canFire(level, pos, source))
                 .toList();
     }
 }

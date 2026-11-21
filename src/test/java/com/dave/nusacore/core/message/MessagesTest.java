@@ -15,6 +15,39 @@ class MessagesTest {
     }
 
     @Test
+    void everyMessageConstantIsMapped() throws Exception {
+        for (java.lang.reflect.Field field : Messages.class.getDeclaredFields()) {
+            if (field.getType() != String.class) {
+                continue;
+            }
+            String key = (String) field.get(null);
+            assertNotEquals(key, MessageText.resolve(key),
+                    "Messages." + field.getName() + " has no text in MessageText");
+        }
+    }
+
+    @Test
+    void claimTextUsesThePlaceholdersTheServiceSupplies() {
+        assertEquals("This chunk is claimed by " + "abc.",
+                MessageText.resolve(Messages.CLAIM_OWNED, "abc"));
+        assertEquals("Could not find a player named Notch.",
+                MessageText.resolve(Messages.CLAIM_PLAYER_NOT_FOUND, "Notch"));
+        assertEquals("Trusted here: a, b", MessageText.resolve(Messages.CLAIM_OWNED_TRUSTED, "a, b"));
+
+        for (String key : new String[] {Messages.CLAIM_CREATED, Messages.CLAIM_ALREADY_OWNED,
+                Messages.CLAIM_CHUNK_TAKEN, Messages.CLAIM_NOT_CLAIMED, Messages.CLAIM_NOT_OWNER,
+                Messages.CLAIM_REMOVED, Messages.CLAIM_ADMIN_CREATED, Messages.CLAIM_ADMIN_REMOVED,
+                Messages.CLAIM_TRUST_ADDED, Messages.CLAIM_TRUST_ALREADY, Messages.CLAIM_TRUST_REMOVED,
+                Messages.CLAIM_TRUST_NOT_FOUND, Messages.CLAIM_TRUST_SELF, Messages.CLAIM_TRUST_SCOPE,
+                Messages.CLAIM_STORAGE_UNAVAILABLE, Messages.CLAIM_STORAGE_NOT_READY,
+                Messages.CLAIM_STORAGE_ERROR, Messages.CLAIM_READY_LOADING, Messages.CLAIM_READY_UNAVAILABLE,
+                Messages.CLAIM_READY_READY, Messages.CLAIM_OWNED_NONE}) {
+            String text = MessageText.resolve(key);
+            assertFalse(text.contains("%s"), "no placeholder is supplied for " + key + ": " + text);
+        }
+    }
+
+    @Test
     void lobbyTextIsPlayerFacingAndAsciiOnly() {
         String success = MessageText.resolve(Messages.LOBBY_SUCCESS);
         String noOverworld = MessageText.resolve(Messages.LOBBY_NO_OVERWORLD);

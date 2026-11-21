@@ -17,11 +17,12 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Stops fluid from flowing into a claim from outside it.
+ * Stops fluid from crossing a claim border in either direction.
  *
  * <p>{@code FlowingFluid.spreadTo} is protected and is the one place every spread, including the downward and
- * side-spread paths, reaches. The source position is the neighbour opposite the flow direction, so the check can
- * allow water that is already inside the same claim while denying water that would cross a border.
+ * side-spread paths, reaches. The source position is the neighbour opposite the flow direction, so the check allows
+ * water that stays within one claim or stays in unclaimed ground, and denies any spread from a claim into the
+ * wilderness as well as any spread into a claim or between two claims.
  */
 @Mixin(FlowingFluid.class)
 abstract class FlowingFluidMixin {

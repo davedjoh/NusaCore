@@ -23,6 +23,12 @@ class PermissionNodesTest {
         assertFalse(PermissionNodes.DEFAULT_DENIED);
         // No permission provider is installed in the test runtime, so the fallback decides the result.
         assertFalse(PermissionNodes.check(source(), PermissionNodes.SPAWN_LOBBY));
+        assertEquals("nusacore.menu.open", PermissionNodes.MENU_OPEN);
+        assertFalse(PermissionNodes.check(source(), PermissionNodes.MENU_OPEN));
+        assertEquals("nusacore.currency.balance", PermissionNodes.CURRENCY_BALANCE);
+        assertEquals("nusacore.currency.admin.grant", PermissionNodes.CURRENCY_ADMIN_GRANT);
+        assertFalse(PermissionNodes.check(source(), PermissionNodes.CURRENCY_BALANCE));
+        assertFalse(PermissionNodes.check(source(), PermissionNodes.CURRENCY_ADMIN_GRANT));
     }
 
     @Test

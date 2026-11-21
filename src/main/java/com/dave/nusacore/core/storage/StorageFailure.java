@@ -24,7 +24,10 @@ public enum StorageFailure {
     FAILURE("the storage operation failed"),
 
     /** Storage is closed, or a call was made after the server started stopping. */
-    CLOSED("storage is closed");
+    CLOSED("storage is closed"),
+
+    /** The storage has not completed its initial load, or is unavailable for this session. */
+    NOT_READY("storage is not ready");
 
     private final String description;
 

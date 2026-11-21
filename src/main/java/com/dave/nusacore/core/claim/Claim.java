@@ -99,6 +99,11 @@ public record Claim(
         return trusted.getOrDefault(player, Set.of());
     }
 
+    /** The number of players this claim's owner has trusted. A count, never the names: the HUD line is one line. */
+    public int trustedSize() {
+        return trusted.size();
+    }
+
     /** The trusted players and their permissions, sorted by player UUID. */
     public SortedMap<UUID, Set<TrustedPermission>> trustedSorted() {
         return Collections.unmodifiableSortedMap(new TreeMap<>(trusted));

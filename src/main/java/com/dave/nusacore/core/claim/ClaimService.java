@@ -9,6 +9,7 @@ import java.time.Instant;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -26,9 +27,10 @@ import java.util.function.Supplier;
  *
  * <p>Two kinds of coordination keep those rules true under concurrent requests:
  * <ul>
- *   <li>A per-owner reservation is taken before a create starts and released only after the store future completes.
- *       The store completes after the cache has been activated, so a second request cannot slip into the gap between
- *       the commit and the cache update. Reservations span dimensions because the owner set is not keyed by chunk.</li>
+ *   <li>A per-owner reservation is taken atomically with the cached ownership check before a create starts, and is
+ *       released only after the store future completes. The store completes after the cache has been activated, so a
+ *       second request cannot slip into the gap between the commit and the cache update, or reserve from a stale
+ *       ownership check. Reservations span dimensions because the owner set is not keyed by chunk.</li>
  *   <li>Every mutation of one claim key runs through one serialized tail, so a trust update always reads the claim
  *       the previous update left behind. Without that, two concurrent {@code /trust} calls could each write a copy
  *       that lacks the other player.</li>
@@ -61,6 +63,47 @@ public final class ClaimService {
         return store.findCached(key);
     }
 
+    /**
+     * The state of one chunk for a player: whether claims are loaded, and if so who owns the chunk.
+     *
+     * <p>Readiness is reported separately from ownership on purpose. Before the initial load, or when storage never
+     * opened, the honest answer is "unknown", never "unclaimed": telling a player a chunk is free while the claim view
+     * is missing is exactly the mistake protection refuses to make.
+     */
+    public ChunkState chunkState(ClaimKey key) {
+        Objects.requireNonNull(key, "key");
+        if (store.unavailable()) {
+            return new ChunkState(Messages.CLAIM_READY_UNAVAILABLE, new Object[0], List.of());
+        }
+        if (!store.ready()) {
+            return new ChunkState(Messages.CLAIM_READY_LOADING, new Object[0], List.of());
+        }
+        Claim claim = store.findCached(key).orElse(null);
+        if (claim == null) {
+            return new ChunkState(Messages.CLAIM_OWNED_NONE, new Object[0], List.of());
+        }
+        List<UUID> trusted = List.copyOf(claim.trustedSorted().keySet());
+        if (claim.owner() instanceof ClaimOwner.Player owner) {
+            return new ChunkState(Messages.CLAIM_OWNED, new Object[] {owner.uuid().toString()}, trusted);
+        }
+        return new ChunkState(Messages.CLAIM_OWNED_ADMIN, new Object[0], trusted);
+    }
+
+    /**
+     * One chunk's answer for a player.
+     *
+     * @param messageKey the key in {@link Messages}
+     * @param arguments values for the key's placeholders
+     * @param trusted the trusted players, sorted, empty for an unclaimed chunk or one with no trust
+     */
+    public record ChunkState(String messageKey, Object[] arguments, List<UUID> trusted) {
+        public ChunkState {
+            Objects.requireNonNull(messageKey, "messageKey");
+            arguments = arguments == null ? new Object[0] : arguments.clone();
+            trusted = List.copyOf(trusted);
+        }
+    }
+
     /** True when the player owns a claim anywhere, in any dimension. */
     public boolean ownsAnyClaim(UUID player) {
         Objects.requireNonNull(player, "player");
@@ -81,11 +124,18 @@ public final class ClaimService {
             if (refused != null) {
                 return CompletableFuture.completedFuture(refused);
             }
-            if (ownsAnyClaim(player) || !reserveOwner(player)) {
+            if (!reserveOwnerIfAvailable(player)) {
                 return CompletableFuture.completedFuture(ClaimResult.failure(Messages.CLAIM_ALREADY_OWNED));
             }
             Claim claim = Claim.created(key, ClaimOwner.player(player), clock.instant());
-            CompletableFuture<ClaimResult> result = store.create(claim).thenApply(ClaimService::created);
+            CompletableFuture<ClaimResult> result;
+            try {
+                result = store.create(claim).thenApply(ClaimService::created);
+            } catch (RuntimeException unexpected) {
+                // The reservation must not outlive a request that never produced a future.
+                releaseOwner(player);
+                throw unexpected;
+            }
             result.whenComplete((ignored, failure) -> releaseOwner(player));
             return result;
         });
@@ -166,20 +216,37 @@ public final class ClaimService {
             merged.addAll(existing);
             merged.addAll(permissions);
             if (merged.equals(existing)) {
-                return CompletableFuture.completedFuture(ClaimResult.failure(Messages.CLAIM_TRUST_ALREADY, trusted));
+                return CompletableFuture.completedFuture(ClaimResult.failure(Messages.CLAIM_TRUST_ALREADY));
             }
             Claim updated = claim.withTrust(trusted, merged);
             return store.update(updated).thenApply(result -> result.ok()
-                    ? ClaimResult.success(Messages.CLAIM_TRUST_ADDED, trusted)
+                    ? ClaimResult.success(Messages.CLAIM_TRUST_ADDED)
                     : failed(result));
         });
     }
 
     /** Removes one player from the owner's trusted list, with all of their permissions. */
     public CompletableFuture<ClaimResult> untrust(UUID owner, ClaimKey key, UUID trusted) {
+        return untrust(owner, key, trusted, null);
+    }
+
+    /**
+     * Removes some or all of one trusted player's permissions.
+     *
+     * <p>With {@code permissions == null} the player is removed from the trusted list entirely. With a set, only those
+     * scopes are withdrawn; a player left with no scopes is removed from the list rather than kept as an empty entry,
+     * so the stored trust rows always mean something. Removing a scope the player does not have changes nothing and
+     * reports it.
+     */
+    public CompletableFuture<ClaimResult> untrust(UUID owner, ClaimKey key, UUID trusted,
+            Set<TrustedPermission> permissions) {
         Objects.requireNonNull(owner, "owner");
         Objects.requireNonNull(key, "key");
         Objects.requireNonNull(trusted, "trusted");
+        Set<TrustedPermission> scopes = permissions == null ? null : Set.copyOf(permissions);
+        if (scopes != null && scopes.isEmpty()) {
+            throw new IllegalArgumentException("at least one permission is required");
+        }
         return serialized(key, () -> {
             ClaimResult refused = commonExistingChecks(key);
             if (refused != null) {
@@ -190,12 +257,25 @@ public final class ClaimService {
             if (ownership != null) {
                 return CompletableFuture.completedFuture(ownership);
             }
-            if (!claim.trusted().containsKey(trusted)) {
-                return CompletableFuture.completedFuture(ClaimResult.failure(Messages.CLAIM_TRUST_NOT_FOUND, trusted));
+            Set<TrustedPermission> existing = claim.trustedPermissions(trusted);
+            if (existing.isEmpty()) {
+                return CompletableFuture.completedFuture(ClaimResult.failure(Messages.CLAIM_TRUST_NOT_FOUND));
             }
-            Claim updated = claim.withoutTrust(trusted);
+            Claim updated;
+            if (scopes == null) {
+                updated = claim.withoutTrust(trusted);
+            } else {
+                Set<TrustedPermission> remaining = EnumSet.noneOf(TrustedPermission.class);
+                remaining.addAll(existing);
+                if (!remaining.removeAll(scopes)) {
+                    return CompletableFuture.completedFuture(ClaimResult.failure(Messages.CLAIM_TRUST_NOT_FOUND));
+                }
+                updated = remaining.isEmpty()
+                        ? claim.withoutTrust(trusted)
+                        : claim.withTrust(trusted, remaining);
+            }
             return store.update(updated).thenApply(result -> result.ok()
-                    ? ClaimResult.success(Messages.CLAIM_TRUST_REMOVED, trusted)
+                    ? ClaimResult.success(Messages.CLAIM_TRUST_REMOVED)
                     : failed(result));
         });
     }
@@ -237,8 +317,13 @@ public final class ClaimService {
         return ClaimResult.failure(Messages.CLAIM_NOT_OWNER);
     }
 
-    private boolean reserveOwner(UUID player) {
+    private boolean reserveOwnerIfAvailable(UUID player) {
         synchronized (coordination) {
+            // A create can finish and release its reservation while another request is between these two steps.
+            // Checking under the same lock prevents that request from acting on the ownership state it saw before.
+            if (ownsAnyClaim(player)) {
+                return false;
+            }
             return ownerReservations.add(player);
         }
     }

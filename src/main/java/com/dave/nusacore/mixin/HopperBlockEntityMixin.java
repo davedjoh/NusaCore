@@ -4,7 +4,6 @@ import com.dave.nusacore.core.claim.ClaimProtection;
 import com.dave.nusacore.server.protection.ProtectionRuntime;
 
 import net.minecraft.core.BlockPos;
-import net.minecraft.world.Container;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.Hopper;
@@ -25,6 +24,9 @@ import java.util.List;
  * delegate to it. The check covers the hopper itself, a container directly above it, and any item entities inside its
  * suction box. A hopper outside a claim cannot pull from inside one, and a hopper in one claim cannot pull from
  * another; a hopper inside a claim may still collect from unclaimed ground.
+ *
+ * <p>The item list comes from vanilla's own {@code getItemsAtAndAbove}, so the mixin cannot drift from the positions
+ * the hopper will actually take from.
  */
 @Mixin(HopperBlockEntity.class)
 abstract class HopperBlockEntityMixin {
@@ -37,11 +39,8 @@ abstract class HopperBlockEntityMixin {
         BlockPos hopperPos = BlockPos.containing(hopper.getLevelX(), hopper.getLevelY(), hopper.getLevelZ());
         List<BlockPos> sources = new ArrayList<>();
         sources.add(hopperPos);
-        BlockPos above = hopperPos.above();
-        if (level.getBlockEntity(above) instanceof Container) {
-            sources.add(above);
-        }
-        for (ItemEntity item : level.getEntitiesOfClass(ItemEntity.class, hopper.getSuckAabb())) {
+        sources.add(hopperPos.above());
+        for (ItemEntity item : HopperBlockEntity.getItemsAtAndAbove(level, hopper)) {
             sources.add(item.blockPosition());
         }
         if (!protection.canHopper(level, hopperPos, sources)) {

@@ -2,9 +2,13 @@ package com.dave.nusacore.server;
 
 import com.dave.nusacore.core.config.SpawnConfig;
 import com.dave.nusacore.core.spawn.LobbyService;
+import com.dave.nusacore.server.claim.ClaimCommands;
+import com.dave.nusacore.server.currency.ScripCommands;
+import com.dave.nusacore.server.protection.ProtectionHooks;
 import com.dave.nusacore.server.spawn.LobbyCommand;
 import com.dave.nusacore.server.spawn.LobbyCountdownRuntime;
 import com.dave.nusacore.server.storage.ClaimStorageLifecycle;
+import com.dave.nusacore.server.storage.CurrencyStorageLifecycle;
 
 import com.mojang.brigadier.CommandDispatcher;
 
@@ -32,10 +36,21 @@ public final class NusaCoreServer {
         lobbyCountdown = countdown;
         LobbyCommand<ServerPlayer> lobbyCommand =
                 new LobbyCommand<>(countdown.service(), CommandSourceStack::getPlayer);
-        CommandRegistrationCallback.EVENT.register(
-                (dispatcher, buildContext, selection) -> registerLobby(dispatcher, lobbyCommand));
+        ClaimCommands claimCommands = new ClaimCommands(
+                () -> ClaimStorageLifecycle.claimService().orElse(null));
+        ScripCommands scripCommands = new ScripCommands(
+                () -> CurrencyStorageLifecycle.service().orElse(null));
+        CommandRegistrationCallback.EVENT.register((dispatcher, buildContext, selection) -> {
+            registerLobby(dispatcher, lobbyCommand);
+            claimCommands.register(dispatcher);
+            scripCommands.register(dispatcher);
+        });
+        com.dave.nusacore.server.claim.ClaimMenuRuntime.install();
+        com.dave.nusacore.server.claim.ClaimHudRuntime.install();
+        ProtectionHooks.install();
         // Storage opens on server start, not here, because the world path is only known once a server exists.
         ClaimStorageLifecycle.install();
+        CurrencyStorageLifecycle.install();
     }
 
     /**

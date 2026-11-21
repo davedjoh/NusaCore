@@ -21,7 +21,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Pins the hazard classification in {@link LevelSpawnSurface} against the real 26.2 block registry.
+ * Pins the hazard classification in {@link LevelSpawnSurface} against the real 1.21.11 block registry.
  *
  * <p>The registries are bootstrapped once for this class, which is what makes {@link Blocks} and block state
  * properties readable in a plain test. Each case feeds the block's real collision and fluid data into the pure
@@ -92,7 +92,7 @@ class LevelSpawnSurfaceTest {
                 Blocks.SOUL_CAMPFIRE.defaultBlockState(),
                 Blocks.CANDLE.defaultBlockState().setValue(CandleBlock.LIT, true),
                 Blocks.CANDLE_CAKE.defaultBlockState().setValue(CandleBlock.LIT, true),
-                Blocks.DYED_CANDLE.red().defaultBlockState().setValue(CandleBlock.LIT, true),
+                Blocks.RED_CANDLE.defaultBlockState().setValue(CandleBlock.LIT, true),
                 Blocks.MAGMA_BLOCK.defaultBlockState(),
                 Blocks.CACTUS.defaultBlockState(),
                 Blocks.SWEET_BERRY_BUSH.defaultBlockState(),
@@ -144,3 +144,4 @@ class LevelSpawnSurfaceTest {
                 LevelSpawnSurface.isHazard(state));
     }
 }
+

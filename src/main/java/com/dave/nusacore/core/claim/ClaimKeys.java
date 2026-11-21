@@ -17,10 +17,22 @@ public final class ClaimKeys {
 
     /** The claim key covering {@code pos} in {@code level}. */
     public static ClaimKey at(Level level, BlockPos pos) {
-        return new ClaimKey(
-                level.dimension().location().toString(),
-                pos.getX() >> 4,
-                pos.getZ() >> 4);
+        return at(dimensionOf(level), pos);
+    }
+
+    /** The claim key covering {@code pos} in {@code dimension}. */
+    public static ClaimKey at(String dimension, BlockPos pos) {
+        return new ClaimKey(dimension, pos.getX() >> 4, pos.getZ() >> 4);
+    }
+
+    /**
+     * The persisted dimension identifier of a level.
+     *
+     * <p>Minecraft 26.2 names this {@code ResourceKey#identifier()}; the old {@code location()} name is gone. The
+     * namespaced identifier is what the schema stores, so the same chunk in two dimensions stays two keys.
+     */
+    public static String dimensionOf(Level level) {
+        return level.dimension().identifier().toString();
     }
 
     /** The claim key covering an entity's current block position. */

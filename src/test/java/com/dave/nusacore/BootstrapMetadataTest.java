@@ -35,9 +35,12 @@ class BootstrapMetadataTest {
             assertTrue(DedicatedServerModInitializer.class.isAssignableFrom(NusaCore.class));
             assertNotNull(jar.getEntry("com/dave/nusacore/NusaCore.class"));
             assertNotNull(jar.getEntry("com/dave/nusacore/client/NusaCoreClient.class"));
-            assertEquals("26.2", metadata.getAsJsonObject("depends").get("minecraft").getAsString());
-            assertEquals(">=25", metadata.getAsJsonObject("depends").get("java").getAsString());
-            assertFalse(metadata.has("mixins"));
+            assertEquals("1.21.11", metadata.getAsJsonObject("depends").get("minecraft").getAsString());
+            assertEquals(">=21", metadata.getAsJsonObject("depends").get("java").getAsString());
+            assertEquals(List.of("nusacore.mixins.json"),
+                    metadata.getAsJsonArray("mixins").asList().stream().map(element -> element.getAsString()).toList(),
+                    "the claim protection mixins are declared");
+            assertNotNull(jar.getEntry("nusacore.mixins.json"), "the declared mixin config is packaged");
             assertFalse(metadata.getAsJsonObject("depends").has("voxy"));
             assertFalse(metadata.getAsJsonObject("depends").has("voxyserver"));
             var nested = metadata.getAsJsonArray("jars");
@@ -45,7 +48,7 @@ class BootstrapMetadataTest {
             nested.forEach(element -> nestedFiles.add(element.getAsJsonObject().get("file").getAsString()));
             assertEquals(2, nestedFiles.size(), () -> "nested jars changed: " + nestedFiles);
             String permissions = nestedFiles.stream()
-                    .filter(file -> file.endsWith("fabric-permissions-api-0.7.0.jar"))
+                    .filter(file -> file.endsWith("fabric-permissions-api-" + System.getProperty("nusacore.permissions.version") + ".jar"))
                     .findFirst()
                     .orElseThrow(() -> new AssertionError("the permissions api jar is no longer nested"));
             String sqlite = nestedFiles.stream()
@@ -88,9 +91,14 @@ class BootstrapMetadataTest {
                     .filter(entry -> entry.getName().endsWith(".class"))
                     .filter(entry -> entry.getName().startsWith("com/dave/nusacore/client/"))
                     .forEach(entry -> clientEntries.add(entry.getName()));
-            assertEquals(List.of("com/dave/nusacore/client/NusaCoreClient.class"), clientEntries);
+            assertEquals(0, clientEntries.stream().filter(name -> name.contains("/server/")).count(),
+                     "the client source set must not ship server classes: " + clientEntries);
+            assertTrue(clientEntries.contains("com/dave/nusacore/client/NusaCoreClient.class"), clientEntries.toString());
+            assertTrue(clientEntries.contains("com/dave/nusacore/client/ClaimMenuClient.class"), clientEntries.toString());
+            assertTrue(clientEntries.contains("com/dave/nusacore/client/ClaimMenuScreen.class"), clientEntries.toString());
             assertNotNull(jar.getEntry("com/dave/nusacore/server/spawn/LobbyCommand.class"));
             assertNotNull(jar.getEntry("com/dave/nusacore/core/spawn/LobbyService.class"));
         }
     }
 }
+

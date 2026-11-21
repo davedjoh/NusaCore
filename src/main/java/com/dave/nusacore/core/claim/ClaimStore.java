@@ -33,6 +33,14 @@ public final class ClaimStore {
     private final Executor serverThread;
 
     /**
+     * True when storage is known to be unusable for this session, as opposed to merely still loading.
+     *
+     * <p>The distinction matters for anything that answers a player about a chunk: "still loading" invites a retry,
+     * while "unavailable" means the claim view will not arrive. Neither may ever be reported as unclaimed.
+     */
+    private volatile boolean unavailable;
+
+    /**
      * @param repository the durable store
      * @param cache the committed in-memory view
      * @param serverThread where cache activation and success are delivered, normally
@@ -51,7 +59,22 @@ public final class ClaimStore {
 
     /** True when the initial load finished, so a cache miss really means unclaimed. */
     public boolean ready() {
-        return cache.ready();
+        return cache.ready() && !unavailable;
+    }
+
+    /**
+     * True when storage is known to be unusable for this session, so no load is coming.
+     *
+     * <p>Set by the lifecycle when the database could not be opened. A caller that must tell "still loading" from
+     * "will never load" reads this; a protection check does not need to, because both deny.
+     */
+    public boolean unavailable() {
+        return unavailable;
+    }
+
+    /** Records that storage cannot be used for this session. Only a failed open calls this. */
+    public void markUnavailable() {
+        unavailable = true;
     }
 
     /**

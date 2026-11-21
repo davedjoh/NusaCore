@@ -15,10 +15,12 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Stops a dispenser from firing into a claim it is not part of.
+ * Stops a dispenser from firing across a claim border in either direction.
  *
- * <p>A dispenser has no player actor, so the conservative rule is that its output may not cross a claim border. A
- * dispenser inside a claim may still fire within it or out of it.
+ * <p>A dispenser has no player actor, so the rule is that its output may not cross a claim border. A dispenser and
+ * the block it fires at must be both unclaimed or both in the same claim, so a dispenser inside a claim may still
+ * fire within it but not out of it. Anything the dispenser launches that travels further, such as an arrow, is then
+ * judged again by the projectile mixin at the block it reaches.
  */
 @Mixin(DispenserBlock.class)
 abstract class DispenserBlockMixin {

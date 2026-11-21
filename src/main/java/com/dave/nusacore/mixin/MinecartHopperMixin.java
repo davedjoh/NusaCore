@@ -4,10 +4,10 @@ import com.dave.nusacore.core.claim.ClaimProtection;
 import com.dave.nusacore.server.protection.ProtectionRuntime;
 
 import net.minecraft.core.BlockPos;
-import net.minecraft.world.Container;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.vehicle.minecart.MinecartHopper;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.HopperBlockEntity;
 
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -20,9 +20,9 @@ import java.util.List;
 /**
  * Stops a hopper minecart from collecting items that belong to a claim it is not part of.
  *
- * <p>The minecart's own {@code suckInItems} also collects item entities directly after delegating to
- * {@link net.minecraft.world.level.block.entity.HopperBlockEntity}, so the block-hopper mixin alone would leave that
- * path open.
+ * <p>The minecart's own {@code suckInItems} calls the block-hopper helper first and then, when that returned false,
+ * continues to collect item entities itself. The block-hopper mixin alone would therefore only block half of it, so
+ * this injection cancels the whole method at its head.
  */
 @Mixin(MinecartHopper.class)
 abstract class MinecartHopperMixin {
@@ -37,11 +37,8 @@ abstract class MinecartHopperMixin {
         BlockPos minecartPos = minecart.blockPosition();
         List<BlockPos> sources = new ArrayList<>();
         sources.add(minecartPos);
-        BlockPos above = minecartPos.above();
-        if (level.getBlockEntity(above) instanceof Container) {
-            sources.add(above);
-        }
-        for (ItemEntity item : level.getEntitiesOfClass(ItemEntity.class, minecart.getBoundingBox().inflate(0.25))) {
+        sources.add(minecartPos.above());
+        for (ItemEntity item : HopperBlockEntity.getItemsAtAndAbove(level, minecart)) {
             sources.add(item.blockPosition());
         }
         if (!protection.canHopper(level, minecartPos, sources)) {

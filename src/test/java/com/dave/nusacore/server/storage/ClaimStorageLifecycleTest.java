@@ -3,9 +3,11 @@ package com.dave.nusacore.server.storage;
 import com.dave.nusacore.core.claim.Claim;
 import com.dave.nusacore.core.claim.ClaimKey;
 import com.dave.nusacore.core.claim.ClaimOwner;
+import com.dave.nusacore.core.claim.ClaimProtection;
 import com.dave.nusacore.core.storage.ClaimRepository;
 import com.dave.nusacore.core.storage.StorageFailure;
 import com.dave.nusacore.core.storage.StorageResult;
+import com.dave.nusacore.server.protection.ProtectionRuntime;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -77,6 +79,57 @@ class ClaimStorageLifecycleTest {
 
         serverThread.runAll();
         assertTrue(serverThread.tasks.get() > 0, "the load outcome must be delivered for logging");
+    }
+
+    @Test
+    void startInstallsProtectionThatDeniesUntilTheLoadSucceeds() throws Exception {
+        Path database = directory.resolve("protection.db");
+        GatedInitialisationRepository gated = new GatedInitialisationRepository();
+        RecordingExecutor serverThread = new RecordingExecutor();
+
+        ClaimStorageSession opened = startWith(gated, gated.openFuture(), database, serverThread);
+
+        ClaimProtection beforeLoad = ProtectionRuntime.get();
+        assertNotNull(beforeLoad, "a server start must always install a protection instance");
+        assertFalse(beforeLoad.ready(), "protection must deny while the claim view is still loading");
+        assertNotNull(ClaimStorageLifecycle.claimService().orElse(null),
+                "commands can report 'storage is starting' instead of 'unavailable'");
+
+        gated.openFuture().complete(StorageResult.success(database));
+        assertTrue(gated.loadFinished.await(5, TimeUnit.SECONDS));
+        serverThread.runAll();
+
+        assertTrue(ProtectionRuntime.get().ready(), "protection becomes usable only after the load succeeds");
+        assertTrue(opened.ready());
+    }
+
+    @Test
+    void closeReplacesProtectionWithDenyAll() {
+        Path database = directory.resolve("stopping.db");
+        GatedInitialisationRepository gated = new GatedInitialisationRepository();
+        RecordingExecutor serverThread = new RecordingExecutor();
+        startWith(gated, gated.openFuture(), database, serverThread);
+        gated.openFuture().complete(StorageResult.success(database));
+        serverThread.runAll();
+
+        ClaimStorageLifecycle.close();
+
+        assertNotNull(ProtectionRuntime.get(), "a stopped server keeps a deny-all instance, never null");
+        assertFalse(ProtectionRuntime.get().ready(),
+                "a torn-down claim view must deny rather than treat the world as unclaimed");
+        assertTrue(ClaimStorageLifecycle.claimService().isEmpty(), "no service is published after a stop");
+    }
+
+    @Test
+    void aStorageThatCouldNotOpenLeavesProtectionDenyingAndReportsUnavailable() {
+        ClaimStorageLifecycle.opener = (database, workerThreadName, delivery) -> null;
+
+        ClaimStorageSession opened = ClaimStorageLifecycle.start(directory.resolve("none.db"), Runnable::run);
+
+        assertNull(opened);
+        assertNotNull(ProtectionRuntime.get());
+        assertFalse(ProtectionRuntime.get().ready());
+        assertTrue(ClaimStorageLifecycle.claimService().isEmpty());
     }
 
     @Test
