@@ -45,6 +45,25 @@ public final class Suggestions {
         };
     }
 
+    /**
+     * Suggests values that depend on who is asking.
+     *
+     * <p>Used for a list whose contents are per-player, such as the numbers in {@code /tax list}. The function runs per
+     * keystroke against the committed view, so it must not touch storage.
+     */
+    public static SuggestionProvider<CommandSourceStack> matching(
+            Function<CommandSourceStack, ? extends Collection<String>> values) {
+        return (context, builder) -> {
+            String remaining = builder.getRemainingLowerCase();
+            for (String value : values.apply(context.getSource())) {
+                if (value.toLowerCase(Locale.ROOT).startsWith(remaining)) {
+                    builder.suggest(value);
+                }
+            }
+            return builder.buildFuture();
+        };
+    }
+
     /** Suggests the lower-case names of an enum, which is how the commands parse them. */
     public static SuggestionProvider<CommandSourceStack> enumNames(Class<? extends Enum<?>> type) {
         List<String> names = new ArrayList<>();

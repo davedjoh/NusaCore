@@ -138,6 +138,31 @@ public final class Messages {
     public static final String QUEST_INFO_REWARD = "nusacore.quest.info.reward";
     public static final String QUEST_INFO_POINTS = "nusacore.quest.info.points";
 
+    // --- Tax: results ---------------------------------------------------------
+    public static final String TAX_ISSUED = "nusacore.tax.issued";
+    public static final String TAX_NOTHING_ISSUED = "nusacore.tax.nothing_issued";
+    public static final String TAX_PAID = "nusacore.tax.paid";
+    public static final String TAX_SETTLED = "nusacore.tax.settled";
+    public static final String TAX_ALREADY_PAID = "nusacore.tax.already_paid";
+    public static final String TAX_UNKNOWN_INVOICE = "nusacore.tax.unknown_invoice";
+    public static final String TAX_INSUFFICIENT_FUNDS = "nusacore.tax.insufficient_funds";
+    public static final String TAX_NOT_PAYER = "nusacore.tax.not_payer";
+    public static final String TAX_NOT_CONFIGURED = "nusacore.tax.not_configured";
+    public static final String TAX_NOT_READY = "nusacore.tax.not_ready";
+    public static final String TAX_STORAGE_ERROR = "nusacore.tax.storage.error";
+    public static final String TAX_STORAGE_LOADING = "nusacore.tax.storage.loading";
+    public static final String TAX_STORAGE_UNAVAILABLE = "nusacore.tax.storage.unavailable";
+    public static final String TAX_AMOUNT_INVALID = "nusacore.tax.amount.invalid";
+    public static final String TAX_AUTODEBIT_ON = "nusacore.tax.autodebit.on";
+    public static final String TAX_AUTODEBIT_OFF = "nusacore.tax.autodebit.off";
+    public static final String TAX_AUTODEBIT_RAN = "nusacore.tax.autodebit.ran";
+
+    // --- Tax: views -----------------------------------------------------------
+    public static final String TAX_NONE = "nusacore.tax.none";
+    public static final String TAX_ENTRY = "nusacore.tax.entry";
+    public static final String TAX_SUMMARY = "nusacore.tax.summary";
+    public static final String TAX_SUSPENDED = "nusacore.tax.suspended";
+
     // --- Guild: views -----------------------------------------------------------------------------------------
     public static final String GUILD_INFO_HEADER = "nusacore.guild.info.header";
     public static final String GUILD_INFO_OWNER = "nusacore.guild.info.owner";

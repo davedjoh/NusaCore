@@ -103,6 +103,15 @@ public final class PermissionNodes {
     /** Allows an administrator to define, delete, and grant quest progress. */
     public static final String QUEST_ADMIN = "nusacore.quest.admin";
 
+    /** Allows reading your own tax invoices and what you owe. */
+    public static final String TAX_VIEW = "nusacore.tax.view";
+
+    /** Allows paying your own tax invoices and changing your own autodebit setting. */
+    public static final String TAX_PAY = "nusacore.tax.pay";
+
+    /** Allows issuing due invoices on demand, for an administrator who does not want to wait for a cycle. */
+    public static final String TAX_ADMIN = "nusacore.tax.admin";
+
     private PermissionNodes() {
     }
 

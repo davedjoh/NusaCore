@@ -418,6 +418,42 @@ class ClaimProtectionTest {
         cache.loadAll(List.of(claims));
     }
 
+    // ---------------------------------------------------------------------------------------------------------
+    // Suspension for unpaid asset tax (GQ-047)
+    // ---------------------------------------------------------------------------------------------------------
+
+    @Test
+    void aSuspendedClaimDeniesEvenItsOwnerButNeverSomeoneWithBypass() {
+        ClaimCache suspendedCache = new ClaimCache();
+        suspendedCache.loadAll(List.of(playerClaim()));
+        ClaimProtection suspended = new ClaimProtection(
+                suspendedCache, suspendedCache::ready, player -> player.getUUID().equals(BYPASS),
+                key -> key.equals(new ClaimKey(OVERWORLD, 0, 0)));
+
+        for (ProtectionAction action : ProtectionAction.values()) {
+            assertFalse(suspended.canAccess(OWNER, false, OVERWORLD, INSIDE, action),
+                    "GQ-047: the owner loses interaction too, action " + action);
+            assertFalse(suspended.canAccess(TRUSTED_BUILD, false, OVERWORLD, INSIDE, action));
+            assertTrue(suspended.canAccess(BYPASS, true, OVERWORLD, INSIDE, action),
+                    "only an authorised administrator may act inside a suspended claim");
+        }
+
+        assertTrue(suspended.canAccess(OWNER, false, OVERWORLD, OUTSIDE_EAST, ProtectionAction.BUILD),
+                "suspension is about one claim, not the whole world");
+    }
+
+    @Test
+    void anUnsuspendedClaimKeepsTheOwnerAndTrustedAccess() {
+        ClaimCache liveCache = new ClaimCache();
+        liveCache.loadAll(List.of(playerClaim()));
+        ClaimProtection live = new ClaimProtection(
+                liveCache, liveCache::ready, player -> player.getUUID().equals(BYPASS), key -> false);
+
+        assertTrue(live.canAccess(OWNER, false, OVERWORLD, INSIDE, ProtectionAction.BUILD));
+        assertTrue(live.canAccess(TRUSTED_BUILD, false, OVERWORLD, INSIDE, ProtectionAction.BUILD));
+        assertFalse(live.canAccess(STRANGER, false, OVERWORLD, INSIDE, ProtectionAction.BUILD));
+    }
+
     private static Claim playerClaim() {
         return Claim.created(new ClaimKey(OVERWORLD, 0, 0), ClaimOwner.player(OWNER), CREATED)
                 .withTrust(TRUSTED_BUILD, Set.of(TrustedPermission.BUILD))

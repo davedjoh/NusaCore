@@ -7,6 +7,7 @@ import com.dave.nusacore.core.permission.PermissionNodes;
 import com.dave.nusacore.core.storage.ClaimRepository;
 import com.dave.nusacore.core.storage.StorageResult;
 import com.dave.nusacore.server.protection.ProtectionRuntime;
+import com.dave.nusacore.server.protection.SuspensionRuntime;
 
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.minecraft.server.MinecraftServer;
@@ -242,7 +243,8 @@ public final class ClaimStorageLifecycle {
             ProtectionRuntime.install(new ClaimProtection(
                     opened.cache(),
                     opened::ready,
-                    player -> PermissionNodes.check(player, PermissionNodes.CLAIM_BYPASS)));
+                    player -> PermissionNodes.check(player, PermissionNodes.CLAIM_BYPASS),
+                    SuspensionRuntime::isSuspended));
             // Attached after publishing, so a load that already finished is reported rather than seen as stale.
             watch(opened, serverThread);
         } else {

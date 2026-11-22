@@ -1,8 +1,8 @@
-﻿# NusaCore
+# NusaCore
 
 NusaCore is a client and server mod for **Minecraft Java Edition 1.21.1 on Fabric**. Players install the modpack. The server is authoritative; clients render approved state and send validated requests.
 
-Implemented code: the bootstrap lifecycle, `/lobby`, persistent chunk claims, nearby claim outlines and stick inspection, the Vanilla+ `/menu` screen with land actions, the NusaCore sidebar HUD, the phase-one Scrip wallet/ledger with `/scrip` balance and online-player admin grant, guild core with `/guild`, and the quest engine with `/quest`. The guild tree, referral rewards, tax collection, and claim expiry policy remain unimplemented or deferred. Code presence is not deployment or dedicated-server acceptance.
+Implemented code: the bootstrap lifecycle, `/lobby`, persistent chunk claims, nearby claim outlines and stick inspection, the Vanilla+ `/menu` screen with land actions, the NusaCore sidebar HUD, the phase-one Scrip wallet/ledger with `/scrip` balance and online-player admin grant, guild core with `/guild`, the quest engine with `/quest`, and tax collection with `/tax`. The guild tree, referral rewards, company and transport tax, and claim expiry policy remain unimplemented or deferred. Code presence is not deployment or dedicated-server acceptance.
 
 ## Command conventions
 
@@ -12,7 +12,7 @@ The rule exists because a long argument chain with no completion is a command th
 
 ## Beta launch scope
 
-This is a claims-first beta. The launchable scope is claim protection, `/lobby`, admin `/setlobby`, `/menu`, NusaHUD, `/scrip` balance, admin Scrip grants, and `/guild`. Guild creation is only available once the owner sets a price and a member cap in `config/nusacore-guild.json`; without that file every guild command that needs a setting refuses. Player-to-player selling, dynamic pricing, market/trading, transfers, guild quests, the guild tree, referrals, and tax collection are **not** launch features and must be announced as coming soon.
+This is a claims-first beta. The launchable scope is claim protection, `/lobby`, admin `/setlobby`, `/menu`, NusaHUD, `/scrip` balance, admin Scrip grants, `/guild`, `/quest`, and `/tax`. Guild creation is only available once the owner sets a price and a member cap in `config/nusacore-guild.json`, and tax bills nothing until `config/nusacore-tax.json` supplies a tariff; without those files the commands that need them refuse. Player-to-player selling, dynamic pricing, market/trading, transfers, company tax, transport tax, the guild tree, and referrals are **not** launch features and must be announced as coming soon.
 
 ## Scrip foundation
 
@@ -30,7 +30,7 @@ Not implemented here: referral rewards and qualification, officer roles, the gui
 
 ## Quests
 
-`/quest` implements the quest decisions that are settled. A quest is administrator-created data, not code (GQ-005): `/quest create` stores a definition and adding one never needs a rebuild. A definition counts one activity — a block break, an entity kill, or an administrator grant — up to a target, and pays points, Scrip, and/or items (GQ-006, GQ-008).
+`/quest` implements the quest decisions that are settled. A quest is administrator-created data, not code (GQ-005): `/quest create` stores a definition and adding one never needs a rebuild. A definition counts one activity � a block break, an entity kill, or an administrator grant � up to a target, and pays points, Scrip, and/or items (GQ-006, GQ-008).
 
 A **personal** quest tracks one player and may pay PP, Scrip, items, or any combination. A **guild** quest tracks the guild, must pay GP (GQ-009), and splits one fixed Scrip total and any item pool across eligible contributors by contribution (GQ-030, GQ-032). Eligibility uses a per-quest minimum contribution (GQ-033), so a player who joined one kill before completion takes nothing. `shareItems` chooses between splitting a pool and giving every eligible contributor the full entry, which is what a non-stackable item needs.
 
@@ -41,6 +41,53 @@ Quests live in the economy database beside the wallet and guilds for the same re
 Gameplay feeds the engine through `QuestSignalRuntime`: a block break signals `BLOCK_BREAK`, a player kill signals `ENTITY_KILL`, and queued item rewards are handed out on join. Anything the server does not observe is counted with `/quest grant`, which is honest about being manual.
 
 Not implemented here: quest cycles and resets (the cycle column exists but is always 1), quest selection or acceptance by players, the dynamic item budget of GQ-031, and guild-quest GP spending.
+
+## Tax
+
+`/tax` implements the tax decisions that are settled: asset tax on a claim and clan tax on a guild (GQ-061). Auction
+carries no fee at all (GQ-060), company tax is deferred (GQ-062), and transport tax has a fixed price but no agreed
+mechanism yet (GQ-066), so neither of those exists.
+
+Asset tax follows the confirmed ring (GQ-065, GQ-068): most expensive within 100 m of the lobby, falling to the cheapest
+point at 1 km, flat across the residential belt until the frontier at 2 or 3 km, then sharply expensive and capped. The
+direction is deliberate � cheap land far out means a long walk to the trading centre � and the frontier stops the map
+spreading without limit. Clan tax is a flat recurring charge paid by the owner alone, on top of the one-time creation
+price (GQ-063, GQ-069).
+
+Every price comes from `config/nusacore-tax.json` and nothing has a default; an absent or incomplete file disables
+collection and the log names the missing key. The cycle is 30 days anchored to creation (GQ-051, GQ-058) and grace is
+three days (GQ-059); neither is configurable. An invoice is issued when its cycle elapses with the due date at that same
+instant, so a server that was stopped for a month comes back and issues an invoice that is already late rather than
+handing out free grace.
+
+Invoices live in the economy database beside the wallet, so paying one debits the wallet, writes exactly one ledger row,
+and updates the invoice in a single transaction. A retried payment finds the existing ledger operation and charges
+nothing. Paid tax leaves circulation entirely (GQ-052).
+
+After grace, an unpaid asset invoice suspends its claim: everyone without `nusacore.admin.bypass` loses interaction,
+including the owner and anyone trusted, while movement stays allowed (GQ-047). Settlement restores the claim
+automatically (GQ-048); a partial payment does not (GQ-059). A clan in arrears is never suspended (GQ-053).
+
+Suspension is derived from the committed invoices and the current clock rather than stored as a flag, so a server that
+was stopped for a month comes back with the correct answer. It reaches protection through `SuspensionRuntime` after the
+financial commit; claims themselves stay in their own database, which is why that projection exists at all.
+
+See [`docs/tax-setup.md`](docs/tax-setup.md). Not implemented here: company tax, transport tax, cross-dimension
+billing, reclaim with outstanding debt, and guild disband with arrears.
+
+### Commands
+
+```
+/tax                          your invoices and what you owe
+/tax list                     same, explicit
+/tax pay <number> <amount>    pay towards the invoice at that list position
+/tax autodebit <asset|clan> <on|off>
+/tax issue                    administrator: issue everything that has come due
+```
+
+The invoice number is its position in `/tax list`, and it is what completion suggests. Autodebit is per payer and per
+kind, and once enabled it runs while the payer is offline (GQ-045, GQ-049); insufficient funds leave the invoice unpaid
+and never create a negative balance.
 
 ### Commands
 
@@ -202,7 +249,7 @@ Indirect vectors are covered by narrow mixins, because no callback exposes the a
 | Explosions (TNT, creeper, bed, respawn anchor, end crystal, fireball) | A block inside a claim is destroyed only when a player is attributable through the vanilla owner chain and has `build`. A creeper, a dispenser, or an unattributed explosion destroys nothing inside a claim. |
 | Piston push, pull, and destruction | A moved block's source and landing positions must both be unclaimed or both in the piston's own claim. A piston outside cannot push in; a piston inside cannot push out into the wilderness or into another claim. Blocks a push would destroy follow the same matching-state rule. |
 | Fluid flow | Fluid may flow only from unclaimed ground to unclaimed ground or within one claim. Water from an unclaimed neighbour or another claim does not enter, and a claim's own water does not spill out into the wilderness. |
-| Fire spread and consumption | Fire does not consume blocks inside a claim. A flame inside a claim spreads to nobody: not deeper into the claim, not into the neighbouring wilderness, and not into the claim next door. A flame a player is behind â€” placing fire, a burning trail â€” needs `build` where the block catches fire, so an owner keeps a fireplace, an unlit campfire, and a nether portal. A flame with no player behind it (lightning, lava, mob fire) never enters a claim, and a claimed position never sets an entity alight. |
+| Fire spread and consumption | Fire does not consume blocks inside a claim. A flame inside a claim spreads to nobody: not deeper into the claim, not into the neighbouring wilderness, and not into the claim next door. A flame a player is behind — placing fire, a burning trail — needs `build` where the block catches fire, so an owner keeps a fireplace, an unlit campfire, and a nether portal. A flame with no player behind it (lightning, lava, mob fire) never enters a claim, and a claimed position never sets an entity alight. |
 | Hopper and hopper minecart theft | A hopper outside a claim cannot pull from inside it, including the container above it and item entities in its suction box. A hopper inside may work inside its claim and collect from unclaimed ground. |
 | Dispenser and dropper output | Output may not cross a claim border in either direction: the device and its target must be both unclaimed or both in the same claim. A device inside a claim may fire within it. Projectiles it launches are checked again where they land. |
 | Projectiles (arrows, tridents, dispensed projectiles) | A projectile owned by a player is judged as that player. One with no player owner cannot interact with or break a claimed block. |

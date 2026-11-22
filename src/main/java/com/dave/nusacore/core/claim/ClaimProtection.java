@@ -65,6 +65,7 @@ public final class ClaimProtection {
     private final ClaimCache cache;
     private final BooleanSupplier ready;
     private final Predicate<Entity> bypass;
+    private final Predicate<ClaimKey> suspended;
 
     /**
      * @param cache the committed claim view
@@ -73,9 +74,20 @@ public final class ClaimProtection {
      *     entity so the same predicate answers for a player and for the source entity behind an explosion
      */
     public ClaimProtection(ClaimCache cache, BooleanSupplier ready, Predicate<Entity> bypass) {
+        this(cache, ready, bypass, key -> false);
+    }
+
+    /**
+     * @param suspended whether a claim is suspended for unpaid asset tax (GQ-047). A suspended claim denies every
+     *     interaction for anyone without the bypass node, including its owner and anyone trusted; movement is not
+     *     blocked here because this class is never asked about walking
+     */
+    public ClaimProtection(ClaimCache cache, BooleanSupplier ready, Predicate<Entity> bypass,
+            Predicate<ClaimKey> suspended) {
         this.cache = Objects.requireNonNull(cache, "cache");
         this.ready = Objects.requireNonNull(ready, "ready");
         this.bypass = Objects.requireNonNull(bypass, "bypass");
+        this.suspended = Objects.requireNonNull(suspended, "suspended");
     }
 
     /**
@@ -549,6 +561,11 @@ public final class ClaimProtection {
     private boolean allows(Claim claim, UUID actor, boolean bypasses, ProtectionAction action) {
         if (bypasses) {
             return true;
+        }
+        // GQ-047: a claim suspended for unpaid asset tax denies everyone without the bypass node, owner and trusted
+        // included. Walking through is not decided here, so this never runs for movement.
+        if (suspended.test(claim.key())) {
+            return false;
         }
         if (claim.owner() instanceof ClaimOwner.Player owner && owner.uuid().equals(actor)) {
             return true;

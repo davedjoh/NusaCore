@@ -160,7 +160,32 @@ public final class MessageText {
             Map.entry(Messages.QUEST_INFO_HEADER, "Quest: %s"),
             Map.entry(Messages.QUEST_INFO_PROGRESS, "Progress: %s / %s"),
             Map.entry(Messages.QUEST_INFO_REWARD, "Reward: %s points, %s Scrip"),
-            Map.entry(Messages.QUEST_INFO_POINTS, "Your points: %s | Guild points: %s"));
+            Map.entry(Messages.QUEST_INFO_POINTS, "Your points: %s | Guild points: %s"),
+
+            // --- Tax -------------------------------------------------------------
+            Map.entry(Messages.TAX_ISSUED, "Issued %s tax invoice(s)."),
+            Map.entry(Messages.TAX_NOTHING_ISSUED, "Nothing is due, so no invoice was issued."),
+            Map.entry(Messages.TAX_PAID, "Paid %s Scrip. %s Scrip still owed on cycle %s."),
+            Map.entry(Messages.TAX_SETTLED, "Paid %s Scrip. Cycle %s is settled."),
+            Map.entry(Messages.TAX_ALREADY_PAID, "That invoice is already settled."),
+            Map.entry(Messages.TAX_UNKNOWN_INVOICE, "You have no invoice with that number."),
+            Map.entry(Messages.TAX_INSUFFICIENT_FUNDS, "You need %s Scrip but your wallet does not have it."),
+            Map.entry(Messages.TAX_NOT_PAYER, "That invoice belongs to another player."),
+            Map.entry(Messages.TAX_NOT_CONFIGURED,
+                    "Tax is not configured on this server, so nothing is billed."),
+            Map.entry(Messages.TAX_NOT_READY, "Tax is not available yet."),
+            Map.entry(Messages.TAX_STORAGE_ERROR, "The tax change could not be saved. Nothing was changed."),
+            Map.entry(Messages.TAX_STORAGE_LOADING, "Tax data is still loading. Try again shortly."),
+            Map.entry(Messages.TAX_STORAGE_UNAVAILABLE, "Tax storage is not available. Nothing was changed."),
+            Map.entry(Messages.TAX_AMOUNT_INVALID, "The amount must be 1 or more."),
+            Map.entry(Messages.TAX_AUTODEBIT_ON, "Autodebit is on for %s tax."),
+            Map.entry(Messages.TAX_AUTODEBIT_OFF, "Autodebit is off for %s tax."),
+            Map.entry(Messages.TAX_AUTODEBIT_RAN, "Autodebit settled %s invoice(s)."),
+            Map.entry(Messages.TAX_NONE, "You have no tax invoices."),
+            Map.entry(Messages.TAX_ENTRY, "#%s %s - %s Scrip owed, %s, due %s"),
+            Map.entry(Messages.TAX_SUMMARY, "You owe %s Scrip in total. %s"),
+            Map.entry(Messages.TAX_SUSPENDED,
+                    "A claim is suspended for unpaid tax: it cannot be used until the arrears are cleared."));
 
     private MessageText() {
     }

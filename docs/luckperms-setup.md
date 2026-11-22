@@ -58,6 +58,9 @@ The active permission nodes are listed in
 | `nusacore.quest.list` | `/quest`, `/quest list` | Read-only. Lists the definitions. |
 | `nusacore.quest.info` | `/quest info`, `/quest points` | Read-only. Your progress and PP/GP. |
 | `nusacore.quest.admin` | `/quest create`, `/quest delete`, `/quest grant` | Administrator only. Grants progress by hand. |
+| `nusacore.tax.view` | `/tax`, `/tax list` | Read-only. Your invoices and what you owe. |
+| `nusacore.tax.pay` | `/tax pay`, `/tax autodebit` | Your own invoices only. The payer is checked by the rules. |
+| `nusacore.tax.admin` | `/tax issue` | Administrator only. Issues everything that has come due. |
 
 Behavior that affects how you grant them:
 
@@ -320,6 +323,11 @@ lp group member permission set nusacore.guild.disband true
 # and granting is administrator work and belongs on the staff group only.
 lp group member permission set nusacore.quest.list true
 lp group member permission set nusacore.quest.info true
+
+# Tax: everyone may see and pay their own invoices. Issuing on demand is
+# administrator work.
+lp group member permission set nusacore.tax.view true
+lp group member permission set nusacore.tax.pay true
 ```
 
 `default` may not exist yet on a brand-new install. If
