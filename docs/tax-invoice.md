@@ -4,6 +4,8 @@
 
 **Decision source:** [`guild-quest-planning.md`](guild-quest-planning.md), approved baseline GQ-056 and the settled GQ-042–059 decisions. This brief extracts those decisions, records unresolved gates, and proposes a bounded implementation seam. It does not add gameplay policy.
 
+**Amended 2026-11-23 by GQ-060–067.** The tax scope is now exactly asset, company, clan, and transport (GQ-061). Auction carries no fee at all (GQ-060). Company tax is deferred (GQ-062). Clan tax is owner-only (GQ-063). Asset tax is anchored to the lobby/maincity coordinate that `/lobby` uses and `/setlobby` moves, with the 100 m / 200 m / 1000 m bands named (GQ-065) — **the direction of the curve is still undecided**, so no formula may be implemented from this brief yet. Transport tax is a fixed amount with an undecided mechanism (GQ-066). Gate 1 below is therefore partially answered and gate 2 is unchanged; the rest of the gates still stand.
+
 ## Settled decisions (GQ-042–059)
 
 - **Scope and payer (GQ-042–043):** recurring claim and guild tax belong to the planned v1 system. Claim owner pays claim invoices from their personal Scrip wallet; guild Owner pays guild invoices from their personal wallet. No shared guild treasury.

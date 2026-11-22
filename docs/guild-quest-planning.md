@@ -473,6 +473,68 @@ Istilah berikut dipakai dalam diskusi. PP, GP, dan uang belum dikunci sebagai ko
 - Dampak: Sesuai GQ-047/050, hanya claim dengan tunggakan yang tersisa setelah grace berakhir menjadi suspended; guild tetap dapat digunakan saat overdue sesuai GQ-053.
 - Terbuka: Perlakuan clock/server downtime, nilai tariff/rate/cap dan migrasi claim/guild lama.
 
+### GQ-060: Auction tidak memiliki biaya
+
+- Tanggal: 2026-11-23. Status: Disepakati pengguna.
+- Keputusan: Auction tidak dikenakan ongkos apa pun — tidak ada biaya listing, biaya penjualan, biaya pembatalan, maupun potongan saat penarikan. Tidak ada alasan ledger `AUCTION_*` untuk biaya.
+- Dasar: Pengguna: "ngilangin ongkos auction".
+- Dampak: Auction hanya memindahkan Scrip antar pemain dan memindahkan item; ia bukan tax sink dan bukan sumber Scrip baru. Ini menggantikan asumsi lama bahwa auction punya fee.
+- Terbuka: batas jumlah listing, durasi listing, dan penanganan item yang tidak terjual atau kedaluwarsa.
+
+### GQ-061: Cakupan tax v1 adalah aset, perusahaan, clan, dan transportasi
+
+- Tanggal: 2026-11-23. Status: Disepakati pengguna.
+- Keputusan: Tax v1 hanya terdiri dari empat jenis: (a) tax aset — claim/rumah, (b) tax perusahaan — tambang/toko, (c) tax clan, dan (d) tax transportasi. Tidak ada tax auction (GQ-060) dan tidak ada tax per transaksi.
+- Dasar: Pengguna: "sekarang tax cuman di antara asset (claim rumah), pajak perusahaan (such as bikin tambang/toko), trus pajak clan".
+- Dampak: Daftar ini menjadi batas lingkup. Sebuah fitur baru tidak otomatis menjadi objek tax hanya karena ia menghasilkan uang.
+
+### GQ-062: Tax perusahaan ditunda
+
+- Tanggal: 2026-11-23. Status: Disepakati pengguna.
+- Keputusan: Tax perusahaan (tambang/toko) belum diimplementasikan. Statusnya "coming soon".
+- Dasar: Pengguna: "pajak perusahaan, nanti dulu coming soon".
+- Terbuka: definisi "perusahaan" itu sendiri — entitas apa yang dihitung, bagaimana didaftarkan, siapa pemiliknya, dan apakah tambang dan toko diperlakukan sama.
+
+### GQ-063: Tax clan hanya dibebankan kepada owner
+
+- Tanggal: 2026-11-23. Status: Disepakati pengguna.
+- Keputusan: Tax clan dibebankan hanya kepada owner guild dan dibayar dari wallet pribadi owner. Anggota tidak menanggung bagian apa pun.
+- Dasar: Pengguna: "pajak clan (ini hanya berlaku ke owner)". Sejalan dengan GQ-043 yang sudah menetapkan pembayaran dari wallet pribadi pemilik.
+- Dampak: Konsisten dengan GQ-055 — debt ikut guild saat ownership transfer, dan owner baru menjadi pembayar berikutnya.
+- Terbuka: dasar pengenaan (flat per guild, atau mengikuti jumlah anggota/GP), siklus tagihan, dan apakah tax clan menggantikan atau menambah harga pembuatan guild yang sudah ada di GQ-025.
+
+### GQ-064: Harga jual bulk turun khusus untuk pemain yang menjual
+
+- Tanggal: 2026-11-23. Status: Disepakati pengguna.
+- Keputusan: Ketika seorang pemain menjual barang dalam jumlah besar, harga barang tersebut turun hanya untuk pemain itu. Pemain lain tidak terpengaruh. Efeknya per pasangan (pemain, item), bukan harga global.
+- Dasar: Pengguna: "kalo semisal player menjual barang secara bulk, harga barang tersebut akan turun spesifik hanya untuk player itu saja".
+- Dampak: Memperluas GQ-028. Menjual ke NPC/shop menjadi sumber Scrip baru, dan harga tidak lagi konstanta global per item. Supply/demand menjadi per pemain, sehingga satu pemain tidak bisa merusak harga pemain lain — tetapi juga berarti pasar tidak pernah benar-benar "jenuh" secara server.
+- Terbuka: besar penurunan per unit, apakah harga pulih terhadap waktu dan seberapa cepat, batas bawah harga, apakah efek bertahan setelah restart, dan apakah membeli kembali ikut menaikkan harga.
+
+### GQ-065: Tax aset mengikuti jarak dari lobby/maincity (amandemen GQ-057)
+
+- Tanggal: 2026-11-23. Status: Sebagian disepakati; arah kurva belum.
+- Keputusan: Titik acuan tax aset adalah koordinat maincity, yaitu titik yang dipakai `/lobby` dan diatur oleh `/setlobby`. GQ-057 menyebut "world spawn"; pada implementasi sekarang keduanya adalah titik yang sama, dan keputusan ini menegaskan bahwa yang dimaksud adalah lobby.
+- Skala: 1 blok = 1 meter. Pita yang disebut pengguna: 100 m, 200 m, dan 1000 m. Di luar 1000 m harga tidak berubah lagi dan tetap di harga 1000 m.
+- Arah kurva: **belum disepakati**. Pengguna menyatakan dua hal yang tidak dapat keduanya benar sekaligus: "makin jauh makin murah", dan pada 200 m harga "kurang double dari harga awal" — yang hanya masuk akal bila harga naik terhadap jarak. Perlu konfirmasi sebelum ada implementasi.
+- Kekhawatiran yang diakui: bila jarak jauh lebih murah, pemain akan pindah menjauh dan maincity sepi. Ini konsekuensi langsung dari arah "makin jauh makin murah".
+- Terbuka: arah kurva, harga dasar, bentuk interpolasi antara 100/200/1000 m, apakah claim di luar 1000 m masih boleh dibuat, metrik jarak (horizontal saja atau 3D), lintas dimensi (Nether/End), dan perilaku saat `/setlobby` dipindahkan.
+
+### GQ-066: Tax transportasi memakai harga tetap
+
+- Tanggal: 2026-11-23. Status: Arah disepakati, mekanisme belum.
+- Keputusan: Tax transportasi (misalnya kuda) memakai nominal tetap. Ia tidak mengikuti jarak dan tidak mengikuti nilai aset.
+- Dasar: Pengguna: "pajak transportasi kayak kuda dibikin fixed aja harga nya".
+- Terbuka: mekanismenya belum ditetapkan; pengguna menyatakan belum tahu cara kerjanya. Kandidat yang diajukan: (a) biaya registrasi sekali saat hewan dijadikan milik terdaftar, (b) biaya kandang berulang per hewan, (c) tarif per penggunaan stable/teleport. Rekomendasi: (a) — satu kali, paling sedikit kode, tidak butuh siklus tagihan maupun penagihan offline.
+
+### GQ-067: Easy NPC diusulkan sebagai basis NPC (BELUM disepakati)
+
+- Tanggal: 2026-11-23. Status: Usulan, bukan keputusan.
+- Fakta yang diverifikasi: Easy NPC (repo `MarkusBordihn/BOs-Easy-NPC`, lisensi MIT) tersedia untuk Fabric 1.21.1; versi terakhir 7.21.0 dirilis 2026-11-22. Mod ini butuh terpasang di sisi server dan sisi client. Fiturnya mencakup NPC dengan dialog, trading, dan interaksi.
+- Catatan integrasi: trading bawaan Easy NPC tidak mengetahui Scrip, jadi logika shop, harga per-pemain (GQ-064), dan pencatatan ledger tetap harus berada di NusaCore. Yang dibutuhkan dari Easy NPC adalah entity-nya dan hook interaksi — klik kanan NPC membuka menu NusaCore. Hook ini belum diverifikasi.
+- Alternatif: NPC vanilla (villager atau armor stand) tanpa dependensi baru, tetapi tampilan terbatas; atau entity NPC sendiri di dalam NusaCore dengan kontrol penuh tetapi kerja lebih besar.
+- Terbuka: pilihan mod, dan apakah hook interaksi Easy NPC cukup untuk membuka menu NusaCore.
+
 ## Rekomendasi teknis yang belum disepakati
 
 ### Satu engine, dua scope
@@ -526,6 +588,7 @@ Rekomendasi saat ini: PP, GP dan uang adalah tiga saldo berbeda tanpa konversi i
 16. Transfer langsung Scrip antar pemain pada v1; fitur perdagangan dari GQ-028 tetap dijadwalkan untuk update berikutnya.
 17. GQ-044 sampai GQ-048 menetapkan claim gratis dibuat, pajak tetap berjalan saat pemilik offline, pembayaran manual/autodebit opsional, interaksi non-admin terkunci saat suspended, dan pemulihan otomatis setelah seluruh tunggakan lunas. GQ-049 menetapkan autodebit aktif tetap dicoba saat offline. GQ-050 mengunci invoice + grace period + suspended, GQ-051 menetapkan siklus tetap 30 hari, dan GQ-052 menetapkan tax sink. GQ-057 memilih tax claim berbasis jarak dari spawn dengan tariff/cap server. Masih perlu nilai rate/cap dan formula/metrik, lintas dimensi, perubahan `/setworldspawn`, durasi grace, tagihan pertama, denda, node admin, pengecualian claim administrator, percobaan ulang/prioritas autodebit, cicilan, server mati, otomasi/efek dunia, migrasi claim lama, dan perlakuan unclaim/reclaim.
 18. GQ-053 menetapkan tax guild menunggak tidak men-suspend guild, GQ-054 menetapkan pokok saja tanpa late fee, dan GQ-055 menetapkan debt ikut guild saat transfer ownership serta Owner baru menanggung. Masih perlu batas debt, urutan pelunasan, autodebit setelah transfer, perlakuan disband, perlakuan waktu server mati, dan akumulasi invoice selama overdue.
+19. GQ-060 sampai GQ-067 (2026-11-23) mengubah lingkup tax dan ekonomi: auction tanpa biaya (GQ-060), tax hanya aset/perusahaan/clan/transportasi (GQ-061), tax perusahaan ditunda (GQ-062), tax clan hanya ke owner (GQ-063), harga jual bulk turun per pemain per item (GQ-064), tax aset mengacu ke lobby/maincity dengan pita 100/200/1000 m (GQ-065), tax transportasi harga tetap (GQ-066), dan Easy NPC sebagai usulan basis NPC (GQ-067). Masih terbuka dan menghambat implementasi: **arah kurva tax aset** (GQ-065 — "makin jauh makin murah" bertentangan dengan "200 m kurang double dari harga awal"), nilai dasar dan bentuk interpolasi, apakah claim di luar 1000 m boleh dibuat, metrik jarak dan lintas dimensi, dasar pengenaan tax clan, serta parameter penurunan harga bulk.
 
 ## Earlier proposed implementation order (superseded)
 
