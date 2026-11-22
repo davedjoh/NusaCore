@@ -120,6 +120,7 @@ public final class Messages {
     public static final String QUEST_STORAGE_UNAVAILABLE = "nusacore.quest.storage.unavailable";
     public static final String QUEST_NO_MATCH = "nusacore.quest.no_match";
     public static final String QUEST_UNKNOWN = "nusacore.quest.unknown";
+    public static final String QUEST_AMBIGUOUS = "nusacore.quest.ambiguous";
     public static final String QUEST_TITLE_INVALID = "nusacore.quest.title.invalid";
     public static final String QUEST_TARGET_INVALID = "nusacore.quest.target.invalid";
     public static final String QUEST_REWARD_INVALID = "nusacore.quest.reward.invalid";

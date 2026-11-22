@@ -12,6 +12,7 @@ import com.dave.nusacore.core.storage.sqlite.QuestSchema;
 import com.dave.nusacore.core.storage.sqlite.SqliteDataSourceFactory;
 import com.dave.nusacore.core.storage.sqlite.SqliteQuestRepository;
 
+import com.mojang.authlib.GameProfile;
 import com.mojang.brigadier.CommandDispatcher;
 
 import me.lucko.fabric.api.permissions.v0.PermissionCheckEvent;
@@ -116,8 +117,8 @@ class QuestCommandsTest {
 
         for (String command : List.of("quest", "quest list", "quest info", "quest points",
                 "quest create personal block_break 5 0 100 0 Kill",
-                "quest delete 11111111-1111-1111-1111-111111111111",
-                "quest grant bob 11111111-1111-1111-1111-111111111111 1")) {
+                "quest delete Kill",
+                "quest grant bob 1 Kill")) {
             RecordingSource each = new RecordingSource();
             assertEquals(0, execute(command, each), command);
             assertEquals(List.of(text(Messages.NO_PERMISSION)), each.messages, command);
@@ -150,13 +151,13 @@ class QuestCommandsTest {
         run("quest create personal admin 3 0 250 0 Ship it");
         UUID questId = service.definitions().get(0).id();
 
-        RecordingSource completed = run("quest grant alice " + questId + " 3");
+        RecordingSource completed = run("quest grant alice 3 Ship it");
 
         assertEquals(List.of(text(Messages.QUEST_COMPLETED, "Ship it")), completed.messages);
         assertEquals(1_250, wallet(OWNER), "1000 seeded + 250 reward, paid once on completion");
         assertTrue(service.progress(questId, OWNER).rewarded());
 
-        RecordingSource again = run("quest grant alice " + questId + " 1");
+        RecordingSource again = run("quest grant alice 1 Ship it");
         assertEquals(List.of(text(Messages.QUEST_ALREADY_REWARDED, "Ship it")), again.messages);
         assertEquals(1_250, wallet(OWNER), "a second grant must not pay again");
     }
@@ -167,7 +168,7 @@ class QuestCommandsTest {
         grant(PermissionNodes.QUEST_ADMIN, PermissionNodes.QUEST_INFO);
         run("quest create personal admin 3 0 250 0 Ship it");
         UUID questId = service.definitions().get(0).id();
-        run("quest grant alice " + questId + " 3");
+        run("quest grant alice 3 Ship it");
 
         RecordingSource info = run("quest info");
         assertEquals(List.of(text(Messages.QUEST_INFO_HEADER, "Ship it"),
@@ -179,13 +180,29 @@ class QuestCommandsTest {
     }
 
     @Test
+    void everyArgumentWithAKnownValueSetSuggestsIt() throws Exception {
+        setUp();
+        grant(PermissionNodes.QUEST_ADMIN, PermissionNodes.QUEST_LIST);
+
+        // Brigadier sorts completions by text, so the expectation is alphabetical, not declaration order.
+        assertEquals(List.of("guild", "personal"), suggestions("quest create "));
+        assertEquals(List.of("admin", "block_break", "entity_kill"), suggestions("quest create personal "));
+
+        run("quest create personal admin 3 0 250 0 Ship it");
+
+        assertEquals(List.of("Ship it"), suggestions("quest delete "), "delete suggests defined titles");
+        assertEquals(List.of("alice", "bob"), suggestions("quest grant "), "grant suggests online players");
+        assertEquals(List.of("Ship it"), suggestions("quest grant alice 1 "), "grant suggests titles");
+    }
+
+    @Test
     void deletingAQuestRemovesItFromTheView() throws Exception {
         setUp();
         grant(PermissionNodes.QUEST_ADMIN, PermissionNodes.QUEST_LIST);
         run("quest create personal admin 1 0 10 0 Temporary");
         UUID questId = service.definitions().get(0).id();
 
-        RecordingSource deleted = run("quest delete " + questId);
+        RecordingSource deleted = run("quest delete Temporary");
         assertEquals(List.of(text(Messages.QUEST_DELETED)), deleted.messages);
         assertTrue(service.definitions().isEmpty());
 
@@ -237,13 +254,16 @@ class QuestCommandsTest {
         ServerPlayer alice = mock(ServerPlayer.class);
         when(alice.getUUID()).thenReturn(OWNER);
         when(alice.getName()).thenReturn(Component.literal("alice"));
+        when(alice.getGameProfile()).thenReturn(new GameProfile(OWNER, "alice"));
         ServerPlayer bob = mock(ServerPlayer.class);
         when(bob.getUUID()).thenReturn(MEMBER);
         when(bob.getName()).thenReturn(Component.literal("bob"));
+        when(bob.getGameProfile()).thenReturn(new GameProfile(MEMBER, "bob"));
         when(players.getPlayerByName("alice")).thenReturn(alice);
         when(players.getPlayerByName("bob")).thenReturn(bob);
         when(players.getPlayer(OWNER)).thenReturn(alice);
         when(players.getPlayer(MEMBER)).thenReturn(bob);
+        when(players.getPlayers()).thenReturn(List.of(alice, bob));
 
         commands = new QuestCommands(() -> service, () -> null, source -> actor, source -> server);
         commands.register(dispatcher);
@@ -280,6 +300,14 @@ class QuestCommandsTest {
 
     private int execute(String command, RecordingSource source) throws Exception {
         return dispatcher.execute(command, stack(source));
+    }
+
+    /** The tab-completion the client would show after typing {@code command}. */
+    private List<String> suggestions(String command) throws Exception {
+        var parsed = dispatcher.parse(command, stack(new RecordingSource()));
+        return dispatcher.getCompletionSuggestions(parsed).join().getList().stream()
+                .map(com.mojang.brigadier.suggestion.Suggestion::getText)
+                .toList();
     }
 
     private static void grant(String... nodes) {

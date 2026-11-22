@@ -12,6 +12,7 @@ import com.dave.nusacore.core.storage.sqlite.GuildSchema;
 import com.dave.nusacore.core.storage.sqlite.SqliteDataSourceFactory;
 import com.dave.nusacore.core.storage.sqlite.SqliteGuildRepository;
 
+import com.mojang.authlib.GameProfile;
 import com.mojang.brigadier.CommandDispatcher;
 
 import me.lucko.fabric.api.permissions.v0.PermissionCheckEvent;
@@ -223,6 +224,20 @@ class GuildCommandsTest {
     }
 
     @Test
+    void playerAndGuildArgumentsSuggestWhatExists() throws Exception {
+        setUp(true);
+        grant(PermissionNodes.GUILD_CREATE, PermissionNodes.GUILD_INFO);
+
+        assertEquals(List.of("alice", "bob"), suggestions("guild invite "), "invite suggests online players");
+        assertEquals(List.of("alice", "bob"), suggestions("guild kick "), "kick suggests online players");
+
+        run("guild create Nusa");
+
+        assertEquals(List.of("Nusa"), suggestions("guild info "), "info suggests existing guilds");
+        assertEquals(List.of("Nusa"), suggestions("guild accept "), "accept suggests existing guilds");
+    }
+
+    @Test
     void anUnconfiguredServerRefusesCreationAndNamesTheMissingSetting() throws Exception {
         setUp(false);
         grant(PermissionNodes.GUILD_CREATE);
@@ -265,13 +280,16 @@ class GuildCommandsTest {
         ServerPlayer alice = mock(ServerPlayer.class);
         when(alice.getUUID()).thenReturn(OWNER);
         when(alice.getName()).thenReturn(Component.literal("alice"));
+        when(alice.getGameProfile()).thenReturn(new GameProfile(OWNER, "alice"));
         ServerPlayer bob = mock(ServerPlayer.class);
         when(bob.getUUID()).thenReturn(MEMBER);
         when(bob.getName()).thenReturn(Component.literal("bob"));
+        when(bob.getGameProfile()).thenReturn(new GameProfile(MEMBER, "bob"));
         when(players.getPlayerByName("alice")).thenReturn(alice);
         when(players.getPlayerByName("bob")).thenReturn(bob);
         when(players.getPlayer(OWNER)).thenReturn(alice);
         when(players.getPlayer(MEMBER)).thenReturn(bob);
+        when(players.getPlayers()).thenReturn(List.of(alice, bob));
 
         commands = new GuildCommands(() -> service, source -> actor, source -> server);
         commands.register(dispatcher);
@@ -308,6 +326,14 @@ class GuildCommandsTest {
 
     private int execute(String command, RecordingSource source) throws Exception {
         return dispatcher.execute(command, stack(source));
+    }
+
+    /** The tab-completion the client would show after typing {@code command}. */
+    private List<String> suggestions(String command) throws Exception {
+        var parsed = dispatcher.parse(command, stack(new RecordingSource()));
+        return dispatcher.getCompletionSuggestions(parsed).join().getList().stream()
+                .map(com.mojang.brigadier.suggestion.Suggestion::getText)
+                .toList();
     }
 
     private static void grant(String... nodes) {

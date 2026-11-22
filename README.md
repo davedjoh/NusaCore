@@ -2,7 +2,13 @@
 
 NusaCore is a client and server mod for **Minecraft Java Edition 1.21.1 on Fabric**. Players install the modpack. The server is authoritative; clients render approved state and send validated requests.
 
-Implemented code: the bootstrap lifecycle, `/lobby`, persistent chunk claims, nearby claim outlines and stick inspection, the Vanilla+ `/menu` screen with land actions, the NusaCore sidebar HUD, the phase-one Scrip wallet/ledger with `/scrip` balance and online-player admin grant, and guild core with `/guild`. Guild quests, the guild tree, GP, referral rewards, tax collection, and claim expiry policy remain unimplemented or deferred. Code presence is not deployment or dedicated-server acceptance.
+Implemented code: the bootstrap lifecycle, `/lobby`, persistent chunk claims, nearby claim outlines and stick inspection, the Vanilla+ `/menu` screen with land actions, the NusaCore sidebar HUD, the phase-one Scrip wallet/ledger with `/scrip` balance and online-player admin grant, guild core with `/guild`, and the quest engine with `/quest`. The guild tree, referral rewards, tax collection, and claim expiry policy remain unimplemented or deferred. Code presence is not deployment or dedicated-server acceptance.
+
+## Command conventions
+
+Every command argument whose accepted values are a known, finite set **must** suggest them, so a player never has to remember an enum name, a guild name, a quest title, or a player's exact spelling. The providers live in `server/command/Suggestions`; a new command that takes an enumerated value, a player name, or an entity created by an earlier command is expected to use them and to cover it with a completion assertion.
+
+The rule exists because a long argument chain with no completion is a command that gets typed wrong, and the failure is silent: the player re-reads help instead of playing.
 
 ## Beta launch scope
 
@@ -35,6 +41,19 @@ Quests live in the economy database beside the wallet and guilds for the same re
 Gameplay feeds the engine through `QuestSignalRuntime`: a block break signals `BLOCK_BREAK`, a player kill signals `ENTITY_KILL`, and queued item rewards are handed out on join. Anything the server does not observe is counted with `/quest grant`, which is honest about being manual.
 
 Not implemented here: quest cycles and resets (the cycle column exists but is always 1), quest selection or acceptance by players, the dynamic item budget of GQ-031, and guild-quest GP spending.
+
+### Commands
+
+```
+/quest                                      list the definitions
+/quest info                                 your progress on each quest
+/quest points                               your PP and your guild's GP
+/quest create <scope> <kind> <target> <points> <scrip> <minContribution> <title...>
+/quest delete <title...>
+/quest grant <player> <amount> <title...>
+```
+
+A quest is referred to by its **title**, not its id, because the title is what `/quest list` showed the player. Every argument with a known value set completes: `scope` and `kind` suggest their enum names, `player` suggests online players, and the quest argument suggests the titles that exist. A title shared by two quests is refused rather than guessed, because acting on the wrong quest would delete progress or pay the wrong reward.
 
 ## NusaHUD sidebar
 

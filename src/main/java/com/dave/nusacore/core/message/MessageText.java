@@ -141,7 +141,9 @@ public final class MessageText {
             Map.entry(Messages.QUEST_STORAGE_LOADING, "Quests are still loading. Try again shortly."),
             Map.entry(Messages.QUEST_STORAGE_UNAVAILABLE, "Quest storage is not available. Nothing was changed."),
             Map.entry(Messages.QUEST_NO_MATCH, "That activity does not advance any active quest."),
-            Map.entry(Messages.QUEST_UNKNOWN, "No quest has that id."),
+            Map.entry(Messages.QUEST_UNKNOWN, "No quest is titled %s."),
+            Map.entry(Messages.QUEST_AMBIGUOUS,
+                    "More than one quest is titled %s. Rename one before using it here."),
             Map.entry(Messages.QUEST_TITLE_INVALID,
                     "Use /quest create <personal|guild> <block_break|entity_kill|admin> <title> <target>"
                             + " <points> <scrip>."),

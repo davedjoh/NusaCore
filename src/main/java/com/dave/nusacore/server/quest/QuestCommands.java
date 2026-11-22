@@ -16,6 +16,7 @@ import com.dave.nusacore.core.quest.QuestReward;
 import com.dave.nusacore.core.quest.QuestScope;
 import com.dave.nusacore.core.quest.QuestService;
 import com.dave.nusacore.server.claim.PlayerIdentityResolver;
+import com.dave.nusacore.server.command.Suggestions;
 
 import com.mojang.brigadier.Command;
 import com.mojang.brigadier.CommandDispatcher;
@@ -89,8 +90,10 @@ public final class QuestCommands {
                 .then(literal("points").executes(this::points))
                 .then(createNode())
                 .then(literal("delete")
-                        .then(word("questId", context -> delete(context,
-                                StringArgumentType.getString(context, "questId")))))
+                        .then(text("title")
+                                .suggests(Suggestions.questTitles(quests))
+                                .executes(context -> delete(context,
+                                        StringArgumentType.getString(context, "title")))))
                 .then(grantNode());
     }
 
@@ -98,11 +101,14 @@ public final class QuestCommands {
     private LiteralArgumentBuilder<CommandSourceStack> createNode() {
         return literal("create")
                 .then(word("scope")
+                        .suggests(Suggestions.enumNames(QuestScope.class))
                         .then(word("kind")
+                                .suggests(Suggestions.enumNames(QuestObjectiveKind.class))
                                 .then(integer("target")
                                         .then(longArg("points")
                                                 .then(longArg("scrip")
                                                         .then(longArg("minContribution")
+                                                                .suggests(Suggestions.of(() -> List.of("0")))
                                                                 .then(text("title",
                                                                         this::createFromContext))))))));
     }
@@ -118,15 +124,18 @@ public final class QuestCommands {
                 LongArgumentType.getLong(context, "minContribution"));
     }
 
-    /** {@code /quest grant <player> <questId> <amount>}. */
+    /** {@code /quest grant <player> <amount> <title...>}. */
     private LiteralArgumentBuilder<CommandSourceStack> grantNode() {
         return literal("grant")
                 .then(word("player")
-                        .then(word("questId")
-                                .then(integer("amount", context -> grant(context,
-                                        StringArgumentType.getString(context, "player"),
-                                        StringArgumentType.getString(context, "questId"),
-                                        IntegerArgumentType.getInteger(context, "amount"))))));
+                        .suggests(Suggestions.onlinePlayers(serverOf))
+                        .then(integer("amount")
+                                .then(text("title")
+                                        .suggests(Suggestions.questTitles(quests))
+                                        .executes(context -> grant(context,
+                                                StringArgumentType.getString(context, "player"),
+                                                IntegerArgumentType.getInteger(context, "amount"),
+                                                StringArgumentType.getString(context, "title"))))));
     }
 
     // ---------------------------------------------------------------------------------------------------------
@@ -247,7 +256,7 @@ public final class QuestCommands {
         return Command.SINGLE_SUCCESS;
     }
 
-    private int delete(CommandContext<CommandSourceStack> context, String questIdText) {
+    private int delete(CommandContext<CommandSourceStack> context, String title) {
         CommandSourceStack source = context.getSource();
         if (!require(source, PermissionNodes.QUEST_ADMIN)) return 0;
         QuestService service = quests.get();
@@ -257,18 +266,16 @@ public final class QuestCommands {
             source.sendFailure(Messages.playersOnly());
             return 0;
         }
-        Optional<UUID> questId = parseUuid(questIdText);
-        if (questId.isEmpty()) {
-            source.sendFailure(MessageText.component(Messages.QUEST_UNKNOWN));
-            return 0;
+        Optional<QuestDefinition> resolved = resolveQuest(service, source, title);
+        if (resolved.isEmpty()) {
+            return Command.SINGLE_SUCCESS;
         }
-        service.apply(new QuestRequest.Delete(actor, questId.get())).whenComplete((result, failure) ->
+        service.apply(new QuestRequest.Delete(actor, resolved.get().id())).whenComplete((result, failure) ->
                 deliver(source, () -> report(source, result, failure)));
         return Command.SINGLE_SUCCESS;
     }
 
-    private int grant(CommandContext<CommandSourceStack> context, String playerName, String questIdText,
-            long amount) {
+    private int grant(CommandContext<CommandSourceStack> context, String playerName, long amount, String title) {
         CommandSourceStack source = context.getSource();
         if (!require(source, PermissionNodes.QUEST_ADMIN)) return 0;
         QuestService service = quests.get();
@@ -278,23 +285,46 @@ public final class QuestCommands {
             source.sendFailure(Messages.playersOnly());
             return 0;
         }
-        Optional<UUID> questId = parseUuid(questIdText);
-        if (questId.isEmpty()) {
-            source.sendFailure(MessageText.component(Messages.QUEST_UNKNOWN));
-            return 0;
+        Optional<QuestDefinition> resolved = resolveQuest(service, source, title);
+        if (resolved.isEmpty()) {
+            return Command.SINGLE_SUCCESS;
         }
         MinecraftServer server = serverOf.apply(source);
-        PlayerIdentityResolver.resolve(server, playerName).whenComplete((resolved, failure) ->
+        PlayerIdentityResolver.resolve(server, playerName).whenComplete((found, failure) ->
                 deliver(source, () -> {
-                    if (resolved == null || resolved.isEmpty()) {
+                    if (found == null || found.isEmpty()) {
                         source.sendFailure(MessageText.component(Messages.GUILD_TARGET_NOT_FOUND, playerName));
                         return;
                     }
-                    service.apply(new QuestRequest.Grant(actor, resolved.get(), questId.get(), amount))
+                    service.apply(new QuestRequest.Grant(actor, found.get(), resolved.get().id(), amount))
                             .whenComplete((result, applyFailure) ->
                                     deliver(source, () -> report(source, result, applyFailure)));
                 }));
         return Command.SINGLE_SUCCESS;
+    }
+
+    /**
+     * Finds one quest by its title.
+     *
+     * <p>A player knows a quest by the title {@code /quest list} showed, not by its id, so the title is the handle a
+     * command takes. Titles are not enforced unique, so an ambiguous title is refused instead of guessed: acting on the
+     * wrong quest would delete someone's progress or pay the wrong reward.
+     */
+    private static Optional<QuestDefinition> resolveQuest(QuestService service, CommandSourceStack source,
+            String title) {
+        String wanted = title == null ? "" : title.trim();
+        List<QuestDefinition> matches = service.definitions().stream()
+                .filter(definition -> definition.title().equalsIgnoreCase(wanted))
+                .toList();
+        if (matches.isEmpty()) {
+            source.sendFailure(MessageText.component(Messages.QUEST_UNKNOWN, wanted));
+            return Optional.empty();
+        }
+        if (matches.size() > 1) {
+            source.sendFailure(MessageText.component(Messages.QUEST_AMBIGUOUS, wanted));
+            return Optional.empty();
+        }
+        return Optional.of(matches.get(0));
     }
 
     // ---------------------------------------------------------------------------------------------------------
@@ -344,13 +374,6 @@ public final class QuestCommands {
         if (server == null) task.run(); else server.execute(task);
     }
 
-    private static Optional<UUID> parseUuid(String text) {
-        try {
-            return Optional.of(UUID.fromString(text.trim()));
-        } catch (IllegalArgumentException invalid) {
-            return Optional.empty();
-        }
-    }
 
     private static LiteralArgumentBuilder<CommandSourceStack> literal(String name) {
         return LiteralArgumentBuilder.literal(name);

@@ -9,6 +9,7 @@ import com.dave.nusacore.core.message.MessageText;
 import com.dave.nusacore.core.message.Messages;
 import com.dave.nusacore.core.permission.PermissionNodes;
 import com.dave.nusacore.server.claim.PlayerIdentityResolver;
+import com.dave.nusacore.server.command.Suggestions;
 
 import com.mojang.authlib.GameProfile;
 import com.mojang.brigadier.Command;
@@ -78,23 +79,29 @@ public final class GuildCommands {
         return LiteralArgumentBuilder.<CommandSourceStack>literal(COMMAND)
                 .executes(context -> info(context, null))
                 .then(literal("info").executes(context -> info(context, null))
-                        .then(word("guild", context -> info(context, StringArgumentType.getString(context, "guild")))))
+                        .then(word("guild", context -> info(context, StringArgumentType.getString(context, "guild")))
+                                .suggests(guildNames())))
                 .then(literal("list").executes(this::list))
                 .then(literal("invites").executes(this::invites))
                 .then(literal("create")
                         .then(word("name", context -> create(context, StringArgumentType.getString(context, "name")))))
                 .then(literal("invite")
-                        .then(word("player", context -> invite(context, StringArgumentType.getString(context, "player")))))
+                        .then(word("player", context -> invite(context, StringArgumentType.getString(context, "player")))
+                                .suggests(Suggestions.onlinePlayers(serverOf))))
                 .then(literal("accept")
-                        .then(word("guild", context -> accept(context, StringArgumentType.getString(context, "guild")))))
+                        .then(word("guild", context -> accept(context, StringArgumentType.getString(context, "guild")))
+                                .suggests(guildNames())))
                 .then(literal("decline")
-                        .then(word("guild", context -> decline(context, StringArgumentType.getString(context, "guild")))))
+                        .then(word("guild", context -> decline(context, StringArgumentType.getString(context, "guild")))
+                                .suggests(guildNames())))
                 .then(literal("leave").executes(this::leave))
                 .then(literal("kick")
-                        .then(word("player", context -> kick(context, StringArgumentType.getString(context, "player")))))
+                        .then(word("player", context -> kick(context, StringArgumentType.getString(context, "player")))
+                                .suggests(Suggestions.onlinePlayers(serverOf))))
                 .then(literal("transfer")
                         .then(word("player", context -> transferPrompt(context,
                                 StringArgumentType.getString(context, "player")))
+                                .suggests(Suggestions.onlinePlayers(serverOf))
                                 .then(literal("confirm").executes(context -> transfer(context,
                                         StringArgumentType.getString(context, "player"))))))
                 .then(literal("rename")
@@ -104,6 +111,17 @@ public final class GuildCommands {
                 .then(literal("disband")
                         .executes(this::disbandPrompt)
                         .then(literal("confirm").executes(this::disband)));
+    }
+
+    /** Suggests the guilds that exist, read from the committed view only. */
+    private com.mojang.brigadier.suggestion.SuggestionProvider<CommandSourceStack> guildNames() {
+        return Suggestions.of(() -> {
+            GuildService service = services.get();
+            if (service == null || !service.ready()) {
+                return List.of();
+            }
+            return service.guilds().stream().map(Guild::name).toList();
+        });
     }
 
     // ---------------------------------------------------------------------------------------------------------
