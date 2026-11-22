@@ -94,6 +94,15 @@ public final class PermissionNodes {
     /** Allows the owner to disband the guild. */
     public static final String GUILD_DISBAND = "nusacore.guild.disband";
 
+    /** Allows listing the quests offered on this server. */
+    public static final String QUEST_LIST = "nusacore.quest.list";
+
+    /** Allows reading one player's progress and point balance. */
+    public static final String QUEST_INFO = "nusacore.quest.info";
+
+    /** Allows an administrator to define, delete, and grant quest progress. */
+    public static final String QUEST_ADMIN = "nusacore.quest.admin";
+
     private PermissionNodes() {
     }
 

@@ -22,6 +22,20 @@ Guilds live in the economy database next to the wallet and ledger, so a paid act
 
 Not implemented here: referral rewards and qualification, officer roles, the guild tree, GP, guild quests, guild tax, and a guild treasury. Referral qualification needs guild-quest contribution (GQ-020), so no referral state machine exists yet.
 
+## Quests
+
+`/quest` implements the quest decisions that are settled. A quest is administrator-created data, not code (GQ-005): `/quest create` stores a definition and adding one never needs a rebuild. A definition counts one activity — a block break, an entity kill, or an administrator grant — up to a target, and pays points, Scrip, and/or items (GQ-006, GQ-008).
+
+A **personal** quest tracks one player and may pay PP, Scrip, items, or any combination. A **guild** quest tracks the guild, must pay GP (GQ-009), and splits one fixed Scrip total and any item pool across eligible contributors by contribution (GQ-030, GQ-032). Eligibility uses a per-quest minimum contribution (GQ-033), so a player who joined one kill before completion takes nothing. `shareItems` chooses between splitting a pool and giving every eligible contributor the full entry, which is what a non-stackable item needs.
+
+A completion pays exactly once. Progress is capped at the target, the reward is marked on the progress row, and the Scrip ledger operation id is derived from the quest, recipient, and cycle, so a retried signal or a retried command finds the existing row and changes nothing. Progress writes use `MAX` against the stored value, so a stale or retried writer can never reset a counted figure to zero.
+
+Quests live in the economy database beside the wallet and guilds for the same reason guilds do: a completion debits nothing but credits Scrip, adds GP, marks progress, and queues items, and those must commit together or not at all. Guild membership is read from the guild tables inside the same transaction, so a membership change cannot race the progress it would authorise.
+
+Gameplay feeds the engine through `QuestSignalRuntime`: a block break signals `BLOCK_BREAK`, a player kill signals `ENTITY_KILL`, and queued item rewards are handed out on join. Anything the server does not observe is counted with `/quest grant`, which is honest about being manual.
+
+Not implemented here: quest cycles and resets (the cycle column exists but is always 1), quest selection or acceptance by players, the dynamic item budget of GQ-031, and guild-quest GP spending.
+
 ## NusaHUD sidebar
 
 NusaHUD is part of NusaCore, not a separate mod or JAR. Its [client renderer](src/client/java/com/dave/nusacore/client/NusaSidebarRenderer.java) draws the right-hand sidebar. Press **O** in-game to show or hide it. Grant `nusacore.hud.land` for the sidebar and `nusacore.currency.balance` separately for the **Scrip** row under **Profil**. Neither grants management actions. See the [optional LuckPerms grants](docs/luckperms-setup.md#5-copy-paste-setup).

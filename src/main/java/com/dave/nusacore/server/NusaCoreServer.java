@@ -6,6 +6,8 @@ import com.dave.nusacore.server.claim.ClaimCommands;
 import com.dave.nusacore.server.claim.ClaimInspectRuntime;
 import com.dave.nusacore.server.currency.ScripCommands;
 import com.dave.nusacore.server.guild.GuildCommands;
+import com.dave.nusacore.server.quest.QuestCommands;
+import com.dave.nusacore.server.quest.QuestSignalRuntime;
 import com.dave.nusacore.server.protection.ProtectionHooks;
 import com.dave.nusacore.server.spawn.LobbyCommand;
 import com.dave.nusacore.server.spawn.LobbyCountdownRuntime;
@@ -13,6 +15,7 @@ import com.dave.nusacore.server.spawn.SetLobbyCommand;
 import com.dave.nusacore.server.storage.ClaimStorageLifecycle;
 import com.dave.nusacore.server.storage.CurrencyStorageLifecycle;
 import com.dave.nusacore.server.storage.GuildStorageLifecycle;
+import com.dave.nusacore.server.storage.QuestStorageLifecycle;
 
 import com.mojang.brigadier.CommandDispatcher;
 
@@ -46,12 +49,16 @@ public final class NusaCoreServer {
                 () -> CurrencyStorageLifecycle.service().orElse(null));
         GuildCommands guildCommands = new GuildCommands(
                 () -> GuildStorageLifecycle.service().orElse(null));
+        QuestCommands questCommands = new QuestCommands(
+                () -> QuestStorageLifecycle.service().orElse(null),
+                () -> GuildStorageLifecycle.service().orElse(null));
         CommandRegistrationCallback.EVENT.register((dispatcher, buildContext, selection) -> {
             registerLobby(dispatcher, lobbyCommand);
             registerSetLobby(dispatcher, new SetLobbyCommand());
             claimCommands.register(dispatcher);
             scripCommands.register(dispatcher);
             guildCommands.register(dispatcher);
+            questCommands.register(dispatcher);
         });
         com.dave.nusacore.server.claim.ClaimMenuRuntime.install();
         com.dave.nusacore.server.claim.ClaimHudRuntime.install();
@@ -63,6 +70,8 @@ public final class NusaCoreServer {
         ClaimStorageLifecycle.install();
         CurrencyStorageLifecycle.install();
         GuildStorageLifecycle.install();
+        QuestStorageLifecycle.install();
+        QuestSignalRuntime.install();
     }
 
     /**

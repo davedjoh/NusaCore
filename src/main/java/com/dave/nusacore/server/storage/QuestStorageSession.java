@@ -1,0 +1,60 @@
+package com.dave.nusacore.server.storage;
+
+import com.dave.nusacore.core.quest.QuestRepository;
+import com.dave.nusacore.core.quest.QuestService;
+import com.dave.nusacore.core.storage.StorageResult;
+
+import java.nio.file.Path;
+import java.util.Objects;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/** One server session for the quest repository and its cache-backed service. */
+final class QuestStorageSession {
+    private final Path database;
+    private final QuestRepository repository;
+    private final CompletableFuture<StorageResult<Path>> openFuture;
+    private final QuestService service;
+    private final CompletableFuture<StorageResult<QuestRepository.QuestSnapshot>> load;
+    private volatile StorageResult<QuestRepository.QuestSnapshot> result;
+    private volatile Throwable failure;
+    private volatile boolean loadFinished;
+    private final AtomicBoolean closed = new AtomicBoolean();
+
+    QuestStorageSession(Path database, QuestRepository repository,
+            CompletableFuture<StorageResult<Path>> openFuture) {
+        this.database = Objects.requireNonNull(database, "database");
+        this.repository = Objects.requireNonNull(repository, "repository");
+        this.openFuture = Objects.requireNonNull(openFuture, "openFuture");
+        this.service = new QuestService(repository);
+        this.load = service.load().whenComplete((loaded, loadFailure) -> {
+            result = loaded;
+            failure = loadFailure;
+            loadFinished = true;
+        });
+    }
+
+    Path database() { return database; }
+    QuestService service() { return service; }
+    CompletableFuture<StorageResult<Path>> openFuture() { return openFuture; }
+    CompletableFuture<StorageResult<QuestRepository.QuestSnapshot>> load() { return load; }
+    StorageResult<QuestRepository.QuestSnapshot> result() { return result; }
+    Throwable failure() { return failure; }
+
+    boolean ready() {
+        return loadFinished && failure == null && result != null && result.ok() && service.ready();
+    }
+
+    StorageResult<Path> openResult() {
+        try { return openFuture.getNow(null); }
+        catch (CompletionException | CancellationException unfinished) { return null; }
+    }
+
+    void markUnavailable() { service.markUnavailable(); }
+
+    void close() {
+        if (closed.compareAndSet(false, true)) service.close();
+    }
+}

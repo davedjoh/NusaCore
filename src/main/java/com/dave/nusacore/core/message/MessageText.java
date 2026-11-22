@@ -127,7 +127,38 @@ public final class MessageText {
             Map.entry(Messages.GUILD_CONFIRM_DISBAND,
                     "Disbanding deletes the guild. Run /guild disband confirm to continue."),
             Map.entry(Messages.GUILD_CONFIRM_TRANSFER,
-                    "Run /guild transfer %s confirm to move ownership."));
+                    "Run /guild transfer %s confirm to move ownership."),
+
+            // --- Quest -----------------------------------------------------------
+            Map.entry(Messages.QUEST_DEFINED, "Defined quest %s."),
+            Map.entry(Messages.QUEST_DELETED, "Deleted the quest and its progress."),
+            Map.entry(Messages.QUEST_PROGRESSED, "%s is at %s."),
+            Map.entry(Messages.QUEST_COMPLETED, "Completed %s."),
+            Map.entry(Messages.QUEST_ALREADY_REWARDED, "%s was already rewarded."),
+            Map.entry(Messages.QUEST_ALREADY_COMPLETE, "%s is already complete."),
+            Map.entry(Messages.QUEST_NOT_READY, "Quests are not available yet."),
+            Map.entry(Messages.QUEST_STORAGE_ERROR, "The quest change could not be saved. Nothing was changed."),
+            Map.entry(Messages.QUEST_STORAGE_LOADING, "Quests are still loading. Try again shortly."),
+            Map.entry(Messages.QUEST_STORAGE_UNAVAILABLE, "Quest storage is not available. Nothing was changed."),
+            Map.entry(Messages.QUEST_NO_MATCH, "That activity does not advance any active quest."),
+            Map.entry(Messages.QUEST_UNKNOWN, "No quest has that id."),
+            Map.entry(Messages.QUEST_TITLE_INVALID,
+                    "Use /quest create <personal|guild> <block_break|entity_kill|admin> <title> <target>"
+                            + " <points> <scrip>."),
+            Map.entry(Messages.QUEST_TARGET_INVALID, "The quest target is out of range."),
+            Map.entry(Messages.QUEST_REWARD_INVALID, "The quest reward is invalid: %s"),
+            Map.entry(Messages.QUEST_GUILD_NEEDS_GP, "A guild quest must reward GP."),
+            Map.entry(Messages.QUEST_NO_GUILD, "You are not in a guild, so a guild quest cannot count for you."),
+            Map.entry(Messages.QUEST_NOT_A_MEMBER, "You are not a member of that guild."),
+            Map.entry(Messages.QUEST_BELOW_THRESHOLD,
+                    "Your contribution is below this quest's eligibility threshold."),
+            Map.entry(Messages.QUEST_AMOUNT_INVALID, "The amount must be 1 or more."),
+            Map.entry(Messages.QUEST_LIST_EMPTY, "No quests are defined yet."),
+            Map.entry(Messages.QUEST_LIST_ENTRY, "%s - %s x %s"),
+            Map.entry(Messages.QUEST_INFO_HEADER, "Quest: %s"),
+            Map.entry(Messages.QUEST_INFO_PROGRESS, "Progress: %s / %s"),
+            Map.entry(Messages.QUEST_INFO_REWARD, "Reward: %s points, %s Scrip"),
+            Map.entry(Messages.QUEST_INFO_POINTS, "Your points: %s | Guild points: %s"));
 
     private MessageText() {
     }

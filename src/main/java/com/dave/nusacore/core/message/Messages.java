@@ -107,6 +107,36 @@ public final class Messages {
     public static final String GUILD_TARGET_NOT_FOUND = "nusacore.guild.target.not_found";
     public static final String GUILD_ALREADY_APPLIED = "nusacore.guild.already_applied";
 
+    // --- Quest: results -------------------------------------------------------
+    public static final String QUEST_DEFINED = "nusacore.quest.defined";
+    public static final String QUEST_DELETED = "nusacore.quest.deleted";
+    public static final String QUEST_PROGRESSED = "nusacore.quest.progressed";
+    public static final String QUEST_COMPLETED = "nusacore.quest.completed";
+    public static final String QUEST_ALREADY_REWARDED = "nusacore.quest.already_rewarded";
+    public static final String QUEST_ALREADY_COMPLETE = "nusacore.quest.already_complete";
+    public static final String QUEST_NOT_READY = "nusacore.quest.not_ready";
+    public static final String QUEST_STORAGE_ERROR = "nusacore.quest.storage.error";
+    public static final String QUEST_STORAGE_LOADING = "nusacore.quest.storage.loading";
+    public static final String QUEST_STORAGE_UNAVAILABLE = "nusacore.quest.storage.unavailable";
+    public static final String QUEST_NO_MATCH = "nusacore.quest.no_match";
+    public static final String QUEST_UNKNOWN = "nusacore.quest.unknown";
+    public static final String QUEST_TITLE_INVALID = "nusacore.quest.title.invalid";
+    public static final String QUEST_TARGET_INVALID = "nusacore.quest.target.invalid";
+    public static final String QUEST_REWARD_INVALID = "nusacore.quest.reward.invalid";
+    public static final String QUEST_GUILD_NEEDS_GP = "nusacore.quest.guild.needs_gp";
+    public static final String QUEST_NO_GUILD = "nusacore.quest.no_guild";
+    public static final String QUEST_NOT_A_MEMBER = "nusacore.quest.not_a_member";
+    public static final String QUEST_BELOW_THRESHOLD = "nusacore.quest.below_threshold";
+    public static final String QUEST_AMOUNT_INVALID = "nusacore.quest.amount.invalid";
+
+    // --- Quest: views ---------------------------------------------------------
+    public static final String QUEST_LIST_EMPTY = "nusacore.quest.list.empty";
+    public static final String QUEST_LIST_ENTRY = "nusacore.quest.list.entry";
+    public static final String QUEST_INFO_HEADER = "nusacore.quest.info.header";
+    public static final String QUEST_INFO_PROGRESS = "nusacore.quest.info.progress";
+    public static final String QUEST_INFO_REWARD = "nusacore.quest.info.reward";
+    public static final String QUEST_INFO_POINTS = "nusacore.quest.info.points";
+
     // --- Guild: views -----------------------------------------------------------------------------------------
     public static final String GUILD_INFO_HEADER = "nusacore.guild.info.header";
     public static final String GUILD_INFO_OWNER = "nusacore.guild.info.owner";
@@ -342,5 +372,30 @@ public final class Messages {
     /** The chunk is genuinely unclaimed in a loaded claim view. */
     public static Component claimOwnedNone() {
         return MessageText.component(CLAIM_OWNED_NONE);
+    }
+
+    /** A quest list entry: title, target, and scope. */
+    public static Component questListEntry(String title, long target, String scope) {
+        return MessageText.component(QUEST_LIST_ENTRY, title, target, scope);
+    }
+
+    /** A quest's about page header. */
+    public static Component questInfoHeader(String title) {
+        return MessageText.component(QUEST_INFO_HEADER, title);
+    }
+
+    /** A quest's progress line. */
+    public static Component questInfoProgress(long progress, long target) {
+        return MessageText.component(QUEST_INFO_PROGRESS, progress, target);
+    }
+
+    /** A quest's reward line. */
+    public static Component questInfoReward(long points, long scrip) {
+        return MessageText.component(QUEST_INFO_REWARD, points, scrip);
+    }
+
+    /** A player's personal points and their guild's points. */
+    public static Component questInfoPoints(long playerPoints, long guildPoints) {
+        return MessageText.component(QUEST_INFO_POINTS, playerPoints, guildPoints);
     }
 }

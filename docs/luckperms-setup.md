@@ -55,6 +55,9 @@ The active permission nodes are listed in
 | `nusacore.guild.transfer` | `/guild transfer <player> confirm` | Owner only, checked by the rules. |
 | `nusacore.guild.manage` | `/guild rename`, `/guild describe` | Owner only. Charges the configured price. |
 | `nusacore.guild.disband` | `/guild disband confirm` | Owner only. Refunds the configured share of the recorded price. |
+| `nusacore.quest.list` | `/quest`, `/quest list` | Read-only. Lists the definitions. |
+| `nusacore.quest.info` | `/quest info`, `/quest points` | Read-only. Your progress and PP/GP. |
+| `nusacore.quest.admin` | `/quest create`, `/quest delete`, `/quest grant` | Administrator only. Grants progress by hand. |
 
 Behavior that affects how you grant them:
 
@@ -312,6 +315,11 @@ lp group member permission set nusacore.guild.manage true
 lp group member permission set nusacore.guild.kick true
 lp group member permission set nusacore.guild.transfer true
 lp group member permission set nusacore.guild.disband true
+
+# Quests: everyone may read the list and their own progress. Defining, deleting,
+# and granting is administrator work and belongs on the staff group only.
+lp group member permission set nusacore.quest.list true
+lp group member permission set nusacore.quest.info true
 ```
 
 `default` may not exist yet on a brand-new install. If
@@ -582,10 +590,11 @@ a configuration to apply.
 | `nusacore.currency.admin` | Set, give, take balances | `admin` | Proposed; not implemented |
 | `nusacore.guild.claim` | Guild-owned claim | Guild leader | Proposed; not implemented |
 | `nusacore.guild.admin` | Manage any guild | `admin` | Proposed; not implemented |
-| `nusacore.quest.use` | View and track quests | `member` | Proposed; not implemented |
-| `nusacore.quest.admin` | Define quests and rewards | `admin` | Proposed; not implemented |
 | `nusacore.log.inspect` | Inspect block logs | `moderator` | Proposed; block logging is later work |
 | `nusacore.log.rollback` | Roll back block changes | `admin` | Proposed; block logging is later work |
+
+`nusacore.quest.list`, `.info`, and `.admin` were listed here as proposals in an earlier revision and are now
+implemented; they are in the active table in section 1.
 
 `nusacore.guild.create`, `.info`, `.list`, `.invite`, `.accept`, `.leave`, `.manage`, `.kick`, `.transfer`, and
 `.disband` were listed here as proposals in an earlier revision and are now implemented; they are in the active table in

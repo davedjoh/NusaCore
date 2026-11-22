@@ -1,0 +1,394 @@
+package com.dave.nusacore.server.quest;
+
+import com.dave.nusacore.core.guild.Guild;
+import com.dave.nusacore.core.guild.GuildService;
+import com.dave.nusacore.core.message.MessageText;
+import com.dave.nusacore.core.message.Messages;
+import com.dave.nusacore.core.message.QuestText;
+import com.dave.nusacore.core.permission.PermissionNodes;
+import com.dave.nusacore.core.quest.QuestDefinition;
+import com.dave.nusacore.core.quest.QuestObjective;
+import com.dave.nusacore.core.quest.QuestObjectiveKind;
+import com.dave.nusacore.core.quest.QuestProgress;
+import com.dave.nusacore.core.quest.QuestRequest;
+import com.dave.nusacore.core.quest.QuestResult;
+import com.dave.nusacore.core.quest.QuestReward;
+import com.dave.nusacore.core.quest.QuestScope;
+import com.dave.nusacore.core.quest.QuestService;
+import com.dave.nusacore.server.claim.PlayerIdentityResolver;
+
+import com.mojang.brigadier.Command;
+import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.arguments.LongArgumentType;
+import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.builder.RequiredArgumentBuilder;
+import com.mojang.brigadier.context.CommandContext;
+
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.server.MinecraftServer;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.function.Function;
+import java.util.function.Supplier;
+
+/**
+ * The player-facing quest commands.
+ *
+ * <p>Each subcommand checks its own permission node, builds a {@link QuestRequest}, and renders the answer. Every rule
+ * — eligibility, the split, the once-only payout, guild membership — is decided by the repository inside its write
+ * transaction, so a command cannot approve something the stored state would refuse.
+ */
+public final class QuestCommands {
+    public static final String COMMAND = "quest";
+    private static final Logger LOGGER = LoggerFactory.getLogger("nusacore");
+
+    private final Supplier<QuestService> quests;
+    private final Supplier<GuildService> guilds;
+    private final Function<CommandSourceStack, UUID> playerIdOf;
+    private final Function<CommandSourceStack, MinecraftServer> serverOf;
+
+    public QuestCommands(Supplier<QuestService> quests, Supplier<GuildService> guilds) {
+        this(quests, guilds,
+                source -> source.getPlayer() == null ? null : source.getPlayer().getUUID(),
+                CommandSourceStack::getServer);
+    }
+
+    QuestCommands(Supplier<QuestService> quests, Supplier<GuildService> guilds,
+            Function<CommandSourceStack, UUID> playerIdOf,
+            Function<CommandSourceStack, MinecraftServer> serverOf) {
+        this.quests = Objects.requireNonNull(quests, "quests");
+        this.guilds = Objects.requireNonNull(guilds, "guilds");
+        this.playerIdOf = Objects.requireNonNull(playerIdOf, "playerIdOf");
+        this.serverOf = Objects.requireNonNull(serverOf, "serverOf");
+    }
+
+    /** Registers {@code /quest} unless another mod already owns the name. */
+    public void register(CommandDispatcher<CommandSourceStack> dispatcher) {
+        if (dispatcher.getRoot().getChild(COMMAND) != null) {
+            LOGGER.warn("Command /{} is already registered; NusaCore will not replace it", COMMAND);
+            return;
+        }
+        dispatcher.register(builder());
+    }
+
+    /** The command tree, exposed so a test can register it on a bare dispatcher. */
+    public LiteralArgumentBuilder<CommandSourceStack> builder() {
+        return LiteralArgumentBuilder.<CommandSourceStack>literal(COMMAND)
+                .executes(this::list)
+                .then(literal("list").executes(this::list))
+                .then(literal("info").executes(this::info))
+                .then(literal("points").executes(this::points))
+                .then(createNode())
+                .then(literal("delete")
+                        .then(word("questId", context -> delete(context,
+                                StringArgumentType.getString(context, "questId")))))
+                .then(grantNode());
+    }
+
+    /** {@code /quest create <scope> <kind> <target> <points> <scrip> <minContribution> <title...>}. */
+    private LiteralArgumentBuilder<CommandSourceStack> createNode() {
+        return literal("create")
+                .then(word("scope")
+                        .then(word("kind")
+                                .then(integer("target")
+                                        .then(longArg("points")
+                                                .then(longArg("scrip")
+                                                        .then(longArg("minContribution")
+                                                                .then(text("title",
+                                                                        this::createFromContext))))))));
+    }
+
+    private int createFromContext(CommandContext<CommandSourceStack> context) {
+        return create(context,
+                StringArgumentType.getString(context, "scope"),
+                StringArgumentType.getString(context, "kind"),
+                StringArgumentType.getString(context, "title"),
+                IntegerArgumentType.getInteger(context, "target"),
+                LongArgumentType.getLong(context, "points"),
+                LongArgumentType.getLong(context, "scrip"),
+                LongArgumentType.getLong(context, "minContribution"));
+    }
+
+    /** {@code /quest grant <player> <questId> <amount>}. */
+    private LiteralArgumentBuilder<CommandSourceStack> grantNode() {
+        return literal("grant")
+                .then(word("player")
+                        .then(word("questId")
+                                .then(integer("amount", context -> grant(context,
+                                        StringArgumentType.getString(context, "player"),
+                                        StringArgumentType.getString(context, "questId"),
+                                        IntegerArgumentType.getInteger(context, "amount"))))));
+    }
+
+    // ---------------------------------------------------------------------------------------------------------
+    // Views
+    // ---------------------------------------------------------------------------------------------------------
+
+    private int list(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        if (!require(source, PermissionNodes.QUEST_LIST)) return 0;
+        QuestService service = quests.get();
+        if (!ready(service, source)) return 0;
+        List<QuestDefinition> definitions = service.definitions();
+        if (definitions.isEmpty()) {
+            source.sendSuccess(() -> MessageText.component(Messages.QUEST_LIST_EMPTY), false);
+            return Command.SINGLE_SUCCESS;
+        }
+        for (QuestDefinition definition : definitions) {
+            source.sendSuccess(() -> QuestText.listEntry(definition), false);
+        }
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private int info(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        if (!require(source, PermissionNodes.QUEST_INFO)) return 0;
+        QuestService service = quests.get();
+        if (!ready(service, source)) return 0;
+        UUID player = playerIdOf.apply(source);
+        if (player == null) {
+            source.sendFailure(Messages.playersOnly());
+            return 0;
+        }
+        UUID guildId = guildOf(player);
+        List<QuestDefinition> definitions = service.definitions();
+        if (definitions.isEmpty()) {
+            source.sendSuccess(() -> MessageText.component(Messages.QUEST_LIST_EMPTY), false);
+            return Command.SINGLE_SUCCESS;
+        }
+        for (QuestDefinition definition : definitions) {
+            UUID owner = definition.guildScope() ? guildId : player;
+            if (owner == null) {
+                continue;
+            }
+            QuestProgress progress = service.progress(definition.id(), owner);
+            source.sendSuccess(() -> Messages.questInfoHeader(definition.title()), false);
+            source.sendSuccess(() -> Messages.questInfoProgress(progress.progress(), definition.target()), false);
+            source.sendSuccess(() -> Messages.questInfoReward(
+                    definition.reward().points(), definition.reward().scrip()), false);
+        }
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private int points(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        if (!require(source, PermissionNodes.QUEST_INFO)) return 0;
+        QuestService service = quests.get();
+        if (!ready(service, source)) return 0;
+        UUID player = playerIdOf.apply(source);
+        if (player == null) {
+            source.sendFailure(Messages.playersOnly());
+            return 0;
+        }
+        UUID guildId = guildOf(player);
+        long guildPoints = guildId == null ? 0L : service.guildPoints(guildId);
+        source.sendSuccess(() -> Messages.questInfoPoints(service.playerPoints(player), guildPoints), false);
+        return Command.SINGLE_SUCCESS;
+    }
+
+    // ---------------------------------------------------------------------------------------------------------
+    // Mutations
+    // ---------------------------------------------------------------------------------------------------------
+
+    private int create(CommandContext<CommandSourceStack> context, String scopeText, String kindText, String title,
+            long target, long points, long scrip, long minContribution) {
+        CommandSourceStack source = context.getSource();
+        if (!require(source, PermissionNodes.QUEST_ADMIN)) return 0;
+        QuestService service = quests.get();
+        if (!ready(service, source)) return 0;
+
+        QuestScope scope;
+        QuestObjectiveKind kind;
+        try {
+            scope = QuestScope.valueOf(scopeText.trim().toUpperCase(java.util.Locale.ROOT));
+        } catch (IllegalArgumentException invalid) {
+            source.sendFailure(MessageText.component(Messages.QUEST_TITLE_INVALID));
+            return Command.SINGLE_SUCCESS;
+        }
+        try {
+            kind = QuestObjectiveKind.valueOf(kindText.trim().toUpperCase(java.util.Locale.ROOT));
+        } catch (IllegalArgumentException invalid) {
+            source.sendFailure(MessageText.component(Messages.QUEST_TITLE_INVALID));
+            return Command.SINGLE_SUCCESS;
+        }
+
+        QuestDefinition definition;
+        try {
+            definition = new QuestDefinition(
+                    UUID.randomUUID(),
+                    scope,
+                    title,
+                    QuestObjective.any(kind),
+                    target,
+                    new QuestReward(points, scrip, List.of(), false),
+                    minContribution,
+                    true,
+                    Instant.now());
+        } catch (IllegalArgumentException invalid) {
+            source.sendFailure(MessageText.component(Messages.QUEST_REWARD_INVALID, invalid.getMessage()));
+            return Command.SINGLE_SUCCESS;
+        }
+        UUID actor = playerIdOf.apply(source);
+        if (actor == null) {
+            source.sendFailure(Messages.playersOnly());
+            return 0;
+        }
+        service.apply(new QuestRequest.Create(actor, definition)).whenComplete((result, failure) ->
+                deliver(source, () -> report(source, result, failure)));
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private int delete(CommandContext<CommandSourceStack> context, String questIdText) {
+        CommandSourceStack source = context.getSource();
+        if (!require(source, PermissionNodes.QUEST_ADMIN)) return 0;
+        QuestService service = quests.get();
+        if (!ready(service, source)) return 0;
+        UUID actor = playerIdOf.apply(source);
+        if (actor == null) {
+            source.sendFailure(Messages.playersOnly());
+            return 0;
+        }
+        Optional<UUID> questId = parseUuid(questIdText);
+        if (questId.isEmpty()) {
+            source.sendFailure(MessageText.component(Messages.QUEST_UNKNOWN));
+            return 0;
+        }
+        service.apply(new QuestRequest.Delete(actor, questId.get())).whenComplete((result, failure) ->
+                deliver(source, () -> report(source, result, failure)));
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private int grant(CommandContext<CommandSourceStack> context, String playerName, String questIdText,
+            long amount) {
+        CommandSourceStack source = context.getSource();
+        if (!require(source, PermissionNodes.QUEST_ADMIN)) return 0;
+        QuestService service = quests.get();
+        if (!ready(service, source)) return 0;
+        UUID actor = playerIdOf.apply(source);
+        if (actor == null) {
+            source.sendFailure(Messages.playersOnly());
+            return 0;
+        }
+        Optional<UUID> questId = parseUuid(questIdText);
+        if (questId.isEmpty()) {
+            source.sendFailure(MessageText.component(Messages.QUEST_UNKNOWN));
+            return 0;
+        }
+        MinecraftServer server = serverOf.apply(source);
+        PlayerIdentityResolver.resolve(server, playerName).whenComplete((resolved, failure) ->
+                deliver(source, () -> {
+                    if (resolved == null || resolved.isEmpty()) {
+                        source.sendFailure(MessageText.component(Messages.GUILD_TARGET_NOT_FOUND, playerName));
+                        return;
+                    }
+                    service.apply(new QuestRequest.Grant(actor, resolved.get(), questId.get(), amount))
+                            .whenComplete((result, applyFailure) ->
+                                    deliver(source, () -> report(source, result, applyFailure)));
+                }));
+        return Command.SINGLE_SUCCESS;
+    }
+
+    // ---------------------------------------------------------------------------------------------------------
+    // Plumbing
+    // ---------------------------------------------------------------------------------------------------------
+
+    private UUID guildOf(UUID player) {
+        GuildService service = guilds.get();
+        if (service == null || !service.ready()) return null;
+        return service.guildOf(player).map(Guild::id).orElse(null);
+    }
+
+    private static void report(CommandSourceStack source, QuestResult result, Throwable failure) {
+        if (failure != null || result == null) {
+            source.sendFailure(MessageText.component(Messages.QUEST_STORAGE_ERROR));
+            if (failure != null) LOGGER.warn("Quest request could not be completed", failure);
+            return;
+        }
+        if (result.changed()) {
+            source.sendSuccess(() -> QuestText.of(result), false);
+        } else {
+            source.sendFailure(QuestText.of(result));
+        }
+    }
+
+    private static boolean ready(QuestService service, CommandSourceStack source) {
+        if (service == null) {
+            source.sendFailure(MessageText.component(Messages.QUEST_STORAGE_UNAVAILABLE));
+            return false;
+        }
+        if (!service.ready()) {
+            source.sendFailure(MessageText.component(service.unavailable()
+                    ? Messages.QUEST_STORAGE_UNAVAILABLE : Messages.QUEST_STORAGE_LOADING));
+            return false;
+        }
+        return true;
+    }
+
+    private static boolean require(CommandSourceStack source, String permission) {
+        if (PermissionNodes.check(source, permission)) return true;
+        source.sendFailure(Messages.noPermission());
+        return false;
+    }
+
+    private static void deliver(CommandSourceStack source, Runnable task) {
+        MinecraftServer server = source.getServer();
+        if (server == null) task.run(); else server.execute(task);
+    }
+
+    private static Optional<UUID> parseUuid(String text) {
+        try {
+            return Optional.of(UUID.fromString(text.trim()));
+        } catch (IllegalArgumentException invalid) {
+            return Optional.empty();
+        }
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> literal(String name) {
+        return LiteralArgumentBuilder.literal(name);
+    }
+
+    private static RequiredArgumentBuilder<CommandSourceStack, String> word(String name,
+            Command<CommandSourceStack> command) {
+        return word(name).executes(command);
+    }
+
+    private static RequiredArgumentBuilder<CommandSourceStack, String> word(String name) {
+        return RequiredArgumentBuilder.<CommandSourceStack, String>argument(name, StringArgumentType.word());
+    }
+
+    private static RequiredArgumentBuilder<CommandSourceStack, String> text(String name,
+            Command<CommandSourceStack> command) {
+        return text(name).executes(command);
+    }
+
+    private static RequiredArgumentBuilder<CommandSourceStack, String> text(String name) {
+        return RequiredArgumentBuilder.<CommandSourceStack, String>argument(name, StringArgumentType.greedyString());
+    }
+
+    private static RequiredArgumentBuilder<CommandSourceStack, Integer> integer(String name,
+            Command<CommandSourceStack> command) {
+        return integer(name).executes(command);
+    }
+
+    private static RequiredArgumentBuilder<CommandSourceStack, Integer> integer(String name) {
+        return RequiredArgumentBuilder.<CommandSourceStack, Integer>argument(name, IntegerArgumentType.integer(1));
+    }
+
+    private static RequiredArgumentBuilder<CommandSourceStack, Long> longArg(String name,
+            Command<CommandSourceStack> command) {
+        return longArg(name).executes(command);
+    }
+
+    private static RequiredArgumentBuilder<CommandSourceStack, Long> longArg(String name) {
+        return RequiredArgumentBuilder.<CommandSourceStack, Long>argument(name, LongArgumentType.longArg(0));
+    }
+}
