@@ -70,8 +70,11 @@ GQ-051 fixes the cycle at 30 days and GQ-059 fixes grace at three days. Neither 
 - After grace, an unpaid **asset** invoice suspends its claim. A **clan** invoice never suspends anything (GQ-053); the
   principal simply accumulates.
 
-Invoices are issued once at server start, not on a tick. The request is idempotent per `(kind, object, cycle)`, so a
-restart loop issues nothing new. `/tax issue` runs the same request on demand.
+Invoices are issued by an hourly sweep, and also once at server start. The request is idempotent per
+`(kind, object, cycle)`, so a restart loop issues nothing new and a long-running server still issues cycle 2, cycle 3,
+and so on. The same sweep attempts autodebit and then republishes suspension, which is what notices a claim whose grace
+expired with no request behind it. The sweep runs on the storage worker thread; the tick only counts and submits, so no
+disk access happens in a tick. `/tax issue` runs the issuance half on demand.
 
 ## What suspension does
 

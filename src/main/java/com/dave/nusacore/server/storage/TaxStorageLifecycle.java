@@ -11,6 +11,7 @@ import com.dave.nusacore.server.protection.SuspensionRuntime;
 import com.dave.nusacore.server.tax.TaxConfigLoader;
 
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.storage.LevelResource;
 
@@ -37,6 +38,14 @@ public final class TaxStorageLifecycle {
     /** The tax tables live in the economy database so a payment can be atomic. */
     public static final String DATABASE_FILE_NAME = EconomyDatabase.FILE_NAME;
     static final String WORKER_THREAD_NAME = "nusacore-tax-storage";
+
+    /** How often the sweep runs: once an hour. A 30-day cycle does not need finer granularity. */
+    static final long SWEEP_INTERVAL_TICKS = 20L * 60L * 60L;
+
+    private static long ticks;
+    private static final java.util.concurrent.atomic.AtomicBoolean sweepInFlight =
+            new java.util.concurrent.atomic.AtomicBoolean();
+
     private static volatile TaxStorageSession session;
     private static final ExecutorService SESSION_REAPER = Executors.newSingleThreadExecutor(runnable -> {
         Thread thread = new Thread(runnable, "nusacore-tax-storage-reaper");
@@ -66,6 +75,66 @@ public final class TaxStorageLifecycle {
         ServerLifecycleEvents.SERVER_STARTING.register(TaxStorageLifecycle::start);
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> close());
         ServerLifecycleEvents.SERVER_STARTED.register(TaxStorageLifecycle::issueDueOnStart);
+        ServerTickEvents.END_SERVER_TICK.register(TaxStorageLifecycle::tick);
+    }
+
+    /**
+     * The periodic sweep: issue what has come due, attempt autodebit, then republish suspension.
+     *
+     * <p>The work runs on the storage worker thread, never on the tick thread, so no disk access happens in a tick.
+     * The tick only counts and submits.
+     *
+     * <p>Order matters. Issuing first means an invoice that just became due can be paid by autodebit in the same sweep
+     * instead of waiting another interval. Republishing last means a claim whose grace expired with no request at all
+     * still becomes suspended, which nothing else would notice.
+     *
+     * <p>A single in-flight flag stops a slow database from queueing sweeps behind each other.
+     */
+    private static void tick(MinecraftServer server) {
+        if (++ticks % SWEEP_INTERVAL_TICKS != 0) {
+            return;
+        }
+        sweep(server);
+    }
+
+    /** Runs one sweep. Package-private so a test can drive it without a running tick loop. */
+    static void sweep(MinecraftServer server) {
+        TaxService service = service().orElse(null);
+        if (service == null || !service.ready()) {
+            return;
+        }
+        sweep(service);
+    }
+
+    /**
+     * The sweep itself, against a service the caller already resolved.
+     *
+     * @return a future that completes when the sweep has finished, or {@code null} when it did not start
+     */
+    static java.util.concurrent.CompletableFuture<Void> sweep(TaxService service) {
+        if (service == null || !service.ready()) {
+            return null;
+        }
+        if (!sweepInFlight.compareAndSet(false, true)) {
+            return null;
+        }
+        Instant now = service.now();
+        return service.apply(new TaxRequest.IssueDue(now))
+                .thenCompose(issued -> service.apply(new TaxRequest.RunAutodebit(now)))
+                .handle((result, failure) -> {
+                    try {
+                        service.refreshSuspension();
+                        if (failure != null) {
+                            LoggerFactory.getLogger("nusacore").warn("Tax sweep failed", failure);
+                        } else if (result != null && result.changed() && result.amount() > 0) {
+                            LoggerFactory.getLogger("nusacore").info("Tax sweep settled {} invoice(s)",
+                                    result.amount());
+                        }
+                    } finally {
+                        sweepInFlight.set(false);
+                    }
+                    return (Void) null;
+                });
     }
 
     static TaxStorageSession start(Path database, TaxConfig config, MinecraftServer server) {
@@ -126,7 +195,8 @@ public final class TaxStorageLifecycle {
                 return;
             }
             if (result != null && result.changed() && result.amount() > 0) {
-                LoggerFactory.getLogger("nusacore").info("Issued {} tax invoice(s)", result.amount());
+                LoggerFactory.getLogger("nusacore").info("Issued {} tax invoice(s); {} claim(s) suspended",
+                        result.amount(), SuspensionRuntime.suspended().size());
             }
         });
     }

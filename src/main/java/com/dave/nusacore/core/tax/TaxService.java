@@ -169,6 +169,17 @@ public final class TaxService {
         return suspendedClaimKeys(now());
     }
 
+    /**
+     * Recomputes and republishes suspension.
+     *
+     * <p>Needed because a claim can become suspended with no request at all: the invoice was already issued, and only
+     * the passage of time carried it past grace. Nothing else would notice, so the periodic tick calls this even when
+     * nothing was issued and nothing was paid.
+     */
+    public void refreshSuspension() {
+        publishSuspension();
+    }
+
     /** The instant this service considers current. Commands use it so they share one clock with the repository. */
     public Instant now() {
         return clock.instant();

@@ -30,7 +30,7 @@ Not implemented here: referral rewards and qualification, officer roles, the gui
 
 ## Quests
 
-`/quest` implements the quest decisions that are settled. A quest is administrator-created data, not code (GQ-005): `/quest create` stores a definition and adding one never needs a rebuild. A definition counts one activity — a block break, an entity kill, or an administrator grant — up to a target, and pays points, Scrip, and/or items (GQ-006, GQ-008).
+`/quest` implements the quest decisions that are settled. A quest is administrator-created data, not code (GQ-005): `/quest create` stores a definition and adding one never needs a rebuild. A definition counts one activity ï¿½ a block break, an entity kill, or an administrator grant ï¿½ up to a target, and pays points, Scrip, and/or items (GQ-006, GQ-008).
 
 A **personal** quest tracks one player and may pay PP, Scrip, items, or any combination. A **guild** quest tracks the guild, must pay GP (GQ-009), and splits one fixed Scrip total and any item pool across eligible contributors by contribution (GQ-030, GQ-032). Eligibility uses a per-quest minimum contribution (GQ-033), so a player who joined one kill before completion takes nothing. `shareItems` chooses between splitting a pool and giving every eligible contributor the full entry, which is what a non-stackable item needs.
 
@@ -50,7 +50,7 @@ mechanism yet (GQ-066), so neither of those exists.
 
 Asset tax follows the confirmed ring (GQ-065, GQ-068): most expensive within 100 m of the lobby, falling to the cheapest
 point at 1 km, flat across the residential belt until the frontier at 2 or 3 km, then sharply expensive and capped. The
-direction is deliberate — cheap land far out means a long walk to the trading centre — and the frontier stops the map
+direction is deliberate ï¿½ cheap land far out means a long walk to the trading centre ï¿½ and the frontier stops the map
 spreading without limit. Clan tax is a flat recurring charge paid by the owner alone, on top of the one-time creation
 price (GQ-063, GQ-069).
 
@@ -69,7 +69,8 @@ including the owner and anyone trusted, while movement stays allowed (GQ-047). S
 automatically (GQ-048); a partial payment does not (GQ-059). A clan in arrears is never suspended (GQ-053).
 
 Suspension is derived from the committed invoices and the current clock rather than stored as a flag, so a server that
-was stopped for a month comes back with the correct answer. It reaches protection through `SuspensionRuntime` after the
+was stopped for a month comes back with the correct answer. An hourly sweep republishes it, which is what notices a
+claim whose grace ran out with no request behind it. It reaches protection through `SuspensionRuntime` after the
 financial commit; claims themselves stay in their own database, which is why that projection exists at all.
 
 See [`docs/tax-setup.md`](docs/tax-setup.md). Not implemented here: company tax, transport tax, cross-dimension
