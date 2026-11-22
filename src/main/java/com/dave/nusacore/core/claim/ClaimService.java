@@ -72,11 +72,9 @@ public final class ClaimService {
      */
     public ChunkState chunkState(ClaimKey key) {
         Objects.requireNonNull(key, "key");
-        if (store.unavailable()) {
-            return new ChunkState(Messages.CLAIM_READY_UNAVAILABLE, new Object[0], List.of());
-        }
-        if (!store.ready()) {
-            return new ChunkState(Messages.CLAIM_READY_LOADING, new Object[0], List.of());
+        String notReady = notReadyMessage();
+        if (notReady != null) {
+            return new ChunkState(notReady, new Object[0], List.of());
         }
         Claim claim = store.findCached(key).orElse(null);
         if (claim == null) {
@@ -87,6 +85,26 @@ public final class ClaimService {
             return new ChunkState(Messages.CLAIM_OWNED, new Object[] {owner.uuid().toString()}, trusted);
         }
         return new ChunkState(Messages.CLAIM_OWNED_ADMIN, new Object[0], trusted);
+    }
+
+    /** Status for inspecting a block. Uses the same readiness gate as {@code /claim info}, without player identities. */
+    public String inspectMessage(ClaimKey key, UUID viewer) {
+        Objects.requireNonNull(key, "key");
+        Objects.requireNonNull(viewer, "viewer");
+        String notReady = notReadyMessage();
+        if (notReady != null) return notReady;
+
+        Claim claim = claimAt(key).orElse(null);
+        if (claim == null) return Messages.CLAIM_OWNED_NONE;
+        if (claim.owner() instanceof ClaimOwner.Player owner) {
+            return owner.uuid().equals(viewer) ? Messages.CLAIM_INSPECT_OWN : Messages.CLAIM_INSPECT_OTHER;
+        }
+        return Messages.CLAIM_OWNED_ADMIN;
+    }
+
+    private String notReadyMessage() {
+        if (store.unavailable()) return Messages.CLAIM_READY_UNAVAILABLE;
+        return store.ready() ? null : Messages.CLAIM_READY_LOADING;
     }
 
     /**

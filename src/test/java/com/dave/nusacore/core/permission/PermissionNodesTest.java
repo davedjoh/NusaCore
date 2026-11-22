@@ -16,6 +16,8 @@ class PermissionNodesTest {
     void lobbyUsesTheDocumentedNode() {
         assertEquals("nusacore.spawn.lobby", PermissionNodes.SPAWN_LOBBY);
         assertTrue(PermissionNodes.SPAWN_LOBBY.startsWith("nusacore.spawn."));
+        assertEquals("nusacore.spawn.setlobby", PermissionNodes.SPAWN_SET_LOBBY);
+        assertNotEquals(PermissionNodes.SPAWN_LOBBY, PermissionNodes.SPAWN_SET_LOBBY);
     }
 
     @Test
@@ -37,6 +39,30 @@ class PermissionNodesTest {
         assertFalse(PermissionNodes.denied().getString().isBlank());
     }
 
+    @Test
+    void everyGuildNodeIsNamespacedDistinctAndDeniedWithoutAProvider() {
+        java.util.List<String> guild = java.util.List.of(
+                PermissionNodes.GUILD_CREATE,
+                PermissionNodes.GUILD_INFO,
+                PermissionNodes.GUILD_LIST,
+                PermissionNodes.GUILD_INVITE,
+                PermissionNodes.GUILD_ACCEPT,
+                PermissionNodes.GUILD_LEAVE,
+                PermissionNodes.GUILD_KICK,
+                PermissionNodes.GUILD_TRANSFER,
+                PermissionNodes.GUILD_MANAGE,
+                PermissionNodes.GUILD_DISBAND);
+
+        assertEquals(guild.size(), java.util.Set.copyOf(guild).size(), "no node may repeat");
+        for (String node : guild) {
+            assertTrue(node.startsWith("nusacore.guild."), node);
+            assertFalse(PermissionNodes.check(source(), node), node + " must default to denied");
+        }
+        // A guild node must never be the protection bypass, which is the one wildcard hazard in this package.
+        assertFalse(guild.contains(PermissionNodes.CLAIM_BYPASS));
+        assertNotEquals(PermissionNodes.CLAIM_BYPASS, PermissionNodes.GUILD_KICK);
+    }
+
     /** A source without an entity or server; enough for a permission lookup with no provider installed. */
     private static CommandSourceStack source() {
         return new CommandSourceStack(
@@ -44,7 +70,7 @@ class PermissionNodesTest {
                 Vec3.ZERO,
                 Vec2.ZERO,
                 null,
-                null,
+                0,
                 "test",
                 Component.literal("test"),
                 null,

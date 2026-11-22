@@ -3,7 +3,7 @@ package com.dave.nusacore.network;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -20,7 +20,7 @@ public record MenuActionResultPayload(int protocolVersion, long menuId, long req
     public static final int MAX_ARGUMENTS = 4;
     public static final int MAX_ARGUMENT = 64;
     public static final Type<MenuActionResultPayload> TYPE = new Type<>(
-            Identifier.fromNamespaceAndPath("nusacore", "claim_menu_action_result_v1"));
+            ResourceLocation.fromNamespaceAndPath("nusacore", "claim_menu_action_result_v1"));
 
     public static final StreamCodec<RegistryFriendlyByteBuf, MenuActionResultPayload> CODEC = StreamCodec.of(
             (buf, value) -> {

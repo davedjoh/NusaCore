@@ -194,7 +194,7 @@ class LobbyCommandTest {
                 Vec3.ZERO,
                 Vec2.ZERO,
                 null,
-                null,
+                0,
                 "test",
                 Component.literal("test"),
                 null,

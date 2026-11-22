@@ -57,7 +57,9 @@ Fase ini menambahkan command berikut jika nama belum dipakai:
 
 Grant hanya menerima amount positif. Command tidak memberi operator bypass; permission provider tetap default-deny. Target grant adalah pemain online pada fase ini. Admin grant memakai operation UUID server-generated per command execution. Storage loading/unavailable, success, overflow and other mutation outcomes are rendered through `core/message`; negative grant is rejected by the positive Brigadier argument.
 
-Tidak ada command `/pay` atau transfer antar pemain pada fase ini. Grant is online-target only. This phase does not implement tax collection, guild/quest reward delivery or new currency UI.
+Tidak ada command `/pay` atau transfer antar pemain pada fase ini. Grant is online-target only. This phase does not implement tax collection or guild/quest reward delivery.
+
+The later NusaHUD sidebar reads the same committed balance as `/scrip`, for the viewer only and only with both `nusacore.hud.land` and `nusacore.currency.balance`. It does not add wallet actions or modify the ledger.
 
 ### Lifecycle
 

@@ -5,6 +5,7 @@ import com.dave.nusacore.server.protection.ProtectionRuntime;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.projectile.Projectile;
 
@@ -28,21 +29,23 @@ abstract class ProjectileMixin {
     public abstract Entity getOwner();
 
     @Inject(method = "mayInteract", at = @At("HEAD"), cancellable = true)
-    private void nusacore$protectInteract(ServerLevel level, BlockPos pos, CallbackInfoReturnable<Boolean> callback) {
+    private void nusacore$protectInteract(Level level, BlockPos pos, CallbackInfoReturnable<Boolean> callback) {
+        if (!(level instanceof ServerLevel serverLevel)) return;
         ClaimProtection protection = ProtectionRuntime.get();
-        if (protection != null && !protection.canProjectile(level, pos, getOwner())) {
+        if (protection != null && !protection.canProjectile(serverLevel, pos, getOwner())) {
             callback.setReturnValue(false);
         }
     }
 
     @Inject(method = "mayBreak", at = @At("HEAD"), cancellable = true)
-    private void nusacore$protectBreak(ServerLevel level, CallbackInfoReturnable<Boolean> callback) {
+    private void nusacore$protectBreak(Level level, CallbackInfoReturnable<Boolean> callback) {
+        if (!(level instanceof ServerLevel serverLevel)) return;
         ClaimProtection protection = ProtectionRuntime.get();
         if (protection == null) {
             return;
         }
         Projectile projectile = (Projectile) (Object) this;
-        if (!protection.canProjectile(level, projectile.blockPosition(), getOwner())) {
+        if (!protection.canProjectile(serverLevel, projectile.blockPosition(), getOwner())) {
             callback.setReturnValue(false);
         }
     }

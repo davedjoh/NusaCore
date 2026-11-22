@@ -21,7 +21,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Pins the hazard classification in {@link LevelSpawnSurface} against the real 1.21.11 block registry.
+ * Pins the hazard classification in {@link LevelSpawnSurface} against the real 1.21.1 block registry.
  *
  * <p>The registries are bootstrapped once for this class, which is what makes {@link Blocks} and block state
  * properties readable in a plain test. Each case feeds the block's real collision and fluid data into the pure

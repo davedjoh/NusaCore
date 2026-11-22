@@ -24,9 +24,6 @@ import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
-import net.minecraft.client.input.InputWithModifiers;
-import net.minecraft.client.input.KeyEvent;
-import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
 import org.lwjgl.glfw.GLFW;
@@ -473,8 +470,8 @@ final class ClaimMenuScreen extends Screen {
         // A single 140 ms panel reveal establishes the overlay; content and navigation never stagger or loop.
         float progress = Math.min(1f, (System.nanoTime() - openedAt) / 140_000_000f);
         int offset = Math.round((1 - progress) * 5);
-        g.pose().pushMatrix();
-        g.pose().translate(0, offset);
+        g.pose().pushPose();
+        g.pose().translate(0, offset, 0);
         g.enableScissor(panel.x(), panel.y(), panel.right(), panel.bottom());
         g.fill(panel.x(), panel.y(), panel.right(), panel.bottom(), PANEL);
         border(g, panel.x(), panel.y(), panel.width(), panel.height(), BORDER);
@@ -490,7 +487,7 @@ final class ClaimMenuScreen extends Screen {
                 ? ClaimMenuText.FOOTER_WIDE : ClaimMenuText.FOOTER_COMPACT;
         g.drawString(font, trim(footer, layout.footer().width()), layout.footer().x(), layout.footer().y(), SECONDARY, false);
         g.disableScissor();
-        g.pose().popMatrix();
+        g.pose().popPose();
     }
 
     private void drawSoon(GuiGraphics g, Rect r, String name) {
@@ -525,7 +522,7 @@ final class ClaimMenuScreen extends Screen {
             }
         }
         if (minecraft.player != null) {
-            String name = trim(minecraft.player.getGameProfile().name(), r.width() - 12);
+            String name = trim(minecraft.player.getGameProfile().getName(), r.width() - 12);
             g.drawString(font, name, r.x() + (r.width() - font.width(name)) / 2, r.bottom() - 16, ACCENT_TEXT, false);
         }
     }
@@ -535,11 +532,11 @@ final class ClaimMenuScreen extends Screen {
         g.enableScissor(r.x(), r.y(), r.right(), r.bottom());
         for (Plate p : plates) g.fill(r.x() + p.x, r.y() + p.y - scroll, r.x() + p.x + p.width, r.y() + p.y + p.height - scroll, INSET);
         for (TextLine line : lines) {
-            g.pose().pushMatrix();
-            g.pose().translate(r.x() + line.x, r.y() + line.y - scroll);
-            g.pose().scale(line.scale, line.scale);
+            g.pose().pushPose();
+            g.pose().translate(r.x() + line.x, r.y() + line.y - scroll, 0);
+            g.pose().scale(line.scale, line.scale, line.scale);
             g.drawString(font, line.text, 0, 0, line.color, false);
-            g.pose().popMatrix();
+            g.pose().popPose();
         }
         for (ContentWidget item : contentWidgets) item.widget.render(g, mouseX, mouseY, delta);
         g.disableScissor();
@@ -552,38 +549,39 @@ final class ClaimMenuScreen extends Screen {
         }
     }
 
-    @Override public boolean keyPressed(KeyEvent event) {
-        if (event.key() == GLFW.GLFW_KEY_ESCAPE && state.form() != Form.NONE && !state.pending()) {
+    @Override public boolean keyPressed(int key, int scancode, int modifiers) {
+        if (key == GLFW.GLFW_KEY_ESCAPE && state.form() != Form.NONE && !state.pending()) {
             cancelForm();
             return true;
         }
-        if (event.key() == GLFW.GLFW_KEY_TAB) {
+        if (key == GLFW.GLFW_KEY_TAB) {
             // Include scrolled-out widgets in the focus order, then reveal the focused control at full font size.
             List<AbstractWidget> widgets = allWidgets().stream().filter(w -> w.active).toList();
             if (widgets.isEmpty()) return true;
             int index = widgets.indexOf(getFocused());
-            int next = index < 0 ? (event.hasShiftDown() ? widgets.size() - 1 : 0)
-                    : Math.floorMod(index + (event.hasShiftDown() ? -1 : 1), widgets.size());
+            boolean shift = (modifiers & GLFW.GLFW_MOD_SHIFT) != 0;
+            int next = index < 0 ? (shift ? widgets.size() - 1 : 0)
+                    : Math.floorMod(index + (shift ? -1 : 1), widgets.size());
             setFocused(widgets.get(next));
             reveal(widgets.get(next));
             return true;
         }
-        if (event.key() == GLFW.GLFW_KEY_PAGE_DOWN || event.key() == GLFW.GLFW_KEY_PAGE_UP) {
-            scrollBy((event.key() == GLFW.GLFW_KEY_PAGE_DOWN ? 1 : -1) * (layout.content().height() - 20));
+        if (key == GLFW.GLFW_KEY_PAGE_DOWN || key == GLFW.GLFW_KEY_PAGE_UP) {
+            scrollBy((key == GLFW.GLFW_KEY_PAGE_DOWN ? 1 : -1) * (layout.content().height() - 20));
             return true;
         }
-        return super.keyPressed(event);
+        return super.keyPressed(key, scancode, modifiers);
     }
 
-    @Override public boolean mouseClicked(MouseButtonEvent event, boolean doubled) {
+    @Override public boolean mouseClicked(double mouseX, double mouseY, int button) {
         if (observeLocation()) refresh(true);
         syncWidgets();
-        for (AbstractWidget widget : List.copyOf(chrome)) if (widget.mouseClicked(event, doubled)) {
+        for (AbstractWidget widget : List.copyOf(chrome)) if (widget.mouseClicked(mouseX, mouseY, button)) {
             if (children().contains(widget)) setFocused(widget);
             return true;
         }
-        if (layout.content().contains(event.x(), event.y())) {
-            for (ContentWidget item : List.copyOf(contentWidgets)) if (item.widget.mouseClicked(event, doubled)) {
+        if (layout.content().contains(mouseX, mouseY)) {
+            for (ContentWidget item : List.copyOf(contentWidgets)) if (item.widget.mouseClicked(mouseX, mouseY, button)) {
                 if (children().contains(item.widget)) {
                     setFocused(item.widget);
                     setDragging(true);
@@ -754,9 +752,9 @@ final class ClaimMenuScreen extends Screen {
             if (font.width(label) > w - 10) setTooltip(Tooltip.create(Component.literal(label)));
         }
 
-        @Override public void onPress(InputWithModifiers input) { if (active) action.run(); }
+        @Override public void onPress() { if (active) action.run(); }
 
-        @Override protected void renderContents(GuiGraphics g, int mouseX, int mouseY, float delta) {
+        @Override protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float delta) {
             boolean primary = tone == Tone.PRIMARY && active;
             int surface = primary ? ACCENT : (isHoveredOrFocused() && active ? HIGHLIGHT : tone == Tone.SELECTED || !active ? INSET : PANEL);
             int ink = primary ? ACCENT_TEXT : tone == Tone.DANGER && active ? DANGER : INK;
@@ -782,7 +780,6 @@ final class ClaimMenuScreen extends Screen {
             super(ClaimMenuScreen.this.font, x, y, width, BUTTON_HEIGHT, Component.literal(ClaimMenuText.USERNAME));
             setTextColor(INK);
             setTextColorUneditable(INK);
-            setTextShadow(false);
             setBordered(false);
             setHint(Component.literal(ClaimMenuText.USERNAME_HINT).withStyle(style -> style.withColor(SECONDARY & 0xFFFFFF)));
         }
@@ -792,19 +789,19 @@ final class ClaimMenuScreen extends Screen {
             border(g, getX(), getY(), width, height, BORDER);
             if (isFocused()) border(g, getX() + 1, getY() + 1, width - 2, height - 2, INK);
             g.enableScissor(getX() + 3, getY() + 3, getRight() - 3, getBottom() - 3);
-            g.pose().pushMatrix();
-            g.pose().translate(4, 6);
+            g.pose().pushPose();
+            g.pose().translate(4, 6, 0);
             super.renderWidget(g, mouseX - 4, mouseY - 6, delta);
-            g.pose().popMatrix();
+            g.pose().popPose();
             g.disableScissor();
         }
 
-        @Override public void onClick(MouseButtonEvent event, boolean doubled) {
-            super.onClick(new MouseButtonEvent(event.x() - 4, event.y() - 6, event.buttonInfo()), doubled);
+        @Override public void onClick(double mouseX, double mouseY) {
+            super.onClick(mouseX - 4, mouseY - 6);
         }
 
-        @Override protected void onDrag(MouseButtonEvent event, double dx, double dy) {
-            super.onDrag(new MouseButtonEvent(event.x() - 4, event.y() - 6, event.buttonInfo()), dx, dy);
+        @Override protected void onDrag(double mouseX, double mouseY, double dx, double dy) {
+            super.onDrag(mouseX - 4, mouseY - 6, dx, dy);
         }
 
         @Override public int getInnerWidth() { return Math.max(1, width - 10); }

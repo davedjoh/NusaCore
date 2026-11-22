@@ -1,6 +1,5 @@
 package com.dave.nusacore;
 
-import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -35,7 +34,7 @@ class BootstrapMetadataTest {
             assertTrue(DedicatedServerModInitializer.class.isAssignableFrom(NusaCore.class));
             assertNotNull(jar.getEntry("com/dave/nusacore/NusaCore.class"));
             assertNotNull(jar.getEntry("com/dave/nusacore/client/NusaCoreClient.class"));
-            assertEquals("1.21.11", metadata.getAsJsonObject("depends").get("minecraft").getAsString());
+            assertEquals("1.21.1", metadata.getAsJsonObject("depends").get("minecraft").getAsString());
             assertEquals(">=21", metadata.getAsJsonObject("depends").get("java").getAsString());
             assertEquals(List.of("nusacore.mixins.json"),
                     metadata.getAsJsonArray("mixins").asList().stream().map(element -> element.getAsString()).toList(),
@@ -96,6 +95,7 @@ class BootstrapMetadataTest {
             assertTrue(clientEntries.contains("com/dave/nusacore/client/NusaCoreClient.class"), clientEntries.toString());
             assertTrue(clientEntries.contains("com/dave/nusacore/client/ClaimMenuClient.class"), clientEntries.toString());
             assertTrue(clientEntries.contains("com/dave/nusacore/client/ClaimMenuScreen.class"), clientEntries.toString());
+            assertTrue(clientEntries.contains("com/dave/nusacore/client/NusaSidebarRenderer.class"), clientEntries.toString());
             assertNotNull(jar.getEntry("com/dave/nusacore/server/spawn/LobbyCommand.class"));
             assertNotNull(jar.getEntry("com/dave/nusacore/core/spawn/LobbyService.class"));
         }

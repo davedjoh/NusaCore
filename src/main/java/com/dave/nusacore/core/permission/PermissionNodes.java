@@ -26,6 +26,9 @@ public final class PermissionNodes {
     /** Allows {@code /lobby}, the teleport to the Overworld world spawn. */
     public static final String SPAWN_LOBBY = "nusacore.spawn.lobby";
 
+    /** Allows a player to move the vanilla Overworld spawn with {@code /setlobby}. */
+    public static final String SPAWN_SET_LOBBY = "nusacore.spawn.setlobby";
+
     /** Allows {@code /claim}, claiming the player's current chunk. */
     public static final String CLAIM_CREATE = "nusacore.claim.create";
 
@@ -50,8 +53,8 @@ public final class PermissionNodes {
     public static final String MENU_OPEN = "nusacore.menu.open";
 
     /**
-     * Allows the land HUD chip. Separate from {@link #MENU_OPEN} so a server can hand new players the menu without
-     * turning on a persistent overlay, and so toggling the chip off costs nothing when the node is missing.
+     * Allows the NusaCore sidebar. Separate from {@link #MENU_OPEN} so a server can hand new players the menu without
+     * turning on a persistent overlay, and so hiding the sidebar costs nothing when the node is missing.
      */
     public static final String HUD_VIEW = "nusacore.hud.land";
 
@@ -60,6 +63,36 @@ public final class PermissionNodes {
 
     /** Allows granting Scrip to an online player. */
     public static final String CURRENCY_ADMIN_GRANT = "nusacore.currency.admin.grant";
+
+    /** Allows founding a guild and paying its configured price. */
+    public static final String GUILD_CREATE = "nusacore.guild.create";
+
+    /** Allows reading a guild's about page and member list. */
+    public static final String GUILD_INFO = "nusacore.guild.info";
+
+    /** Allows listing every guild. */
+    public static final String GUILD_LIST = "nusacore.guild.list";
+
+    /** Allows inviting a player to the caller's guild. */
+    public static final String GUILD_INVITE = "nusacore.guild.invite";
+
+    /** Allows accepting or declining a pending invite. */
+    public static final String GUILD_ACCEPT = "nusacore.guild.accept";
+
+    /** Allows leaving a guild as a member. */
+    public static final String GUILD_LEAVE = "nusacore.guild.leave";
+
+    /** Allows the owner to remove a member. */
+    public static final String GUILD_KICK = "nusacore.guild.kick";
+
+    /** Allows the owner to move ownership to another member. */
+    public static final String GUILD_TRANSFER = "nusacore.guild.transfer";
+
+    /** Allows the owner to rename the guild and change its description. */
+    public static final String GUILD_MANAGE = "nusacore.guild.manage";
+
+    /** Allows the owner to disband the guild. */
+    public static final String GUILD_DISBAND = "nusacore.guild.disband";
 
     private PermissionNodes() {
     }

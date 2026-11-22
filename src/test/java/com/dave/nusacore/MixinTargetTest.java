@@ -27,7 +27,7 @@ import java.util.zip.ZipFile;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Static verification that every mixin injection names a member that really exists on its 1.21.11 target.
+ * Static verification that every mixin injection names a member that really exists on its 1.21.1 target.
  *
  * <p>A mixin with a stale method name is the failure mode that a compile cannot catch: the mixin class compiles,
  * the config loads, and the injection either fails the server (with {@code defaultRequire}) or silently does nothing
@@ -159,7 +159,8 @@ class MixinTargetTest {
                         @Override
                         public AnnotationVisitor visitAnnotation(String descriptor, boolean visible) {
                             if ("Lorg/spongepowered/asm/mixin/injection/Inject;".equals(descriptor)
-                                    || "Lorg/spongepowered/asm/mixin/injection/ModifyVariable;".equals(descriptor)) {
+                                    || "Lorg/spongepowered/asm/mixin/injection/ModifyVariable;".equals(descriptor)
+                                    || "Lorg/spongepowered/asm/mixin/injection/Redirect;".equals(descriptor)) {
                                 return methodNameVisitor(injected);
                             }
                             if ("Lorg/spongepowered/asm/mixin/Shadow;".equals(descriptor)) {
@@ -195,14 +196,17 @@ class MixinTargetTest {
         return new AnnotationVisitor(Opcodes.ASM9) {
             @Override
             public AnnotationVisitor visitArray(String name) {
-                if (!"value".equals(name)) {
+                if (!"value".equals(name) && !"targets".equals(name)) {
                     return null;
                 }
+                boolean stringTargets = "targets".equals(name);
                 return new AnnotationVisitor(Opcodes.ASM9) {
                     @Override
                     public void visit(String ignored, Object value) {
                         if (value instanceof Type type) {
                             targets.add(type.getInternalName());
+                        } else if (stringTargets && value instanceof String text) {
+                            targets.add(text.replace('.', '/'));
                         }
                     }
                 };

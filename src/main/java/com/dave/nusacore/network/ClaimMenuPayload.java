@@ -6,7 +6,7 @@ import com.dave.nusacore.core.claim.TrustedPermission;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 
 import java.util.ArrayList;
 import java.util.EnumSet;
@@ -39,7 +39,7 @@ public record ClaimMenuPayload(
     public static final int MAX_OWNER = 64;
 
     public static final Type<ClaimMenuPayload> TYPE = new Type<>(
-            Identifier.fromNamespaceAndPath("nusacore", "claim_menu_v3"));
+            ResourceLocation.fromNamespaceAndPath("nusacore", "claim_menu_v3"));
 
     public static final StreamCodec<RegistryFriendlyByteBuf, ClaimMenuPayload> CODEC = StreamCodec.of(
             (buf, value) -> {

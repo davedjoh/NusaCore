@@ -2,7 +2,7 @@
 
 This is a complete LuckPerms configuration for a NusaCore server: a five-group
 hierarchy, automatic member permissions for first-time players, least-privilege
-grants for the seven nodes NusaCore actually checks, and a separate plan for
+grants for active NusaCore permissions, and a separate plan for
 permissions that do not exist yet.
 
 It is written for a fresh LuckPerms install and can be applied from the server
@@ -10,39 +10,58 @@ console. Re-running the blocks is safe.
 
 Two things to know before you start:
 
-- NusaCore has **no join listener and no first-join hook**. It never assigns a
-  LuckPerms group. The automatic first-join behavior in this guide comes from
-  LuckPerms itself, not from NusaCore.
+- NusaCore never assigns a LuckPerms group on join. The automatic first-join
+  behavior in this guide comes from LuckPerms itself.
 - LuckPerms v5 has **no `/lp defaultgroup set` command**. The default group's
   name is fixed to `default`. Section 4 explains this and gives the supported
   equivalent, which is what the setup block uses.
 
-## Claim menu addition
+## Menu, sidebar and wallet access
 
-The `/menu` slice adds a seventh active node: `nusacore.menu.open`. Grant it explicitly with `lp group member permission set nusacore.menu.open true` if members should open the claim-information screen. It defaults to denied and grants no claim management or protection bypass. Section 5 includes the grant as an optional line; the original six-node setup below is otherwise unchanged. The old proposed `nusacore.menu` name is not used.
+`nusacore.menu.open` opens `/menu`. `nusacore.hud.land` enables NusaHUD, and
+`nusacore.currency.balance` additionally enables its Scrip row. The balance node
+also allows `/scrip`; it does not allow grants or reveal another player's wallet.
+Section 5 shows optional member grants. The old proposed `nusacore.menu` name is not used.
+
+Guild nodes are separate: ten `nusacore.guild.*` nodes gate the `/guild` subcommands, and they gate the command rather
+than the guild role. `nusacore.guild.kick` still only works for an owner. See [`guild-setup.md`](guild-setup.md) for the
+settings file a guild server needs before creation is possible.
 
 ## 1. What NusaCore checks today
 
-The only permission nodes are the seven constants in
+The active permission nodes are listed in
 `src/main/java/com/dave/nusacore/core/permission/PermissionNodes.java`:
 
 | Node | Gates | Notes |
 |---|---|---|
 | `nusacore.spawn.lobby` | `/lobby` | Re-checked during the 5-second countdown; losing it cancels the teleport. |
-| `nusacore.claim.create` | `/claim` and `/claim info` | `/claim info` is read-only but uses the same node, so denying create also blocks claim info. |
+| `nusacore.spawn.setlobby` | `/setlobby` | Admin-only grant: move the vanilla Overworld world spawn to the executing player's block. A `/lobby` grant alone does not allow this. |
+| `nusacore.claim.create` | `/claim`, `/claim info`, `/claim border`, and stick inspection | Denying this node also blocks the read-only claim tools. |
 | `nusacore.claim.unclaim` | `/unclaim` | Owner-only in the command itself. |
 | `nusacore.claim.trust` | `/trust` and `/untrust` | Owner-only in the command itself; trust scopes are not separate nodes. |
 | `nusacore.claim.admin` | `/claim admin`, `/claim admin remove` | Creates and removes administrator claims. Does **not** bypass protection. |
 | `nusacore.admin.bypass` | Claim protection checks | Skips protection. Does **not** grant claim management. |
-| `nusacore.menu.open` | `/menu` | Opens the read-only claim screen. Grants no claim management and no protection bypass. |
+| `nusacore.menu.open` | `/menu` | Opens the claim screen. Actions still require their own permissions. |
+| `nusacore.hud.land` | NusaHUD sidebar | Enables the read-only sidebar but does not grant wallet access or claim management. |
+| `nusacore.currency.balance` | `/scrip`, NusaHUD Scrip row | Reads only the player's own balance. The sidebar also needs `nusacore.hud.land`. |
+| `nusacore.currency.admin.grant` | `/scrip grant <player> <amount>` | Creates Scrip for an online target. Grant separately to a trusted operator if needed. |
+| `nusacore.guild.create` | `/guild create <name>` | Charges the founder the configured price. Refused without a price and cap in `config/nusacore-guild.json`. |
+| `nusacore.guild.info` | `/guild`, `/guild info [name]` | Read-only. |
+| `nusacore.guild.list` | `/guild list` | Read-only. |
+| `nusacore.guild.invite` | `/guild invite <player>` | Any member may invite; the role is checked by the rules, not the node. |
+| `nusacore.guild.accept` | `/guild accept`, `/guild decline`, `/guild invites` | Only for a player holding a pending invite. |
+| `nusacore.guild.leave` | `/guild leave` | Refused for an owner regardless of the node. |
+| `nusacore.guild.kick` | `/guild kick <player>` | Owner only, checked by the rules. |
+| `nusacore.guild.transfer` | `/guild transfer <player> confirm` | Owner only, checked by the rules. |
+| `nusacore.guild.manage` | `/guild rename`, `/guild describe` | Owner only. Charges the configured price. |
+| `nusacore.guild.disband` | `/guild disband confirm` | Owner only. Refunds the configured share of the recorded price. |
 
 Behavior that affects how you grant them:
 
-- Every check falls back to **denied** when no permission provider answers. With
-  LuckPerms absent, all seven nodes stay locked.
+- Every check falls back to **denied** when no permission provider answers.
 - **Operator status is not a bypass.** NusaCore checks the node, not the vanilla
   permission level. `/op` does not add LuckPerms nodes.
-- **Console is not a player.** `/claim`, `/claim info`, and `/menu` refuse
+- **Console is not a player.** `/setlobby`, `/claim`, `/claim info`, and `/menu` refuse
   non-player sources even if the console has the node.
 - NusaCore does not expand wildcards itself. LuckPerms resolves a held
   `nusacore.*` or `nusacore.claim.*` grant when it answers the check, so a
@@ -81,7 +100,12 @@ Effective NusaCore permissions:
 | `default` (everyone) | the four `member` nodes, through inheritance |
 | `staff` | the four `member` nodes |
 | `moderator` | the four `member` nodes plus `nusacore.claim.admin` |
-| `admin` | all seven nodes |
+| `admin` | the moderator's grants plus `nusacore.admin.bypass` |
+
+Optional member grants are inherited by the other groups. Scrip grant permission
+and permission to move the lobby are not included in the base hierarchy. Give a
+designated admin `nusacore.spawn.setlobby` explicitly, for example
+`lp user <admin> permission set nusacore.spawn.setlobby true`.
 
 Design reasons:
 
@@ -214,13 +238,13 @@ lp user <name> permission settemp nusacore.claim.create false 7d
 
 Both are **manual**. Automatic assignment on first join requires a separate
 mod or plugin that runs the command on join; NusaCore does not listen for joins
-and will not do it. Also note that denying `nusacore.claim.create` also blocks
-`/claim info`, because both commands use that node.
+and will not do it. Denying `nusacore.claim.create` also blocks `/claim info`,
+`/claim border` and stick inspection.
 
 ## 5. Copy-paste setup
 
 Run from the server console, or in-game as a LuckPerms admin. Replace nothing in
-this block; it uses only the seven real nodes.
+this block; it uses active nodes only.
 
 ```
 # 1. Create the groups. `default` already exists on a normal install and
@@ -249,7 +273,7 @@ lp group staff setweight 200
 lp group moderator setweight 300
 lp group admin setweight 400
 
-# 4. Current NusaCore nodes. Exactly seven exist; grant only these.
+# 4. Base NusaCore permissions.
 #    member: the four player-facing commands.
 lp group member permission set nusacore.spawn.lobby true
 lp group member permission set nusacore.claim.create true
@@ -267,11 +291,27 @@ lp group admin permission set nusacore.admin.bypass true
 #    staff deliberately has no extra NusaCore node. It is the probation step
 #    between member and moderator.
 
-# 5. Optional: the read-only claim screen behind `/menu`. This is the only
-#    line in this block you can drop without breaking anything else. It grants
-#    no claim management and no protection bypass; it only shows whose land
-#    the player is standing on. Remove it if members should not see that.
+# 5. Optional: open the claim screen. Actions remain individually gated.
 lp group member permission set nusacore.menu.open true
+
+# 6. Optional: show NusaHUD, and let players read their own Scrip balance.
+#    Omit the balance grant to show land only; /scrip also requires that grant.
+lp group member permission set nusacore.hud.land true
+lp group member permission set nusacore.currency.balance true
+
+# 7. Optional: guilds. The nodes gate the command, not the role, so an owner is
+#    still the only player a kick, transfer, rename, or disband applies to.
+#    Creation also needs config/nusacore-guild.json; see docs/guild-setup.md.
+lp group member permission set nusacore.guild.create true
+lp group member permission set nusacore.guild.info true
+lp group member permission set nusacore.guild.list true
+lp group member permission set nusacore.guild.invite true
+lp group member permission set nusacore.guild.accept true
+lp group member permission set nusacore.guild.leave true
+lp group member permission set nusacore.guild.manage true
+lp group member permission set nusacore.guild.kick true
+lp group member permission set nusacore.guild.transfer true
+lp group member permission set nusacore.guild.disband true
 ```
 
 `default` may not exist yet on a brand-new install. If
@@ -538,18 +578,18 @@ a configuration to apply.
 | `nusacore.claim.boundary` | Show claim borders | `member` | Proposed; may be client-side and need no node |
 | `nusacore.claim.lifecycle` | Inspect, extend, or expire claims | `moderator` | Proposed; expiry policy is undecided |
 | `nusacore.claim.limit.<count>` | Per-role claim allowance | `staff` and above | Proposed pattern, not a literal node; permission-vs-config shape is undecided |
-| `nusacore.currency.balance` | `/balance` | `member` | Proposed; not implemented |
 | `nusacore.currency.pay` | `/pay` | `member` | Proposed; not implemented |
 | `nusacore.currency.admin` | Set, give, take balances | `admin` | Proposed; not implemented |
-| `nusacore.guild.create` | Create a guild | `member` | Proposed; not implemented |
-| `nusacore.guild.invite` | Invite a player | `member` | Proposed; guild-internal roles may restrict further |
-| `nusacore.guild.kick` | Remove a guild member | Guild officer | Proposed; belongs to guild roles, not LuckPerms |
 | `nusacore.guild.claim` | Guild-owned claim | Guild leader | Proposed; not implemented |
 | `nusacore.guild.admin` | Manage any guild | `admin` | Proposed; not implemented |
 | `nusacore.quest.use` | View and track quests | `member` | Proposed; not implemented |
 | `nusacore.quest.admin` | Define quests and rewards | `admin` | Proposed; not implemented |
 | `nusacore.log.inspect` | Inspect block logs | `moderator` | Proposed; block logging is later work |
 | `nusacore.log.rollback` | Roll back block changes | `admin` | Proposed; block logging is later work |
+
+`nusacore.guild.create`, `.info`, `.list`, `.invite`, `.accept`, `.leave`, `.manage`, `.kick`, `.transfer`, and
+`.disband` were listed here as proposals in an earlier revision and are now implemented; they are in the active table in
+section 1 and the setup block in section 5.
 
 Rules for this table:
 
@@ -604,10 +644,10 @@ When a feature is actually implemented, add its node before granting it:
 
 Repository facts:
 
-- The seven nodes and their gates were read from
+- Active nodes and their gates were read from
   `src/main/java/com/dave/nusacore/core/permission/PermissionNodes.java`,
   `ClaimCommands.java`, `ClaimMenuRuntime.java`, `ClaimStorageLifecycle.java`,
-  and `LobbyCountdownRuntime.java`.
+  `LobbyCountdownRuntime.java`, `ClaimHudRuntime.java`, and `ScripCommands.java`.
 - Command behavior, default-deny, the wildcard warning, and the separation of
   `claim.admin` from `admin.bypass` follow `README.md`.
 - Future modules and their intended scope follow `../context.md` (currency,

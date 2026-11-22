@@ -146,14 +146,17 @@ class MixinMetadataTest {
                     return new AnnotationVisitor(Opcodes.ASM9) {
                         @Override
                         public AnnotationVisitor visitArray(String name) {
-                            if (!"value".equals(name)) {
+                            if (!"value".equals(name) && !"targets".equals(name)) {
                                 return null;
                             }
+                            boolean stringTargets = "targets".equals(name);
                             return new AnnotationVisitor(Opcodes.ASM9) {
                                 @Override
                                 public void visit(String ignored, Object value) {
                                     if (value instanceof Type type) {
                                         targets.add(type.getInternalName());
+                                    } else if (stringTargets && value instanceof String text) {
+                                        targets.add(text.replace('.', '/'));
                                     }
                                 }
                             };

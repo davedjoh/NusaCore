@@ -4,6 +4,7 @@ import com.dave.nusacore.core.claim.ClaimMenuView;
 import com.dave.nusacore.core.claim.LandHudView;
 import com.dave.nusacore.core.claim.MenuAction;
 import com.dave.nusacore.core.claim.TrustedPermission;
+import com.dave.nusacore.core.currency.CurrencyHudState;
 import io.netty.buffer.Unpooled;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import org.junit.jupiter.api.Test;
@@ -116,23 +117,79 @@ class ClaimMenuPayloadTest {
     @Test void hudPayloadRoundTripsAndRejectsBadDetail() {
         var buf = buffer();
         try {
-            var original = new ClaimHudPayload(ClaimMenuProtocol.PROTOCOL_VERSION, "minecraft:overworld", 4, -9,
-                    ClaimMenuView.Status.OTHER, "akses: build", 0);
+            var original = new ClaimHudPayload(ClaimMenuProtocol.SIDEBAR_PROTOCOL_VERSION, "minecraft:overworld", 4, -9,
+                    ClaimMenuView.Status.OTHER, "akses: build", 0, CurrencyHudState.READY, Long.MAX_VALUE);
             ClaimHudPayload.CODEC.encode(buf, original);
             assertTrue(buf.readableBytes() < 200);
             assertEquals(original, ClaimHudPayload.CODEC.decode(buf));
             assertEquals(0, buf.readableBytes());
         } finally { buf.release(); }
-        assertThrows(IllegalArgumentException.class, () -> new ClaimHudPayload(ClaimMenuProtocol.PROTOCOL_VERSION,
+        assertThrows(IllegalArgumentException.class, () -> new ClaimHudPayload(ClaimMenuProtocol.SIDEBAR_PROTOCOL_VERSION,
                 "minecraft:overworld", 0, 0, ClaimMenuView.Status.OWN,
-                "x".repeat(LandHudView.Chip.MAX_DETAIL + 1), 0));
+                "x".repeat(LandHudView.Chip.MAX_DETAIL + 1), 0, CurrencyHudState.HIDDEN, 0));
     }
     @Test void hudPayloadCarriesNoLocationItCouldActOn() {
         // bounded and read-only: the only positional fields are the chunk being described
-        var payload = new ClaimHudPayload(ClaimMenuProtocol.PROTOCOL_VERSION, "minecraft:overworld", 4, -9,
-                ClaimMenuView.Status.WILDERNESS, "tidak diklaim", 0);
+        var payload = new ClaimHudPayload(ClaimMenuProtocol.SIDEBAR_PROTOCOL_VERSION, "minecraft:overworld", 4, -9,
+                ClaimMenuView.Status.WILDERNESS, "tidak diklaim", 0, CurrencyHudState.HIDDEN, 0);
         assertEquals(4, payload.chunkX());
         assertEquals(-9, payload.chunkZ());
+    }
+
+    @Test void currencyStateIsBoundedAndOnlyReadyCarriesBalance() {
+        int readyBytes = -1;
+        int nonReadyBytes = -1;
+        for (var state : CurrencyHudState.values()) {
+            long balance = state == CurrencyHudState.READY ? Long.MAX_VALUE : 0L;
+            var payload = new ClaimHudPayload(ClaimMenuProtocol.SIDEBAR_PROTOCOL_VERSION, "minecraft:overworld", 0, 0,
+                    ClaimMenuView.Status.UNKNOWN, "", 0, state, balance);
+            var buf = buffer();
+            try {
+                ClaimHudPayload.CODEC.encode(buf, payload);
+                if (state == CurrencyHudState.READY) readyBytes = buf.readableBytes();
+                else {
+                    if (nonReadyBytes < 0) nonReadyBytes = buf.readableBytes();
+                    assertEquals(nonReadyBytes, buf.readableBytes(), "non-ready states omit the balance long");
+                }
+                assertEquals(payload, ClaimHudPayload.CODEC.decode(buf));
+                assertEquals(0, buf.readableBytes());
+            } finally { buf.release(); }
+        }
+        assertEquals(nonReadyBytes + 8, readyBytes, "only READY carries the balance long");
+        assertThrows(IllegalArgumentException.class, () -> new ClaimHudPayload(
+                ClaimMenuProtocol.SIDEBAR_PROTOCOL_VERSION, "minecraft:overworld", 0, 0,
+                ClaimMenuView.Status.UNKNOWN, "", 0, CurrencyHudState.LOADING, 1));
+        assertThrows(IllegalArgumentException.class, () -> new ClaimHudPayload(
+                ClaimMenuProtocol.SIDEBAR_PROTOCOL_VERSION, "minecraft:overworld", 0, 0,
+                ClaimMenuView.Status.UNKNOWN, "", 0, CurrencyHudState.READY, -1));
+        assertEquals(CurrencyHudState.HIDDEN, ClaimHudPayload.cleared().currencyState());
+        assertTrue(ClaimHudPayload.cleared().isCleared());
+        var clearBuf = buffer();
+        try {
+            ClaimHudPayload.CODEC.encode(clearBuf, ClaimHudPayload.cleared());
+            var clear = ClaimHudPayload.CODEC.decode(clearBuf);
+            assertTrue(clear.isCleared());
+            assertEquals("", clear.dimension());
+            assertEquals(0, clear.ownedClaimCount());
+            assertEquals(CurrencyHudState.HIDDEN, clear.currencyState());
+            assertEquals(0L, clear.scripBalance());
+            assertEquals(0, clearBuf.readableBytes());
+        } finally { clearBuf.release(); }
+    }
+
+    @Test void rejectsInvalidCurrencyStateOnWire() {
+        var buf = buffer();
+        try {
+            buf.writeVarInt(ClaimMenuProtocol.SIDEBAR_PROTOCOL_VERSION);
+            buf.writeUtf("minecraft:overworld", 256);
+            buf.writeInt(0);
+            buf.writeInt(0);
+            buf.writeByte(ClaimMenuView.Status.UNKNOWN.ordinal());
+            buf.writeUtf("", LandHudView.Chip.MAX_DETAIL);
+            buf.writeVarInt(0);
+            buf.writeByte(255);
+            assertThrows(IllegalArgumentException.class, () -> ClaimHudPayload.CODEC.decode(buf));
+        } finally { buf.release(); }
     }
     @Test void closeRequestIsFixedSize() {
         var buf = buffer();

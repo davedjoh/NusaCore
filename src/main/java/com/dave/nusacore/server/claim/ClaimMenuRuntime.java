@@ -2,7 +2,7 @@ package com.dave.nusacore.server.claim;
 
 import com.dave.nusacore.core.claim.ClaimKey;
 import com.dave.nusacore.core.claim.ClaimKeys;
-import com.dave.nusacore.core.claim.MenuOpenThrottle;
+import com.dave.nusacore.core.claim.PlayerTickThrottle;
 import com.dave.nusacore.core.message.ClaimMenuText;
 import com.dave.nusacore.core.permission.PermissionNodes;
 import com.dave.nusacore.network.*;
@@ -18,7 +18,7 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.players.NameAndId;
+import com.mojang.authlib.GameProfile;
 import net.minecraft.server.level.ServerPlayer;
 import org.slf4j.LoggerFactory;
 
@@ -32,7 +32,7 @@ public final class ClaimMenuRuntime {
     static final long REOPEN_WINDOW_TICKS = 10;
 
     private final ClaimMenuActions actions = new ClaimMenuActions(() -> ClaimStorageLifecycle.claimService().orElse(null));
-    private final MenuOpenThrottle throttle = new MenuOpenThrottle(REOPEN_WINDOW_TICKS);
+    private final PlayerTickThrottle throttle = new PlayerTickThrottle(REOPEN_WINDOW_TICKS);
     private long ticks;
 
     public static void install() {
@@ -116,7 +116,7 @@ public final class ClaimMenuRuntime {
                 ServerPlayer online = server.getPlayerList().getPlayer(id);
                 if (online != null) return online.getName().getString();
                 // get(UUID) only reads the in-memory profile map; it never looks a profile up on this thread.
-                return server.services().nameToIdCache().get(id).map(NameAndId::name).orElse(id.toString());
+                return server.getProfileCache().get(id).map(GameProfile::getName).orElse(id.toString());
             }
             @Override public boolean isOnline(UUID id) { return server.getPlayerList().getPlayer(id) != null; }
         };

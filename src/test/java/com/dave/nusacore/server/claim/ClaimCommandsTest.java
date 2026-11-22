@@ -339,6 +339,33 @@ class ClaimCommandsTest {
     }
 
     @Test
+    void borderTogglesPerPlayerAndIsGatedByTheClaimCreateNode() throws Exception {
+        commands.register(dispatcher);
+        RecordingSource denied = new RecordingSource();
+        assertEquals(0, execute("claim border", denied));
+        assertEquals(List.of(text(Messages.NO_PERMISSION)), denied.messages);
+        assertFalse(ClaimBorderRuntime.enabled(OWNER), "a denied command must not switch anything on");
+
+        grant(PermissionNodes.CLAIM_CREATE);
+        try {
+            RecordingSource on = new RecordingSource();
+            assertEquals(1, execute("claim border", on));
+            assertEquals(List.of(text(Messages.CLAIM_BORDER_ON)), on.messages);
+            assertTrue(ClaimBorderRuntime.enabled(OWNER));
+            assertFalse(ClaimBorderRuntime.enabled(OTHER), "the toggle is per player");
+
+            RecordingSource off = new RecordingSource();
+            assertEquals(1, execute("claim border", off));
+            assertEquals(List.of(text(Messages.CLAIM_BORDER_OFF)), off.messages);
+            assertFalse(ClaimBorderRuntime.enabled(OWNER));
+        } finally {
+            if (ClaimBorderRuntime.enabled(OWNER)) {
+                ClaimBorderRuntime.toggle(OWNER);
+            }
+        }
+    }
+
+    @Test
     void infoIsGatedByTheClaimCreateNode() throws Exception {
         commands.register(dispatcher);
         loadEmpty();
@@ -376,7 +403,7 @@ class ClaimCommandsTest {
                 Vec3.ZERO,
                 Vec2.ZERO,
                 null,
-                null,
+                0,
                 "test",
                 Component.literal("test"),
                 null,

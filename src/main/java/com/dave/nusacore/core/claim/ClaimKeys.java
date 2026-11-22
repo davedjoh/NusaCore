@@ -28,11 +28,11 @@ public final class ClaimKeys {
     /**
      * The persisted dimension identifier of a level.
      *
-     * <p>Minecraft 26.2 names this {@code ResourceKey#identifier()}; the old {@code location()} name is gone. The
+     * <p>The 1.21.1 mappings expose the namespaced identifier through {@code ResourceKey#location()}.
      * namespaced identifier is what the schema stores, so the same chunk in two dimensions stays two keys.
      */
     public static String dimensionOf(Level level) {
-        return level.dimension().identifier().toString();
+        return level.dimension().location().toString();
     }
 
     /** The claim key covering an entity's current block position. */

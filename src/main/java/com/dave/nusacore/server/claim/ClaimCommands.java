@@ -1,6 +1,7 @@
 package com.dave.nusacore.server.claim;
 
 import com.dave.nusacore.core.claim.ClaimKey;
+import com.dave.nusacore.core.claim.ClaimKeys;
 import com.dave.nusacore.core.claim.ClaimResult;
 import com.dave.nusacore.core.claim.ClaimService;
 import com.dave.nusacore.core.claim.TrustedPermission;
@@ -97,6 +98,7 @@ public final class ClaimCommands {
         return literal(CLAIM)
                 .executes(this::claimPlayer)
                 .then(literal("info").executes(this::info))
+                .then(literal("border").executes(this::border))
                 .then(literal("admin")
                         .executes(this::claimAdmin)
                         .then(literal("remove").executes(this::removeAdmin)));
@@ -185,6 +187,28 @@ public final class ClaimCommands {
             String trusted = String.join(", ", state.trusted().stream().map(UUID::toString).toList());
             source.sendSuccess(() -> Messages.claimOwnedTrusted(trusted), false);
         }
+        return Command.SINGLE_SUCCESS;
+    }
+
+    /**
+     * Toggles the particle outline of nearby claims for the executing player.
+     *
+     * <p>Read-only and gated by the claim-create node, like {@code /claim info}, so a server that has not granted
+     * claims to a player does not hand them a way to map everyone's land either.
+     */
+    private int border(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        if (!require(source, PermissionNodes.CLAIM_CREATE)) {
+            return 0;
+        }
+        ClaimActor actor = actorOf.apply(source);
+        if (actor == null) {
+            source.sendFailure(Messages.playersOnly());
+            return 0;
+        }
+        boolean on = ClaimBorderRuntime.toggle(actor.player());
+        String key = on ? Messages.CLAIM_BORDER_ON : Messages.CLAIM_BORDER_OFF;
+        source.sendSuccess(() -> MessageText.component(key), false);
         return Command.SINGLE_SUCCESS;
     }
 
@@ -377,7 +401,7 @@ public final class ClaimCommands {
     private static ClaimActor actorFor(ServerPlayer player) {
         ChunkPos chunk = player.chunkPosition();
         ClaimKey key = new ClaimKey(
-                player.level().dimension().identifier().toString(), chunk.x, chunk.z);
+                ClaimKeys.at(player).dimension(), chunk.x, chunk.z);
         return new ClaimActor(player.getUUID(), key);
     }
 

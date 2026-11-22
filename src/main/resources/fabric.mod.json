@@ -3,7 +3,7 @@
   "id": "nusacore",
   "version": "${version}",
   "name": "NusaCore",
-  "description": "NusaCore client and server mod: permission-gated /lobby, persistent chunk protection, an actionable land menu and an optional land HUD.",
+  "description": "NusaCore client and server mod: /lobby, persistent chunk protection, a land menu, Scrip and the NusaHUD sidebar.",
   "environment": "*",
   "entrypoints": {
     "server": ["com.dave.nusacore.NusaCore"],
@@ -12,12 +12,12 @@
   "mixins": ["nusacore.mixins.json"],
   "depends": {
     "fabricloader": ">=0.20.1",
-    "minecraft": "1.21.11",
+    "minecraft": "1.21.1",
     "java": ">=21",
-    "fabric-api": ">=0.141.6+1.21.11",
+    "fabric-api": ">=0.116.18+1.21.1",
     "fabric-permissions-api-v0": "*"
   },
   "suggests": {
-    "luckperms": ">=5.5.21"
+    "luckperms": ">=5.4.140"
   }
 }

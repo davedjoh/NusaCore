@@ -107,6 +107,20 @@ public final class ClaimProtection {
         return canAccess(player.getUUID(), bypass.test(player), dimensionOf(level), pos, action);
     }
 
+    /**
+     * A block write attributed to a player whose level is not at hand.
+     *
+     * <p>Used by the item-driven write attribution, where only the dimension key of the running level is available
+     * at the moment a write is intercepted. The decision is the same as the {@link Level} overload.
+     */
+    public boolean canModify(ServerPlayer player, String dimension, BlockPos pos, ProtectionAction action) {
+        Objects.requireNonNull(player, "player");
+        Objects.requireNonNull(dimension, "dimension");
+        Objects.requireNonNull(pos, "pos");
+        Objects.requireNonNull(action, "action");
+        return canAccess(player.getUUID(), bypass.test(player), dimension, pos, action);
+    }
+
     /** A block interaction by a player, using the same rules as {@link #canModify}. */
     public boolean canInteract(ServerPlayer player, Level level, BlockPos pos, ProtectionAction action) {
         return canModify(player, level, pos, action);
@@ -373,6 +387,33 @@ public final class ClaimProtection {
     }
 
     public boolean canBurn(String dimension, BlockPos pos) {
+        if (!ready.getAsBoolean()) {
+            return false;
+        }
+        return claimAt(dimension, pos) == null;
+    }
+
+    /**
+     * Whether a block mutation with no player behind it may change {@code pos}.
+     *
+     * <p>This is the single rule for every automatic vector that is not a player, an explosion, or a fluid: a mob
+     * breaking, eating, trampling, growing, or placing a block, a falling block landing, and a snow golem's trail.
+     * It is the same answer as {@link #canBurn} — a claimed position refuses, an unclaimed one allows — and it exists
+     * under its own name so a call site states which vector it is closing instead of borrowing the fire rule.
+     *
+     * <p>Readiness is part of the answer, so a storage failure denies these mutations rather than treating the world
+     * as unclaimed.
+     */
+    public boolean canEnvironmentModify(Level level, BlockPos pos) {
+        Objects.requireNonNull(level, "level");
+        Objects.requireNonNull(pos, "pos");
+        return canEnvironmentModify(dimensionOf(level), pos);
+    }
+
+    /** {@link #canEnvironmentModify(Level, BlockPos)} for a caller that already resolved the dimension key. */
+    public boolean canEnvironmentModify(String dimension, BlockPos pos) {
+        Objects.requireNonNull(dimension, "dimension");
+        Objects.requireNonNull(pos, "pos");
         if (!ready.getAsBoolean()) {
             return false;
         }

@@ -5,7 +5,7 @@ import com.dave.nusacore.core.claim.MenuAction;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 
 import java.util.Objects;
 import java.util.UUID;
@@ -15,7 +15,7 @@ public record MenuActionRequest(int protocolVersion, long menuId, long revision,
         String dimension, int chunkX, int chunkZ, MenuAction action, String target, int scopeMask)
         implements CustomPacketPayload {
     public static final Type<MenuActionRequest> TYPE = new Type<>(
-            Identifier.fromNamespaceAndPath("nusacore", "claim_menu_action_v1"));
+            ResourceLocation.fromNamespaceAndPath("nusacore", "claim_menu_action_v1"));
     public static final int MAX_TARGET = 36;
 
     public static final StreamCodec<RegistryFriendlyByteBuf, MenuActionRequest> CODEC = StreamCodec.of(

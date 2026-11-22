@@ -130,7 +130,7 @@ class ScripCommandsTest {
     }
 
     private int execute(String command, RecordingSource source) throws Exception {
-        return dispatcher.execute(command, new CommandSourceStack(source, Vec3.ZERO, Vec2.ZERO, null, null,
+        return dispatcher.execute(command, new CommandSourceStack(source, Vec3.ZERO, Vec2.ZERO, null, 0,
                 "test", Component.literal("test"), null, null));
     }
 

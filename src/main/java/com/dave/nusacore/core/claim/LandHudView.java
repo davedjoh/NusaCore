@@ -7,7 +7,7 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * The land HUD chip: the same answer the menu gives, reduced to the two lines a chip has room for.
+ * The land summary used by the sidebar: the same answer the menu gives, reduced to bounded status and detail text.
  *
  * <p>Pure on purpose. It receives the committed claim, never storage or a permission provider, so the chip and the
  * menu cannot disagree about who owns the chunk the player is standing in, and a test can cover every status without
@@ -15,7 +15,7 @@ import java.util.UUID;
  */
 public final class LandHudView {
 
-    /** The two lines the chip shows, plus the status the client maps to a colour. */
+    /** The status and detail the sidebar shows, plus the status the client maps to a colour. */
     public record Chip(ClaimMenuView.Status status, String detail, int ownedClaimCount) {
         /** Longest detail the wire allows; the renderer clips rather than the payload growing. */
         public static final int MAX_DETAIL = 64;
@@ -27,9 +27,13 @@ public final class LandHudView {
             if (ownedClaimCount < 0) throw new IllegalArgumentException("Negative claim count");
         }
 
-        /** The waiting chip, used before the claim cache is ready and whenever the server cannot answer. */
+        /** Land storage is still loading. */
         public static Chip waiting() {
             return new Chip(ClaimMenuView.Status.UNKNOWN, ClaimMenuText.HUD_WAITING, 0);
+        }
+
+        public static Chip unavailable() {
+            return new Chip(ClaimMenuView.Status.UNKNOWN, ClaimMenuText.SIDEBAR_LAND_UNAVAILABLE, 0);
         }
     }
 

@@ -5,7 +5,8 @@ import com.dave.nusacore.server.protection.ProtectionRuntime;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.item.ItemEntity;
-import net.minecraft.world.entity.vehicle.minecart.MinecartHopper;
+import net.minecraft.world.entity.EntitySelector;
+import net.minecraft.world.entity.vehicle.MinecartHopper;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.HopperBlockEntity;
 
@@ -39,6 +40,11 @@ abstract class MinecartHopperMixin {
         sources.add(minecartPos);
         sources.add(minecartPos.above());
         for (ItemEntity item : HopperBlockEntity.getItemsAtAndAbove(level, minecart)) {
+            sources.add(item.blockPosition());
+        }
+        // 1.21.1 has a second vanilla path after the shared helper: direct pickup from the cart's inflated box.
+        for (ItemEntity item : level.getEntitiesOfClass(ItemEntity.class,
+                minecart.getBoundingBox().inflate(0.25, 0.0, 0.25), EntitySelector.ENTITY_STILL_ALIVE)) {
             sources.add(item.blockPosition());
         }
         if (!protection.canHopper(level, minecartPos, sources)) {

@@ -10,7 +10,6 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CampfireBlock;
 import net.minecraft.world.level.block.CandleBlock;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.storage.LevelData;
 
 /**
  * Adapts a live server level to the pure {@link SpawnSurface} view.
@@ -27,21 +26,18 @@ public final class LevelSpawnSurface implements SpawnSurface {
 
     @Override
     public BlockPos worldSpawn() {
-        // The Overworld's own spawn data, not the effective respawn data: /setworldspawn run in another
-        // dimension changes the respawn dimension, and /lobby must still target the Overworld spawn. The
-        // border-adjusted copy matches what vanilla uses when it places a player at the world spawn.
-        LevelData.RespawnData spawn = level.getLevelData().getRespawnData();
-        return level.getWorldBorderAdjustedRespawnData(spawn).pos();
+        // Use the level's shared world-spawn position, which is the server-maintained spawn used by /lobby.
+        return level.getSharedSpawnPos();
     }
 
     @Override
     public int minY() {
-        return level.getMinY();
+        return level.getMinBuildHeight();
     }
 
     @Override
     public int maxY() {
-        return level.getMaxY();
+        return level.getMaxBuildHeight() - 1;
     }
 
     @Override

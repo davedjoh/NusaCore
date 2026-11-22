@@ -1,5 +1,7 @@
 # Handout NusaCore — untuk OpenCode
 
+> **Arsip, bukan petunjuk build terbaru.** Cabang `downgrade-1.21.1` sudah dikompilasi dan diuji dengan Fabric 1.21.1, Java 21 dan Mojang mappings. Lihat [status kompatibilitas dan JAR tes](docs/compatibility.md#minecraft-1211-port-status) serta [checklist tes gabungan](README.md#manual-release-checklist-two-players-one-server). Tes in-game dan build resmi Gradle masih tersisa.
+
 Status per 2026-10-27. Satu file, digabung dari catatan koordinator dan kedua verifikator.
 **Setiap klaim sudah diverifikasi dengan perintah yang tercantum.** Kalau kode tidak cocok dengan
 dokumen ini, **percaya kode dan laporkan** — dokumen ini bisa basi.
@@ -70,7 +72,7 @@ Awalnya hanya JUnit 5.14.0. Sekarang **`org.mockito:mockito-core:5.11.0`** sudah
 ```
 src/main/java/com/dave/nusacore/
   core/claim/        ClaimKeys, ClaimService, ClaimStore, ClaimProtection, ClaimCache,
-                     ClaimMenuView/State/Inbound, MenuOpenThrottle
+                     ClaimMenuView/State/Inbound, PlayerTickThrottle
   core/message/      Messages, MessageText, ClaimMenuText   ← semua teks player-facing
   core/permission/   PermissionNodes
   core/storage/      batas repository; SQLite ada di core/storage/sqlite

@@ -12,6 +12,8 @@ public final class ClaimMenuProtocol {
     /** Snapshot layout version carried inside every {@link ClaimMenuPayload}. */
     public static final int PROTOCOL_VERSION = 3;
     public static final int ACTION_VERSION = 1;
+    /** Sidebar layout version. This changed when Scrip became part of the sidebar snapshot. */
+    public static final int SIDEBAR_PROTOCOL_VERSION = 2;
 
     private ClaimMenuProtocol() { }
 

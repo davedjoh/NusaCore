@@ -11,9 +11,9 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
-import net.minecraft.core.registries.Registries;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.protocol.game.ClientboundSoundPacket;
+import net.minecraft.network.protocol.game.ClientboundSoundEntityPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -40,7 +40,7 @@ import java.util.UUID;
  * stop cancels every remaining countdown while players can still be told. Death and dimension changes are handled
  * by the countdown itself, so every ending the player can see has one code path.
  *
- * <p>Feedback is vanilla and private: the countdown plays {@code ui.button.click} on the UI channel at a pitch
+ * <p>Feedback is vanilla and private: the countdown plays {@code ui.button.click} attached to the player at a pitch
  * that rises each second, and the teleport plays {@code ui.toast.challenge_complete}. Sounds are sent to the
  * player's own connection only, so no other player hears another player's countdown.
  */
@@ -117,18 +117,18 @@ public final class LobbyCountdownRuntime {
         });
     }
 
-    /** Sends one sound to one player's client only, on the UI channel so it is not positioned in the world. */
+    /** Sends one sound privately to one player's client, attached to that player's entity. */
     static void play(ServerPlayer player, Holder<SoundEvent> sound, float pitch) {
         if (!ServerPlayerAdapter.canReceive(player)) {
             return;
         }
-        player.connection.send(new ClientboundSoundPacket(
-                sound, SoundSource.UI, 0.0, 0.0, 0.0, SOUND_VOLUME, pitch, player.getRandom().nextLong()));
+        player.connection.send(new ClientboundSoundEntityPacket(
+                sound, SoundSource.PLAYERS, player, SOUND_VOLUME, pitch, player.getRandom().nextLong()));
     }
 
     /** The two vanilla sounds the countdown uses, kept together so they stay distinct. */
     public static final class Sounds {
-        /** Countdown step, on the UI channel so it is not positioned in the world. */
+        /** Countdown step, delivered as a private player-attached sound. */
         public static final Holder<SoundEvent> STEP = SoundEvents.UI_BUTTON_CLICK;
         /** Completion cue, also used by vanilla's challenge-complete toast. */
         public static final SoundEvent COMPLETE = SoundEvents.UI_TOAST_CHALLENGE_COMPLETE;
@@ -142,9 +142,7 @@ public final class LobbyCountdownRuntime {
         if (!ServerPlayerAdapter.canReceive(player)) {
             return;
         }
-        play(player, player.level().getServer().registryAccess()
-                .lookupOrThrow(Registries.SOUND_EVENT)
-                .wrapAsHolder(Sounds.COMPLETE), 1.0F);
+        play(player, BuiltInRegistries.SOUND_EVENT.wrapAsHolder(Sounds.COMPLETE), 1.0F);
     }
 
     /**
@@ -180,7 +178,7 @@ public final class LobbyCountdownRuntime {
 
         @Override
         public Object dimension(ServerPlayer player) {
-            ServerLevel level = player.level();
+            ServerLevel level = player.serverLevel();
             return level == null ? null : level.dimension();
         }
 
@@ -206,7 +204,7 @@ public final class LobbyCountdownRuntime {
 
         @Override
         public LobbyTarget<ServerPlayer> overworld(ServerPlayer player) {
-            ServerLevel level = player.level();
+            ServerLevel level = player.serverLevel();
             MinecraftServer server = level == null ? null : level.getServer();
             ServerLevel overworld = server == null ? null : server.overworld();
             return overworld == null ? null : new LevelLobbyTarget(overworld);

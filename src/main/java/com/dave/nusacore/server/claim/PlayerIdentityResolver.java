@@ -1,8 +1,8 @@
 package com.dave.nusacore.server.claim;
 
+import com.mojang.authlib.GameProfile;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.server.players.NameAndId;
 
 import java.util.Optional;
 import java.util.UUID;
@@ -15,7 +15,7 @@ import java.util.concurrent.Executors;
  *
  * <p>An explicit UUID is used as given. An online player is read from the player list, which is an in-memory lookup.
  * Anything else goes to the server's profile cache on a separate daemon thread, because
- * {@code UserNameToIdResolver#get(String)} can perform a blocking profile lookup for a name it has never seen. The
+ * {@code GameProfileCache#get(String)} can perform a blocking profile lookup for a name it has never seen. The
  * cache is still used first by that resolver, so a known offline player resolves without a network call.
  *
  * <p>The lookup thread is a daemon and is shared by the whole process. Nothing on the game thread waits for it.
@@ -53,9 +53,8 @@ public final class PlayerIdentityResolver {
         if (online != null) {
             return CompletableFuture.completedFuture(Optional.of(online.getUUID()));
         }
-        return CompletableFuture.supplyAsync(() -> server.services().nameToIdCache()
-                .get(trimmed)
-                .map(NameAndId::id), LOOKUP);
+        return CompletableFuture.supplyAsync(() -> server.getProfileCache().get(trimmed)
+                .map(GameProfile::getId), LOOKUP);
     }
 
     private static Optional<UUID> parseUuid(String input) {

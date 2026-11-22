@@ -28,6 +28,9 @@ public final class Messages {
     public static final String LOBBY_COUNTDOWN_SERVER_STOPPING = "nusacore.command.lobby.countdown.server_stopping";
     public static final String LOBBY_TELEPORT_FAILED = "nusacore.command.lobby.teleport_failed";
     public static final String LOBBY_NOT_AVAILABLE = "nusacore.command.lobby.not_available";
+    public static final String SET_LOBBY_NOT_OVERWORLD = "nusacore.command.setlobby.not_overworld";
+    public static final String SET_LOBBY_OUT_OF_BOUNDS = "nusacore.command.setlobby.out_of_bounds";
+    public static final String SET_LOBBY_SUCCESS = "nusacore.command.setlobby.success";
 
     public static final String CLAIM_CREATED = "nusacore.claim.created";
     public static final String CLAIM_ALREADY_OWNED = "nusacore.claim.already_owned";
@@ -54,14 +57,67 @@ public final class Messages {
     public static final String CLAIM_OWNED_ADMIN = "nusacore.claim.owned.admin";
     public static final String CLAIM_OWNED_TRUSTED = "nusacore.claim.owned.trusted";
     public static final String CLAIM_OWNED_NONE = "nusacore.claim.owned.unclaimed";
+    public static final String CLAIM_INSPECT_OWN = "nusacore.claim.inspect.own";
+    public static final String CLAIM_INSPECT_OTHER = "nusacore.claim.inspect.other";
+    public static final String CLAIM_BORDER_ON = "nusacore.claim.border.on";
+    public static final String CLAIM_BORDER_OFF = "nusacore.claim.border.off";
 
-    public static final String CURRENCY_BALANCE = "nusacore.currency.balance";
-    public static final String CURRENCY_GRANTED = "nusacore.currency.granted";
+    public static final String CURRENCY_BALANCE = "nusacore.currency.balance";    public static final String CURRENCY_GRANTED = "nusacore.currency.granted";
     public static final String CURRENCY_STORAGE_LOADING = "nusacore.currency.storage.loading";
     public static final String CURRENCY_STORAGE_UNAVAILABLE = "nusacore.currency.storage.unavailable";
     public static final String CURRENCY_STORAGE_ERROR = "nusacore.currency.storage.error";
     public static final String CURRENCY_TARGET_OFFLINE = "nusacore.currency.target.offline";
     public static final String CURRENCY_GRANT_OVERFLOW = "nusacore.currency.grant.overflow";
+
+    // --- Guild: outcomes --------------------------------------------------------------------------------------
+    public static final String GUILD_CREATED = "nusacore.guild.created";
+    public static final String GUILD_DISBANDED = "nusacore.guild.disbanded";
+    public static final String GUILD_RENAMED = "nusacore.guild.renamed";
+    public static final String GUILD_DESCRIPTION_CHANGED = "nusacore.guild.description.changed";
+    public static final String GUILD_INVITED = "nusacore.guild.invited";
+    public static final String GUILD_JOINED = "nusacore.guild.joined";
+    public static final String GUILD_DECLINED = "nusacore.guild.declined";
+    public static final String GUILD_LEFT = "nusacore.guild.left";
+    public static final String GUILD_KICKED = "nusacore.guild.kicked";
+    public static final String GUILD_OWNERSHIP_TRANSFERRED = "nusacore.guild.ownership.transferred";
+
+    // --- Guild: refusals --------------------------------------------------------------------------------------
+    public static final String GUILD_NOT_CONFIGURED = "nusacore.guild.not_configured";
+    public static final String GUILD_STORAGE_LOADING = "nusacore.guild.storage.loading";
+    public static final String GUILD_STORAGE_UNAVAILABLE = "nusacore.guild.storage.unavailable";
+    public static final String GUILD_STORAGE_ERROR = "nusacore.guild.storage.error";
+    public static final String GUILD_NAME_INVALID = "nusacore.guild.name.invalid";
+    public static final String GUILD_NAME_TAKEN = "nusacore.guild.name.taken";
+    public static final String GUILD_NAME_UNCHANGED = "nusacore.guild.name.unchanged";
+    public static final String GUILD_DESCRIPTION_INVALID = "nusacore.guild.description.invalid";
+    public static final String GUILD_DESCRIPTION_UNCHANGED = "nusacore.guild.description.unchanged";
+    public static final String GUILD_ALREADY_IN_GUILD = "nusacore.guild.already_in_guild";
+    public static final String GUILD_NO_GUILD = "nusacore.guild.no_guild";
+    public static final String GUILD_NOT_OWNER = "nusacore.guild.not_owner";
+    public static final String GUILD_FULL = "nusacore.guild.full";
+    public static final String GUILD_INSUFFICIENT_FUNDS = "nusacore.guild.insufficient_funds";
+    public static final String GUILD_INVITE_SELF = "nusacore.guild.invite.self";
+    public static final String GUILD_ALREADY_INVITED = "nusacore.guild.invite.already";
+    public static final String GUILD_NO_INVITE = "nusacore.guild.invite.none";
+    public static final String GUILD_OWNER_CANNOT_LEAVE = "nusacore.guild.owner.cannot_leave";
+    public static final String GUILD_CANNOT_KICK_SELF = "nusacore.guild.kick.self";
+    public static final String GUILD_TARGET_NOT_MEMBER = "nusacore.guild.target.not_member";
+    public static final String GUILD_TRANSFER_SELF = "nusacore.guild.transfer.self";
+    public static final String GUILD_TARGET_IN_GUILD = "nusacore.guild.target.in_guild";
+    public static final String GUILD_TARGET_NOT_FOUND = "nusacore.guild.target.not_found";
+    public static final String GUILD_ALREADY_APPLIED = "nusacore.guild.already_applied";
+
+    // --- Guild: views -----------------------------------------------------------------------------------------
+    public static final String GUILD_INFO_HEADER = "nusacore.guild.info.header";
+    public static final String GUILD_INFO_OWNER = "nusacore.guild.info.owner";
+    public static final String GUILD_INFO_DESCRIPTION = "nusacore.guild.info.description";
+    public static final String GUILD_INFO_MEMBERS = "nusacore.guild.info.members";
+    public static final String GUILD_INFO_INVITES = "nusacore.guild.info.invites";
+    public static final String GUILD_LIST_ENTRY = "nusacore.guild.list.entry";
+    public static final String GUILD_LIST_EMPTY = "nusacore.guild.list.empty";
+    public static final String GUILD_INVITE_HINT = "nusacore.guild.invite.hint";
+    public static final String GUILD_CONFIRM_DISBAND = "nusacore.guild.confirm.disband";
+    public static final String GUILD_CONFIRM_TRANSFER = "nusacore.guild.confirm.transfer";
 
     /** Number of seconds in one lobby countdown, the unit the countdown messages are formatted with. */
     public static final int LOBBY_COUNTDOWN_SECONDS = 5;
@@ -147,6 +203,18 @@ public final class Messages {
     /** The player is no longer connected, so no countdown can start or continue. */
     public static Component lobbyNotAvailable() {
         return MessageText.component(LOBBY_NOT_AVAILABLE);
+    }
+
+    public static Component setLobbyNotOverworld() {
+        return MessageText.component(SET_LOBBY_NOT_OVERWORLD);
+    }
+
+    public static Component setLobbyOutOfBounds() {
+        return MessageText.component(SET_LOBBY_OUT_OF_BOUNDS);
+    }
+
+    public static Component setLobbySuccess(int x, int y, int z, float yaw) {
+        return MessageText.component(SET_LOBBY_SUCCESS, x, y, z, yaw);
     }
 
     /** The current chunk is now the player's one free claim. */

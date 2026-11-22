@@ -3,12 +3,16 @@ package com.dave.nusacore.server;
 import com.dave.nusacore.core.config.SpawnConfig;
 import com.dave.nusacore.core.spawn.LobbyService;
 import com.dave.nusacore.server.claim.ClaimCommands;
+import com.dave.nusacore.server.claim.ClaimInspectRuntime;
 import com.dave.nusacore.server.currency.ScripCommands;
+import com.dave.nusacore.server.guild.GuildCommands;
 import com.dave.nusacore.server.protection.ProtectionHooks;
 import com.dave.nusacore.server.spawn.LobbyCommand;
 import com.dave.nusacore.server.spawn.LobbyCountdownRuntime;
+import com.dave.nusacore.server.spawn.SetLobbyCommand;
 import com.dave.nusacore.server.storage.ClaimStorageLifecycle;
 import com.dave.nusacore.server.storage.CurrencyStorageLifecycle;
+import com.dave.nusacore.server.storage.GuildStorageLifecycle;
 
 import com.mojang.brigadier.CommandDispatcher;
 
@@ -40,17 +44,25 @@ public final class NusaCoreServer {
                 () -> ClaimStorageLifecycle.claimService().orElse(null));
         ScripCommands scripCommands = new ScripCommands(
                 () -> CurrencyStorageLifecycle.service().orElse(null));
+        GuildCommands guildCommands = new GuildCommands(
+                () -> GuildStorageLifecycle.service().orElse(null));
         CommandRegistrationCallback.EVENT.register((dispatcher, buildContext, selection) -> {
             registerLobby(dispatcher, lobbyCommand);
+            registerSetLobby(dispatcher, new SetLobbyCommand());
             claimCommands.register(dispatcher);
             scripCommands.register(dispatcher);
+            guildCommands.register(dispatcher);
         });
         com.dave.nusacore.server.claim.ClaimMenuRuntime.install();
         com.dave.nusacore.server.claim.ClaimHudRuntime.install();
+        com.dave.nusacore.server.claim.ClaimBorderRuntime.install();
+        // Consume the read-only inspection gesture before the block-use protection callback.
+        ClaimInspectRuntime.install();
         ProtectionHooks.install();
         // Storage opens on server start, not here, because the world path is only known once a server exists.
         ClaimStorageLifecycle.install();
         CurrencyStorageLifecycle.install();
+        GuildStorageLifecycle.install();
     }
 
     /**
@@ -62,6 +74,13 @@ public final class NusaCoreServer {
             return;
         }
         dispatcher.register(lobbyCommand.builder());
+    }
+
+    static void registerSetLobby(CommandDispatcher<CommandSourceStack> dispatcher, SetLobbyCommand command) {
+        if (dispatcher.getRoot().getChild(SetLobbyCommand.NAME) != null) {
+            return;
+        }
+        dispatcher.register(command.builder());
     }
 
     /** The countdown runtime for the current session, or {@code null} before the entrypoint ran. */

@@ -4,8 +4,8 @@ import com.dave.nusacore.core.claim.ClaimMenuView;
 import com.dave.nusacore.core.claim.TrustedPermission;
 
 /**
- * Text shared by the claim menu screen, the land HUD chip, and their commands. Indonesian, matching the rest of the
- * player-facing surface; every string here is reachable from the screen or the chip so the UI never invents copy.
+ * Text shared by the claim menu screen, the NusaCore sidebar, and their commands. Indonesian, matching the rest of the
+ * player-facing surface; every string here is reachable from the screen or the sidebar so the UI never invents copy.
  */
 public final class ClaimMenuText {
     public static final String TITLE = "NusaCore";
@@ -64,13 +64,13 @@ public final class ClaimMenuText {
     /* footer */
     public static final String FOOT_SELECT = "Tab pilih";
     public static final String FOOT_OPEN = "Enter / Spasi aktifkan";
-    public static final String FOOT_HUD = "O  info tanah";
+    public static final String FOOT_HUD = "O  sidebar tanah";
     public static final String FOOT_CLOSE = "Esc  tutup";
     public static final String FOOT_HINT = "KLIK UNTUK PINDAH";
-    public static final String FOOTER_WIDE = "Tab pilih  |  Enter / Spasi aktifkan  |  Esc tutup  |  O info tanah";
+    public static final String FOOTER_WIDE = "Tab pilih  |  Enter / Spasi aktifkan  |  Esc tutup  |  O sidebar tanah";
     public static final String FOOTER_COMPACT = "Tab pilih  |  Enter / Spasi  |  Esc tutup";
 
-    /* HUD chip */
+    /* Sidebar land summary */
     public static final String HUD_NONE_TRUSTED = "tanpa kepercayaan";
     public static final String HUD_TRUSTED_COUNT = "%d dipercaya";
     public static final String HUD_ACCESS_A = "akses: ";
@@ -118,6 +118,21 @@ public final class ClaimMenuText {
     public static final String SELECTED = "dipilih";
     public static final String NOT_SELECTED = "tidak dipilih";
     public static final String FREE_CHUNKS = "chunk gratis";
+
+    /* NusaCore sidebar. Values are labels; player and land values come from real client/server state. */
+    public static final String SIDEBAR_PROFILE = "Profil";
+    public static final String SIDEBAR_LAND = "Tanah";
+    public static final String SIDEBAR_PLAYER = "Pemain";
+    public static final String SIDEBAR_STATUS = "Status";
+    public static final String SIDEBAR_DETAIL = "Info";
+    public static final String SIDEBAR_CLAIMS = "Klaim";
+    public static final String SIDEBAR_WAITING = "menunggu posisi";
+    public static final String SIDEBAR_LAND_UNAVAILABLE = "tidak tersedia";
+    public static final String SIDEBAR_CURRENCY = "Scrip";
+    public static final String SIDEBAR_BALANCE = "Saldo Scrip";
+    public static final String SIDEBAR_CURRENCY_LOADING = "menunggu data";
+    public static final String SIDEBAR_CURRENCY_UNAVAILABLE = "tidak tersedia";
+    public static final String SIDEBAR_CURRENCY_TOO_WIDE = "Cek /scrip";
 
     /*
      * Server result keys as the menu shows them. Chat commands keep their own text in MessageText; the menu is

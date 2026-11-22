@@ -1,12 +1,34 @@
-# NusaCore
+﻿# NusaCore
 
-NusaCore is a client and server Fabric mod for Minecraft 1.21.11. Players install the modpack. The server is authoritative; clients render approved state and send validated requests.
+NusaCore is a client and server mod for **Minecraft Java Edition 1.21.1 on Fabric**. Players install the modpack. The server is authoritative; clients render approved state and send validated requests.
 
-Implemented code: the bootstrap lifecycle, `/lobby`, persistent chunk claims, the Vanilla+ `/menu` screen with land actions, optional land HUD, and the phase-one Scrip wallet/ledger with `/scrip` balance and online-player admin grant. Guild, quest, tax collection, transfer, claim-boundary rendering and expiry policy remain unimplemented or deferred. Code presence is not deployment or dedicated-server acceptance.
+Implemented code: the bootstrap lifecycle, `/lobby`, persistent chunk claims, nearby claim outlines and stick inspection, the Vanilla+ `/menu` screen with land actions, the NusaCore sidebar HUD, the phase-one Scrip wallet/ledger with `/scrip` balance and online-player admin grant, and guild core with `/guild`. Guild quests, the guild tree, GP, referral rewards, tax collection, and claim expiry policy remain unimplemented or deferred. Code presence is not deployment or dedicated-server acceptance.
+
+## Beta launch scope
+
+This is a claims-first beta. The launchable scope is claim protection, `/lobby`, admin `/setlobby`, `/menu`, NusaHUD, `/scrip` balance, admin Scrip grants, and `/guild`. Guild creation is only available once the owner sets a price and a member cap in `config/nusacore-guild.json`; without that file every guild command that needs a setting refuses. Player-to-player selling, dynamic pricing, market/trading, transfers, guild quests, the guild tree, referrals, and tax collection are **not** launch features and must be announced as coming soon.
 
 ## Scrip foundation
 
-The Scrip wallet is an integer `long` per player, backed by the separate world database `data/nusacore-currency.db`. `/scrip` reads the caller's balance; `/scrip grant <player> <amount>` grants a positive amount to an online player. Permission nodes are `nusacore.currency.balance` and `nusacore.currency.admin.grant`; permissions default-deny, including for operators unless the permission provider grants the node. There is no transfer, shop, tax collection, guild, quest, or currency UI in this slice. See [`docs/currency-ledger.md`](docs/currency-ledger.md) for the implementation contract and boundaries; [`docs/tax-invoice.md`](docs/tax-invoice.md) is a draft for a later phase and does not authorize collection.
+The Scrip wallet is an integer `long` per player, backed by the world database `data/nusacore-currency.db`. `/scrip` reads the caller's balance; `/scrip grant <player> <amount>` grants a positive amount to an online player. Permission nodes are `nusacore.currency.balance` and `nusacore.currency.admin.grant`; permissions default-deny, including for operators unless the permission provider grants the node. NusaHUD can display the player's own balance, but has no wallet actions. There is no transfer, shop, tax collection, or quest implementation. See [`docs/currency-ledger.md`](docs/currency-ledger.md) for the implementation contract and boundaries; [`docs/tax-invoice.md`](docs/tax-invoice.md) is a draft for a later phase and does not authorize collection.
+
+## Guilds
+
+`/guild` implements the guild decisions that are settled: one guild per player (GQ-018), Owner and Member only (GQ-019), owner-only kick, rename, description, transfer, and disband (GQ-012, GQ-021), a member cap from the server (GQ-024), a single global creation price paid from the founder's own wallet and recorded on the guild (GQ-017, GQ-025), and a disband refund below that recorded price (GQ-014). Members may invite. Ownership transfer and disband both require a trailing `confirm`.
+
+The economy numbers are open in the decision log, so they have no default. `config/nusacore-guild.json` supplies `creationPrice`, `renamePrice`, `descriptionPrice`, `disbandRefundPercent`, and `memberCap`. `creationPrice` and `memberCap` are the minimum for creation; the other three gate only their own command. A missing or out-of-range value disables the affected command with a message naming the setting instead of inventing a number. See [`docs/guild-setup.md`](docs/guild-setup.md).
+
+Guilds live in the economy database next to the wallet and ledger, so a paid action is one SQLite transaction: the debit, its ledger row, the guild row, and the member row commit together or not at all. The charged price and the currency operation that paid it are stored on the guild, so a refund follows what was actually paid rather than the current configuration. The guild schema keeps its own version in `nusacore_schema`, separate from the wallet's `PRAGMA user_version`.
+
+Not implemented here: referral rewards and qualification, officer roles, the guild tree, GP, guild quests, guild tax, and a guild treasury. Referral qualification needs guild-quest contribution (GQ-020), so no referral state machine exists yet.
+
+## NusaHUD sidebar
+
+NusaHUD is part of NusaCore, not a separate mod or JAR. Its [client renderer](src/client/java/com/dave/nusacore/client/NusaSidebarRenderer.java) draws the right-hand sidebar. Press **O** in-game to show or hide it. Grant `nusacore.hud.land` for the sidebar and `nusacore.currency.balance` separately for the **Scrip** row under **Profil**. Neither grants management actions. See the [optional LuckPerms grants](docs/luckperms-setup.md#5-copy-paste-setup).
+
+The server reads the player's own committed balance from memory, and sends a new `nusacore:sidebar_v2` snapshot only if the answer changes. A balance of `0` is shown only when the wallet is ready. The Scrip row distinguishes loading from unavailable, and is removed after the balance permission is revoked. Revoking `nusacore.hud.land` clears the entire sidebar. Land details wait for a snapshot of the current chunk; the player's own balance is not tied to their position. Use the same NusaCore build on both client and server; a build that doesn't support this sidebar channel will not receive it.
+
+The Vanilla+ design uses the game's pixel font and an opaque stone panel so text stays readable over the world. Moss highlights the header; subdued section strips group **Profil** and **Tanah** separately. Keeping Scrip in **Profil** avoids a third panel for one value. The sidebar is static to avoid drawing attention away from play (ENERGY 2 / RHYTHM 2 / MOTION 1).
 
 ## `/menu` claim screen
 
@@ -22,27 +44,33 @@ Visual direction: user-approved Vanilla+ stone panels, pixel edges and a moss-gr
 
 Claim, release, trust and untrust call the existing server services and display their equivalent command hints. The server checks action capabilities, ownership, permission nodes, current chunk, menu id and snapshot revision. Trust changes identify players by UUID rather than a shortened display label. Release asks for confirmation. Pending actions do not update the view before the database commit.
 
-Historical local verification: the menu gametest and its related JUnit report recorded 356 passing tests on 2026-11-06; details and limits are in [`docs/menu-redesign.md`](docs/menu-redesign.md). The latest available on-disk JUnit XML currently records 376 tests, 0 failures, 0 errors, 0 skipped, with suite timestamps 2026-11-10T00:23:22.898Z–00:23:34.878Z. This is evidence from an existing run, not a test run performed while updating this README. Dedicated-server acceptance remains outstanding, including real two-account LuckPerms checks and reproduction of the historical crafting-table/furnace access report; see [`docs/compatibility.md`](docs/compatibility.md) for the bounded smoke-run history and verification limits.
+The earlier 1.21.11 menu screenshots and client tests are in [`docs/menu-redesign.md`](docs/menu-redesign.md). Rendering the menu and NusaHUD in a 1.21.1 multiplayer session remains part of the checklist below.
 
 ## `/lobby`
 
 `/lobby` teleports the executing player to a safe standing position at the Overworld world spawn, from any dimension.
 
-- Spawn source: the Overworld's own world spawn, read live from level data on every call, so vanilla `/setworldspawn` stays the only way to move it. No coordinates are copied into a config and no database is involved.
+- Spawn source: the Overworld's vanilla world spawn, read when a `/lobby` countdown starts. `/setlobby` and vanilla `/setworldspawn` both update that same position.
 - Destination: the spawn column is scanned from the spawn feet block downwards, nearest column first, inside a bounded area. A position is accepted when the ground is a full cube that is not liquid or a hazard and the two blocks of the player body are free. Hazards include blocks that damage without a collision shape, such as a wither rose, fire, and portals, so a position cannot be picked that would burn or teleport the player. Unloaded chunks are skipped, so the command never forces chunk generation and does no disk or database work.
 - Failure: a missing Overworld or no safe position within the search bounds reports a message and leaves the player where they were.
 - Respawn: vanilla first join and bed or anchor respawn behavior is untouched. `/lobby` never writes respawn data.
 - `/lobby` is registered without arguments. If another mod already registers `/lobby`, NusaCore does not replace it. There is no `/spawn` alias and no `/setspawn` command.
+
+### Set the lobby (admin)
+
+Stand at the intended landing spot in the **Overworld**, face the desired world-spawn direction, and run `/setlobby`. It sets the vanilla world spawn to the block at your feet and confirms its coordinates. New `/lobby` requests use their normal safe-position search around that point. Vanilla also uses the new world spawn for new players and players without a valid personal respawn point. Beds and respawn anchors keep their normal behavior.
+
+The setter requires `nusacore.spawn.setlobby`, separate from the player permission `nusacore.spawn.lobby`. To grant it to one admin, use `lp user <admin> permission set nusacore.spawn.setlobby true` in the server console. Run `/setlobby` itself in-game; it takes no coordinates. An existing command of the same name is left in place.
 
 ### Countdown
 
 A request does not teleport immediately. The server starts a 5-second countdown (`Messages.LOBBY_COUNTDOWN_SECONDS`) and moves the player only when it finishes.
 
 - Timing: one step per 20 server ticks on the server tick loop. Nothing sleeps, blocks, starts a thread, or touches disk. The countdown length is a constant; moving it to config is future work.
-- Feedback: a start message with the full number, then one message per remaining second (`5, 4, 3, 2, 1`), then the success line. Each step plays the vanilla `ui.button.click` sound privately to that player on the UI channel, with the pitch rising each second; the successful teleport plays `ui.toast.challenge_complete`. Other players hear nothing.
+- Feedback: a start message with the full number, then one message per remaining second (`5, 4, 3, 2, 1`), then the success line. Each step plays the vanilla `ui.button.click` sound, with the pitch rising each second; the successful teleport plays `ui.toast.challenge_complete`. Both sounds are attached to the player's entity on the Players channel and sent only to that player.
 - Duplicate requests: one countdown per player. A second `/lobby` while one is pending answers with a message and does not restart, extend, or queue it.
 - Cancellation: moving, dying, changing dimension, losing the permission node, disconnecting, or the server stopping ends the countdown with a message instead of a teleport. Looking around is not movement. A cancelled countdown cannot be resumed.
-- Authority: the permission node, player liveness, dimension, and the destination are re-checked by the server during the countdown. The destination is resolved once when the request starts, and the teleport uses the same level the safe position was read from.
+- The server re-checks the player's state and permission during the countdown. A countdown already in progress keeps the safe destination it found at the start; moving world spawn changes the destination for subsequent requests.
 - Failure: if the server refuses the move at the last second, the player is told and stays where they were; no completion sound plays.
 - Cleanup: countdowns are in memory only. A disconnect or server stop removes the pending entry, so a restarted server never resumes one.
 
@@ -63,6 +91,7 @@ Administrator claims are exempt from the player allowance and have no player own
 | `/claim` | Claims the chunk the player stands in, if the player owns no claim yet | `nusacore.claim.create` |
 | `/unclaim` | Removes the player's own claim in the current chunk | `nusacore.claim.unclaim` |
 | `/claim info` | Reports the current chunk's state, and whether claims are loaded | `nusacore.claim.create` |
+| `/claim border` | Toggles a particle outline around claims within one chunk of you, shown only to you: green is yours or trusted, orange is someone else's, white is administrator land | `nusacore.claim.create` |
 | `/trust <player>` | Grants all three access scopes: build, containers, use | `nusacore.claim.trust` |
 | `/trust <player> <scope>` | Adds one scope: `build`, `containers`, or `use` | `nusacore.claim.trust` |
 | `/untrust <player>` | Removes the player from the trusted list entirely | `nusacore.claim.trust` |
@@ -73,8 +102,12 @@ Administrator claims are exempt from the player allowance and have no player own
 - Only the owner manages a player claim. Trusted players receive access, never management: they cannot trust, untrust, or unclaim.
 - A bare `/trust` grants access only. There is no management scope to grant, and `/trust <player> manage` is rejected as an unknown scope.
 - `/trust` and `/untrust` accept a player name or a UUID. A name is resolved from the online player list or the server's profile cache off the tick thread; an explicit UUID never needs a lookup. A name the server has never seen cannot be resolved without a network lookup, so the command reports that the player was not found rather than blocking the server.
-- `/claim` and `/claim info` require a player. Console and command blocks are refused.
+- `/claim`, `/claim info` and `/claim border` require a player. Console and command blocks are refused.
 - Every command is registered only if the name is free. If another mod already owns `/claim`, `/unclaim`, `/trust`, or `/untrust`, NusaCore logs it and leaves the existing command alone.
+
+### Inspect a block without a command
+
+Hold a regular stick in your main hand, leave your offhand empty, and sneak-right-click a block. The action bar reports the **clicked block's chunk**: yours, another player's, administrator land, or unclaimed. It reports loading or unavailable if the server can't answer. The gesture requires `nusacore.claim.create`, doesn't open or change the block, and doesn't show player identities. It sends at most one reply per player every ten ticks.
 
 ### Exact LuckPerms grants
 
@@ -119,14 +152,14 @@ Every check is an in-memory lookup by `(dimension, chunk)`. There is no database
 Direct player actions are enforced through Fabric API callbacks:
 
 - block break and block attack (`PlayerBlockBreakEvents`, `AttackBlockCallback`);
-- item use on a block, with and without an item (`BlockEvents.USE_ITEM_ON`, `BlockEvents.USE_WITHOUT_ITEM`, plus the legacy `UseBlockCallback` route), and item use in general (`UseItemCallback`);
+- right-clicking blocks with an empty hand or an item (`UseBlockCallback`), and item use in general (`UseItemCallback`);
 - container opening and other block interactions (`UseBlockCallback` path, classified by whether the clicked block has a container block entity);
 - entity interaction and entity attack (`UseEntityCallback`, `AttackEntityCallback`), including container minecarts;
 - damage to living entities (`ServerLivingEntityEvents.ALLOW_DAMAGE`).
 
 Two rules apply to every one of them:
 
-1. **The affected position is checked, not only the clicked one.** Using an item on a block changes the neighbouring block in the clicked face direction: a bucket places its source there, flint and steel lights fire there, bonemeal grows the block above. If that neighbour is in another chunk, it needs its own `use` grant, so standing in unclaimed ground and acting across a border is refused. Placing a block is checked as `build` at the position the block will occupy, whatever chunk the clicked block is in.
+1. **The affected position is checked, not only the clicked one.** Using an item on a block changes the neighbouring block in the clicked face direction: a bucket places its source there, flint and steel lights fire there, bonemeal grows the block above. If that neighbour is in another chunk, it needs its own `use` grant, so standing in unclaimed ground and acting across a border is refused. Placing a block is checked as `build` at the position the block will occupy, whatever chunk the clicked block is in: a claimed wall does not stop you placing into the wilderness beside it, and a wilderness wall does not let you place into a claim. When the placement cannot happen because the destination is occupied, vanilla falls back to the clicked block, so that block's own scope (`use`, `containers`, or `build` for a flower pot or a candle on a cake) applies instead.
 2. **A source outside a claim cannot act into it, and a source inside cannot act out of it.** The rule is symmetric for pistons, fluid, dispensers, and droppers: both ends must be unclaimed or in the same claim. Hoppers are deliberately asymmetric: they may not pull from a claim they are not in, but a hopper kept inside a claim may write into a container outside it, because that takes nothing from anyone.
 
 Indirect vectors are covered by narrow mixins, because no callback exposes the affected positions:
@@ -136,11 +169,16 @@ Indirect vectors are covered by narrow mixins, because no callback exposes the a
 | Explosions (TNT, creeper, bed, respawn anchor, end crystal, fireball) | A block inside a claim is destroyed only when a player is attributable through the vanilla owner chain and has `build`. A creeper, a dispenser, or an unattributed explosion destroys nothing inside a claim. |
 | Piston push, pull, and destruction | A moved block's source and landing positions must both be unclaimed or both in the piston's own claim. A piston outside cannot push in; a piston inside cannot push out into the wilderness or into another claim. Blocks a push would destroy follow the same matching-state rule. |
 | Fluid flow | Fluid may flow only from unclaimed ground to unclaimed ground or within one claim. Water from an unclaimed neighbour or another claim does not enter, and a claim's own water does not spill out into the wilderness. |
-| Fire spread and consumption | Fire does not consume blocks inside a claim. A flame inside a claim spreads to nobody: not deeper into the claim, not into the neighbouring wilderness, and not into the claim next door. A flame a player is behind — placing fire, a burning trail — needs `build` where the block catches fire, so an owner keeps a fireplace, an unlit campfire, and a nether portal. A flame with no player behind it (lightning, lava, mob fire) never enters a claim, and a claimed position never sets an entity alight. |
+| Fire spread and consumption | Fire does not consume blocks inside a claim. A flame inside a claim spreads to nobody: not deeper into the claim, not into the neighbouring wilderness, and not into the claim next door. A flame a player is behind â€” placing fire, a burning trail â€” needs `build` where the block catches fire, so an owner keeps a fireplace, an unlit campfire, and a nether portal. A flame with no player behind it (lightning, lava, mob fire) never enters a claim, and a claimed position never sets an entity alight. |
 | Hopper and hopper minecart theft | A hopper outside a claim cannot pull from inside it, including the container above it and item entities in its suction box. A hopper inside may work inside its claim and collect from unclaimed ground. |
 | Dispenser and dropper output | Output may not cross a claim border in either direction: the device and its target must be both unclaimed or both in the same claim. A device inside a claim may fire within it. Projectiles it launches are checked again where they land. |
 | Projectiles (arrows, tridents, dispensed projectiles) | A projectile owned by a player is judged as that player. One with no player owner cannot interact with or break a claimed block. |
 | Entity damage | Damage to a non-player entity inside a claim needs a player attacker with `build`. A named non-player attacker (mob, unattributed explosion) is refused. Damage with no attacker at all (falling, drowning, suffocation) stays vanilla. |
+| Falling blocks (sand, gravel, anvil) | A falling entity that would land inside a claim is discarded before its block is written, before block-entity data is loaded, and before its own landing callback runs. The removal of the source block is checked the same way, so a claimed block cannot be turned into a falling entity in the first place. |
+| Mob block breaking (enderman, silverfish, wither, dragon, zombie, ravager) | Each goal is checked at the block it would change, never at the mob: enderman pickup and placement, silverfish merging and waking friends, the dragon's wall breaking, and a zombie breaking a door. A mob removal through `Level.destroyBlock` is refused inside a claim. |
+| Mob farming and grazing (villager, sheep, rabbit, fox, bee, turtle) | Harvesting, replanting, eating grass, raiding a garden, picking berries, growing a crop with bonemeal, laying eggs, and trampling farmland or turtle eggs are refused inside a claim. |
+| Mobs that add blocks (snow golem, wither rose) | A snow golem's trail and the rose a wither leaves behind are refused inside a claim. |
+| Player item writes (placement, bed head, bucket, pot, candle on cake) | Every block write made while a player is using an item is attributed to that player and checked as `build` at the position it changes. This is what catches the second half of a bed, a bucket's source or pickup, and any future item that writes more than one block. |
 
 Readiness is separate from wilderness. Before the initial claim load finishes, and whenever storage could not be opened, every protection check **denies**. A cache miss is only treated as unclaimed once the load has succeeded. `/claim info` reports "still loading" or "unavailable" instead of "unclaimed" in those states.
 
@@ -157,10 +195,9 @@ Mixin failures are loud, not silent: `nusacore.mixins.json` sets `required: true
 
 These are not covered and must be treated as open risks, not as launch-safe behavior:
 
-- **Falling blocks** (`FallingBlockEntity`, for example sand or gravel placed at a claim border, or an anvil dropped above a claim) can land inside a claim. The landing writes a block through entity movement, not through a player block event, and no check is installed for it.
-- **Mob block breaking that bypasses block events** (enderman, wither, ravager, and modded equivalents) is not filtered. Some of these go through `Level.destroyBlock` with no player and no callback this slice hooks.
-- **Modded automation** that writes blocks or moves items through its own code paths is not covered. Only vanilla hoppers, hopper minecarts, dispensers, droppers, pistons, fluid, and fire are.
-- **Claim boundaries are not rendered.** `/claim info` reports state in chat; there is no particle outline or map overlay.
+- **Modded automation** that writes blocks or moves items through its own code paths is not covered. Only vanilla hoppers, hopper minecarts, dispensers, droppers, pistons, fluid, fire, the mob goals listed above, and falling blocks are.
+- **Mob goals added by other mods** are not covered. NusaCore hooks specific vanilla goal classes, so a modded mob with its own breaking goal is only protected where its write goes through `Level.setBlock` or `Level.destroyBlock` with a `Mob` actor.
+- **No claim map.** `/claim border` shows nearby claim outlines with particles; there is no map overlay.
 - **Ownership transfer, sub-claims, and per-claim flags** are not implemented, so `ClaimFlags` stays empty.
 - **Entity interactions not going through `UseEntityCallback`** (some modded entities, and lead/name-tag style interactions that vanilla routes differently) are only as protected as the callback coverage above.
 
@@ -196,38 +233,57 @@ Setup: grant A and B `nusacore.claim.create`, `nusacore.claim.unclaim`, `nusacor
 12. **Hoppers.** Put a chest with items inside A's claim and a hopper outside pulling from it. Items must not move. Put a hopper minecart under the chest: it must not collect. A hopper inside the claim must still work.
 13. **Dispenser and dropper.** Aim one from outside into the claim. It must not fire into it. Aim one inside the claim at a block outside it: it must not fire out either. Aim one inside the claim at a block inside it: it must fire.
 14. **Projectiles.** B shoots an arrow at a block inside A's claim: it must not break or interact. A shoots inside their own claim: it works.
-15. **Bypass.** The account with only `nusacore.admin.bypass` can break and open inside A's claim, but `/claim admin` and `/claim admin remove` are refused. The account with `nusacore.claim.admin` can create and remove an admin claim and is not exempt from protection.
-16. **Admin claims.** Create an admin claim at spawn. A cannot build in it even as a normal player; the bypass account can. Remove it with `/claim admin remove`.
-17. **Menu.** `/menu` opens the Vanilla+ stone panel. Verify the player model, horizontal navigation, short entrance, visible keyboard focus, and clickable close control. `Tab`/`Shift+Tab` reach the controls; `Enter`/`Space` activate them. Guild and Quest are marked `soon` and do not open.
-18. **Menu states.** Run `/menu` in a chunk you own, in an admin claim, in another player's claim, in the wild, and immediately after login before storage is ready. The heading, the owner row, the trust list, and the hint line must match the status, and the expiry row must read "belum diatur" rather than inventing a date.
-19. **Menu actions and movement.** Claim a free chunk, add scoped trust, remove one scope, remove all trust, and cancel then confirm release. Success appears only after the server finishes. Repeat after losing the permission node. Teleport with a form or confirmation open: the old chunk must not be mutated. Check form errors and duplicate-click suppression.
-20. **Land chip.** The `O` key toggles a two-line chip in the top-left. It shows the status and one detail line (trusted count, or your own scopes in someone else's claim). It does not appear without `nusacore.hud.land`, and it follows you into a new chunk within about half a second.
-21. **Restart.** Stop the server cleanly and start it again. Re-run step 3 (ownership and trust intact), step 6 (protection still enforced), and check that A still owns exactly one chunk. Confirm the claim database file exists under the world's `data` directory.
-22. **Readiness failure.** Start the server with the claim database directory made unwritable (or the file replaced by a directory). Expect a logged storage failure, `/claim info` and the menu to report unavailable rather than unclaimed, every protection check to deny, and no crash. Restore the directory and restart.
-23. **Load window.** With a large claim set, run `/claim info` immediately after start and confirm it reports "still loading" rather than "unclaimed", and that protection denies until the log says the cache is ready.
-24. **Command conflicts.** With another mod that also registers `/claim`, confirm NusaCore logs the collision, the other mod's command still works, and NusaCore's other commands still register.
-25. **Tick cost.** With a few hundred claims, watch server tick time while a player walks through claimed and unclaimed chunks. The check is an in-memory map lookup; there must be no database or disk activity per interaction. With the land chip enabled, the only added cost is one cache lookup and one comparison every ten ticks per player.
+15. **Falling blocks.** Drop sand or gravel at a claim border so it would land inside A's claim: it must be discarded, not land. An anvil dropped above the claim must not land. Repeat outside the claim: it lands normally.
+16. **Mob breaking.** In a test world, spawn an enderman inside A's claim and give it a block to place: it must not place. Spawn a silverfish in stone inside the claim: it must not turn the stone into infested blocks. Break a door with a zombie inside the claim: the door must survive. Confirm each still works in the wilderness.
+17. **Mob farming.** In A's claim, a villager must not harvest or replant crops, sheep must not eat grass, a rabbit must not eat carrots, a fox must not pick berries, a bee must not grow crops, a turtle must not lay eggs, and a mob must not trample farmland or turtle eggs. Confirm each works outside the claim.
+18. **Snow and wither.** A snow golem walking inside A's claim must leave no snow. A wither killed inside the claim must leave no wither rose.
+19. **Bypass.** The account with only `nusacore.admin.bypass` can break and open inside A's claim, but `/claim admin` and `/claim admin remove` are refused. The account with `nusacore.claim.admin` can create and remove an admin claim and is not exempt from protection.
+20. **Admin claims.** Create an admin claim at spawn. A cannot build in it even as a normal player; the bypass account can. Remove it with `/claim admin remove`.
+21. **Menu.** `/menu` opens the Vanilla+ stone panel. Verify the player model, horizontal navigation, short entrance, visible keyboard focus, and clickable close control. `Tab`/`Shift+Tab` reach the controls; `Enter`/`Space` activate them. Guild and Quest are marked `soon` and do not open.
+22. **Menu states.** Run `/menu` in a chunk you own, in an admin claim, in another player's claim, in the wild, and immediately after login before storage is ready. The heading, the owner row, the trust list, and the hint line must match the status, and the expiry row must read "belum diatur" rather than inventing a date.
+23. **Menu actions and movement.** Claim a free chunk, add scoped trust, remove one scope, remove all trust, and cancel then confirm release. Success appears only after the server finishes. Repeat after losing the permission node. Teleport with a form or confirmation open: the old chunk must not be mutated. Check form errors and duplicate-click suppression.
+24. **NusaHUD.** On the same client/server build, grant `nusacore.hud.land`. Verify **O** toggles the sidebar and that F1 and open screens hide it. Cross a claim border or change dimensions: no stale land details should be shown. Check scaled GUI sizes, including narrow windows, for clipping.
+25. **Restart.** Stop the server cleanly and start it again. Re-run step 3 (ownership and trust intact), step 6 (protection still enforced), and check that A still owns exactly one chunk. Confirm the claim database file exists under the world's `data` directory.
+26. **Readiness failure.** Start the server with the claim database directory made unwritable (or the file replaced by a directory). Expect a logged storage failure, `/claim info` and the menu to report unavailable rather than unclaimed, every protection check to deny, and no crash. Restore the directory and restart.
+27. **Load window.** With a large claim set, run `/claim info` immediately after start and confirm it reports "still loading" rather than "unclaimed", and that protection denies until the log says the cache is ready.
+28. **Command conflicts.** With another mod that also registers `/claim`, confirm NusaCore logs the collision, the other mod's command still works, and NusaCore's other commands still register.
+29. **Tick cost.** With a few hundred claims, watch server tick time while a player walks through claimed and unclaimed chunks. Protection uses the in-memory cache. The HUD checks eligible players every ten ticks from the committed claim and wallet caches, with no database I/O; unchanged snapshots should not be resent.
+30. **Stick inspection.** With the claim-create node, sneak-right-click across a chunk border with a stick and an empty offhand. Expect the action bar to report the clicked chunk rather than the one you're in. Try a chest: it should stay closed during inspection, including on repeated clicks. Verify the reply rate is limited and no inspection happens without the node, without sneaking, or with an occupied offhand.
+31. **Scrip in NusaHUD.** With two accounts that have sidebar access, grant the balance node to one. Verify only that player's own balance appears and matches `/scrip`. Grant Scrip while they stand still: the row should update after the grant commits. Revoke the balance node: only the Scrip row should vanish. Revoke the sidebar node: the entire panel should disappear. In a disposable test world, verify loading/unavailable wallet storage doesn't appear as a zero balance.
+32. **Claim outlines.** Toggle `/claim border` on account A and check nearby own, other-player and admin claims. Verify B does not see A's particles. Change dimension and confirm only claims in the new dimension are outlined. Toggle off and allow particles to fade. Enable outlines again, then reconnect: they should be off in the new session.
+33. **Set the lobby.** In a test world, grant A `nusacore.spawn.setlobby` and B only `nusacore.spawn.lobby`. A sets the lobby on a clear Overworld platform. B's `/setlobby` must be denied; B's `/lobby` from the Nether must land near A's platform. Restart the test server and repeat B's teleport to check persistence.
+34. **Guild settings.** With no `config/nusacore-guild.json`, `/guild create X` must refuse with "not configured" and name `creationPrice`, and the server log must say guild features are disabled. Write the file with `creationPrice` and `memberCap`, restart, and confirm creation works.
+35. **Guild creation and price.** Grant A `nusacore.guild.create` and give A exactly the configured price. A runs `/guild create Nusa`: the guild exists, A's `/scrip` balance is 0, and `/guild` shows A as owner. Repeat with a balance below the price: the refusal must name the price and A's balance must not move.
+36. **One guild per player.** B runs `/guild create Other`: refused. A runs `/guild create Second`: refused. Confirm only one guild exists in `/guild list`.
+37. **Invite, accept, and the cap.** A runs `/guild invite B`; B gets a hint line and `/guild invites` lists Nusa. B runs `/guild accept Nusa` and `/guild` shows B as a member. Set `memberCap` to 2 and restart: a further invite must be refused with the cap in the message.
+38. **Roles.** B runs `/guild kick A`: refused as not owner. B runs `/guild rename X` and `/guild disband confirm`: both refused. A runs `/guild kick B`: B is removed and B's `/guild` says no guild.
+39. **Owner cannot leave.** A runs `/guild leave`: refused with the transfer-or-disband hint. After `/guild transfer B confirm` by A, B is owner, A is a member, and A can now leave.
+40. **Rename and describe.** A runs `/guild rename NusaCore`: charged `renamePrice` and the new name appears in `/guild list`. Repeating the same name must refuse and charge nothing. Same for `/guild describe`.
+41. **Disband refund.** Note the guild's recorded purchase price. A runs `/guild disband` (no confirm): a prompt, nothing changes. Then `/guild disband confirm`: the guild is gone and the owner's balance rose by the configured share of the recorded price, not of the current config. Change `creationPrice` and repeat on a fresh guild to confirm the refund still follows what was paid.
+42. **Guild persistence.** Restart the server and confirm guild name, description, members, and roles survived, and that the economy database still holds the wallet rows.
+43. **Guild atomicity.** Make the guild database unwritable or replace it with a directory, then start the server: guild storage must log unavailable, every `/guild` command must refuse without charging, and the wallet must be unaffected.
 
-## Build
+## Test build and Gradle build
 
-Windows PowerShell:
+`.\gradlew.bat build` produces the distributable 1.21.1 artifact at `build/libs/nusacore-0.2.0.jar`, with the sources jar beside it. For a multiplayer check, use that same JAR on the Fabric 1.21.1 client and a separate test server. Both need Fabric API. To enable the commands and sidebar, use a 1.21.1 LuckPerms build on the server and follow the [permission setup](docs/luckperms-setup.md#5-copy-paste-setup). Use a fresh test world, not a production world saved by a newer Minecraft version.
 
-Install a Java 25 JDK and set `JAVA_HOME` to its installation directory (the directory containing `bin/java.exe`). Java is not installed system-wide by this project. Then run from `D:\\mods\\NusaCore`:
+`java` is not on `PATH` and `JAVA_HOME` is not set globally in this environment, so point `JAVA_HOME` at a Java 21 JDK before building. The Gradle-managed JDK works:
 
 ```powershell
-.\gradlew.bat clean build --no-daemon
+$env:JAVA_HOME = "$env:USERPROFILE\.gradle\jdks\jdk-21.0.12.1+1"
+.\gradlew.bat build --no-daemon
 ```
 
-Pinned build inputs are Minecraft 1.21.11, Fabric Loader 0.20.1, Fabric API 0.141.6+1.21.11, SQLite JDBC 3.53.4.0, and Java 21 (`--release 21`; see `docs/compatibility.md`). `gradle.properties` sets `loom_version=1.19-SNAPSHOT`; `build.gradle` applies `net.fabricmc:fabric-loom-remap` using that property, so Loom is not pinned to the README's formerly stated 1.19.3. Gradle wrapper version is 9.8.2. The artifact version is configured in `gradle.properties` (currently 0.2.0). Fabric Permissions API 0.6.1 and SQLite JDBC 3.53.4.0 are bundled as nested jars. LuckPerms is an optional server runtime provider. NusaCore does not require Voxy or VoxyServer and does not link their classes.
+[`gradle.properties`](gradle.properties) lists the 1.21.1 dependency pins. The earlier TinyRemapper workaround at `build/port-verify/nusacore-0.2.0-mc1.21.1-test.jar` is kept only as a historical fallback for the Loom jar-splitting failure that has since stopped reproducing; it is not needed for a normal build. Do not reuse a stale JAR in `build/libs` without checking its `fabric.mod.json` for the Minecraft version. NusaCore does not require Voxy or VoxyServer.
 
 ## Compatibility evidence
 
-See [`docs/compatibility.md`](docs/compatibility.md) for pinned coordinates, official source URLs, published metadata, the existing-claim-mod survey and license constraints, the published-versus-runtime-tested distinction, jar and mixin inspection, the historical bounded server smoke result, and which claim behavior is tested versus not verified. The smoke result is historical; it does not verify the current currency code or constitute live dedicated-server acceptance.
+Main, client and test sources compile against Minecraft and Fabric **1.21.1**, and `.\gradlew.bat build` produces the distributable artifact. The current Gradle run passed **473 tests** across 54 suites with none failed, errored or skipped. The suite includes a check that every one of the **32** NusaCore mixin targets and injected members exists on the real 1.21.1 classes, a pipeline test that runs vanilla's own interaction and break code with the production hooks attached, and the guild suites that drive real Brigadier commands into a real SQLite database. None of it is evidence that each vector has been seen in play; see [`docs/compatibility.md`](docs/compatibility.md) for logs and remaining checks.
 
 ## Scope decisions
 
-Key claim/guild/quest decisions are recorded in [`docs/guild-quest-planning.md`](docs/guild-quest-planning.md), with claim behavior and current evidence described here. Claims remain one free-created player claim per player across dimensions; GQ-044 specifies recurring tax in a future phase. Ownership transfer, boundary rendering, tax collection, guild/quest pages, and expiry policy are not implemented. No chest-style GUI is planned.
+Key claim/guild/quest decisions are recorded in [`docs/guild-quest-planning.md`](docs/guild-quest-planning.md), with claim behavior and current evidence described here. Claims remain one free-created player claim per player across dimensions; GQ-044 specifies recurring tax in a future phase. Ownership transfer, tax collection, guild/quest pages, and expiry policy are not implemented. No chest-style GUI is planned.
 
-The client has two surfaces: the actionable `/menu` screen and the read-only land chip (`O`, node `nusacore.hud.land`). Both use committed server data. The menu adapts to 640x360, 480x270 and 320x240 GUI units, hiding the portrait at narrow widths and keeping controls usable through scrolling or pagination. The FigCraft file supersedes `index-interactive.html` as the approved visual reference. Every menu action remains available by command. AutoModpack is the approved distribution route; its deployment is separate from this UI implementation.
+The client has two surfaces: the actionable `/menu` screen and the read-only NusaHUD sidebar. The sidebar omits guild, quest, and rank because those systems are not implemented. The menu adapts to 640x360, 480x270 and 320x240 GUI units, hiding the portrait at narrow widths and keeping controls usable through scrolling or pagination. The FigCraft file supersedes `index-interactive.html` as the approved menu reference. Every menu action remains available by command. AutoModpack is the approved distribution route; its deployment is separate from this UI implementation.
 
-Historical runtime evidence and its limitations are recorded in [`docs/compatibility.md`](docs/compatibility.md); that report documents a later bounded server boot that reached `Done` and loaded claims, while it still does not establish live two-player or currency acceptance. The historical 356-test menu/client run is described in [`docs/menu-redesign.md`](docs/menu-redesign.md). The latest on-disk JUnit count is stated above with its XML timestamps and is not a fresh verification claim. Real LuckPerms grants, two-player claim/currency behavior, current mixin application coverage, client network delivery, and the old furnace/crafting access scenario still require dedicated runtime verification.
+Two-player claim and currency behavior, live LuckPerms grants, packet delivery, HUD rendering and the old furnace/crafting access scenario still require the in-game 1.21.1 check.

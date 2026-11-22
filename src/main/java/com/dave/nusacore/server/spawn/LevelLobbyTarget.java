@@ -6,18 +6,16 @@ import com.dave.nusacore.core.spawn.SpawnSurface;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.entity.Relative;
-import net.minecraft.world.level.portal.TeleportTransition;
+import net.minecraft.world.level.portal.DimensionTransition;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.Objects;
-import java.util.Set;
 
 /**
  * A live server level as the {@code /lobby} destination.
  *
  * <p>The view and the teleport are built from the same level, so the resolved position always belongs to the
- * level the player is moved into. The teleport builds a {@link TeleportTransition}, the mechanism portals and
+ * level the player is moved into. The teleport builds a {@link DimensionTransition}, the mechanism portals and
  * respawns use, so vanilla loads the destination chunk and the client follows a dimension change.
  */
 public final class LevelLobbyTarget implements LobbyTarget<ServerPlayer> {
@@ -36,13 +34,17 @@ public final class LevelLobbyTarget implements LobbyTarget<ServerPlayer> {
 
     @Override
     public boolean teleport(ServerPlayer player, BlockPos destination) {
-        return player.teleport(new TeleportTransition(
+        if (player.isRemoved()) return false;
+        // Unlike the newer teleport API, this version's same-dimension transition keeps the vehicle and motion.
+        player.removeVehicle();
+        if (player.changeDimension(new DimensionTransition(
                 level,
                 LobbyService.feetPosition(destination),
                 Vec3.ZERO,
                 player.getYRot(),
                 player.getXRot(),
-                Set.<Relative>of(),
-                TeleportTransition.DO_NOTHING)) != null;
+                DimensionTransition.DO_NOTHING)) == null) return false;
+        player.setDeltaMovement(Vec3.ZERO);
+        return true;
     }
 }

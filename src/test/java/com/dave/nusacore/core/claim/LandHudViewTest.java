@@ -1,6 +1,7 @@
 package com.dave.nusacore.core.claim;
 
 import org.junit.jupiter.api.Test;
+import com.dave.nusacore.core.currency.CurrencyHudState;
 import java.time.Instant;
 import java.util.Set;
 import java.util.UUID;
@@ -52,10 +53,13 @@ class LandHudViewTest {
     @Test void hudStateIgnoresIdenticalAnswersAndTracksChunks() {
         var state = new ClaimHudState();
         assertFalse(state.hasAnswer());
-        assertTrue(state.accept("minecraft:overworld", 1, 2, ClaimMenuView.Status.OWN, "x", 1));
-        assertFalse(state.accept("minecraft:overworld", 1, 2, ClaimMenuView.Status.OWN, "x", 1),
+        assertTrue(state.accept("minecraft:overworld", 1, 2, ClaimMenuView.Status.OWN, "x", 1,
+                CurrencyHudState.HIDDEN, 0));
+        assertFalse(state.accept("minecraft:overworld", 1, 2, ClaimMenuView.Status.OWN, "x", 1,
+                CurrencyHudState.HIDDEN, 0),
                 "an identical answer is not a redraw");
-        assertTrue(state.accept("minecraft:overworld", 1, 3, ClaimMenuView.Status.WILDERNESS, "y", 1));
+        assertTrue(state.accept("minecraft:overworld", 1, 3, ClaimMenuView.Status.WILDERNESS, "y", 1,
+                CurrencyHudState.READY, Long.MAX_VALUE));
         assertTrue(state.describes("minecraft:overworld", 1, 3));
         assertFalse(state.describes("minecraft:overworld", 1, 2), "a chip for the previous chunk is stale");
         assertFalse(state.describes("minecraft:the_nether", 1, 3));
@@ -64,8 +68,23 @@ class LandHudViewTest {
     }
     @Test void hudStateClampsNegativeCounts() {
         var state = new ClaimHudState();
-        state.accept("minecraft:overworld", 0, 0, ClaimMenuView.Status.WILDERNESS, null, -5);
+        state.accept("minecraft:overworld", 0, 0, ClaimMenuView.Status.WILDERNESS, null, -5,
+                CurrencyHudState.LOADING, 0);
         assertEquals(0, state.ownedClaimCount());
         assertEquals("", state.detail());
+    }
+
+    @Test void walletIsViewerScopedAndChangesRedrawEvenWhenChunkDoesNot() {
+        var state = new ClaimHudState();
+        assertTrue(state.accept("minecraft:overworld", 0, 0, ClaimMenuView.Status.WILDERNESS, "x", 0,
+                CurrencyHudState.READY, 0));
+        assertFalse(state.accept("minecraft:overworld", 0, 0, ClaimMenuView.Status.WILDERNESS, "x", 0,
+                CurrencyHudState.READY, 0));
+        assertTrue(state.accept("minecraft:overworld", 0, 0, ClaimMenuView.Status.WILDERNESS, "x", 0,
+                CurrencyHudState.READY, Long.MAX_VALUE));
+        assertEquals(Long.MAX_VALUE, state.scripBalance());
+        assertTrue(state.accept("minecraft:overworld", 0, 0, ClaimMenuView.Status.WILDERNESS, "x", 0,
+                CurrencyHudState.HIDDEN, 0));
+        assertEquals(0, state.scripBalance());
     }
 }

@@ -48,6 +48,28 @@ class ClaimServiceTest {
     private final ClaimStore store = new ClaimStore(repository, cache, Runnable::run);
     private final ClaimService service = new ClaimService(store, CLOCK);
 
+    @Test
+    void inspectionReportsLoadingAndUnavailableInsteadOfWilderness() {
+        assertEquals(Messages.CLAIM_READY_LOADING, service.inspectMessage(OVERWORLD, OWNER));
+        seed(Claim.created(OVERWORLD, ClaimOwner.player(OWNER), CLOCK.instant()));
+        store.markUnavailable();
+        assertEquals(Messages.CLAIM_READY_UNAVAILABLE, service.inspectMessage(OVERWORLD, OWNER));
+    }
+
+    @Test
+    void inspectionReportsOwnershipForTheTargetDimensionWithoutWriting() {
+        seed(Claim.created(OVERWORLD_FAR, ClaimOwner.player(OWNER), CLOCK.instant())
+                        .withTrust(FRIEND, Set.of(TrustedPermission.BUILD)),
+                Claim.created(NETHER, ClaimOwner.ADMIN, CLOCK.instant()));
+
+        assertEquals(Messages.CLAIM_OWNED_NONE, service.inspectMessage(OVERWORLD, OWNER));
+        assertEquals(Messages.CLAIM_INSPECT_OWN, service.inspectMessage(OVERWORLD_FAR, OWNER));
+        assertEquals(Messages.CLAIM_INSPECT_OTHER, service.inspectMessage(OVERWORLD_FAR, FRIEND));
+        assertEquals(Messages.CLAIM_INSPECT_OTHER, service.inspectMessage(OVERWORLD_FAR, OTHER));
+        assertEquals(Messages.CLAIM_OWNED_ADMIN, service.inspectMessage(NETHER, OWNER));
+        assertEquals(List.of("load:ready"), repository.log());
+    }
+
     // -------------------------------------------------------------------------------------------------------
     // One free chunk per player, across every dimension
     // -------------------------------------------------------------------------------------------------------

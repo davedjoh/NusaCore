@@ -6,11 +6,11 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-class MenuOpenThrottleTest {
+class PlayerTickThrottleTest {
     private static final long WINDOW = 10;
     private final UUID player = UUID.fromString("11111111-2222-3333-4444-555555555555");
     private final UUID other = UUID.fromString("99999999-8888-7777-6666-555555555555");
-    private final MenuOpenThrottle throttle = new MenuOpenThrottle(WINDOW);
+    private final PlayerTickThrottle throttle = new PlayerTickThrottle(WINDOW);
 
     @Test
     void theFirstRequestIsAlwaysAllowed() {
@@ -62,7 +62,7 @@ class MenuOpenThrottleTest {
 
     @Test
     void aZeroWindowAllowsEveryRequest() {
-        var unbounded = new MenuOpenThrottle(0);
+        var unbounded = new PlayerTickThrottle(0);
 
         assertTrue(unbounded.tryAcquire(player, 5));
         assertTrue(unbounded.tryAcquire(player, 5));
@@ -70,7 +70,7 @@ class MenuOpenThrottleTest {
 
     @Test
     void aNegativeWindowIsRejected() {
-        assertThrows(IllegalArgumentException.class, () -> new MenuOpenThrottle(-1));
+        assertThrows(IllegalArgumentException.class, () -> new PlayerTickThrottle(-1));
         assertThrows(NullPointerException.class, () -> throttle.tryAcquire(null, 0));
     }
 }

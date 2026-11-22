@@ -1,6 +1,113 @@
-# Compatibility evidence
+﻿# Compatibility evidence
 
-## Port to Minecraft 1.21.11
+## Minecraft 1.21.1 port status
+
+The `downgrade-1.21.1` worktree targets **Minecraft 1.21.1**, using Java 21, official Mojang mappings, Fabric Loader `0.20.1`, Fabric API `0.116.18+1.21.1`, Permissions API `0.3.1` and SQLite JDBC `3.53.4.0`. The Gradle pins are Loom `1.17.21` and Gradle `9.8.2`; see [`gradle.properties`](../gradle.properties). [`LuckPerms 5.4.140`](https://modrinth.com/plugin/luckperms/version/v5.4.140-fabric) lists Fabric 1.21.1 support and is the optional permission provider for the test setup; live grants were not part of the smoke check.
+
+The port uses 1.21.1's [HUD render callback](https://github.com/FabricMC/fabric-api/blob/1.21.1/fabric-rendering-v1/src/client/java/net/fabricmc/fabric/api/client/rendering/v1/HudRenderCallback.java), key bindings and menu input, split client/server entrypoints, resource locations, the profile cache, and the vanilla spawn and particle APIs. Claim and wallet schemas are unchanged. The protection mixins remain required, with `defaultRequire: 1`; explosion filtering runs during 1.21.1 block finalization and fire contact still does vanilla damage. The server checks permissions and owns all claims and Scrip changes.
+
+| Local verification | Result |
+|---|---|
+| Loom `.\gradlew.bat build` with a Java 21 JDK | `BUILD SUCCESSFUL`; 473 tests across 54 suites, 0 failed, 0 errored, 0 skipped. Artifacts: `build/libs/nusacore-0.2.0.jar` and `nusacore-0.2.0-sources.jar`. |
+| Java 21 compile against the actual 1.21.1 Minecraft and Fabric artifacts | Main, client and test sources passed independently. |
+| Mixin target resolution | `MixinTargetTest` resolves all 32 configured mixins against the real 1.21.1 classes and asserts every injected method, redirect, wrap-operation and shadow exists. `MixinMetadataTest` asserts the config and the packaged classes are the same set and that each mixin names exactly one Minecraft target. |
+| Vanilla pipeline | `VanillaAccessPipelineTest` runs the real `ServerPlayerGameMode.useItemOn`, `BlockItem.place` and `destroyBlock` with the production hooks substituted at Fabric's call sites. |
+| JUnit Platform (earlier isolated run) | 396 passed; 0 failed, errored or skipped. XML: `build/port-verify/junit-1.21.1/TEST-junit-jupiter.xml`. |
+| Fabric Loader in an isolated directory | Loaded the intermediary-mapped test JAR, ran the NusaCore dedicated-server entrypoint and checked all ten transformed mixin targets of that earlier slice. Log: `build/port-verify/fabric-transform-1.21.1.log`. |
+
+The earlier Loom blocker is resolved: the run that failed before compilation with `ReadOnlyFileSystemException` while splitting the Minecraft jars (`build/downgrade-split.log`) does not reproduce, and `remapJar` now produces the distributable 1.21.1 artifact. `build/libs/nusacore-0.2.0.jar` contains the client classes (`NusaSidebarRenderer`, `ClaimMenuScreen`) and the nested SQLite JDBC jar, so the separate TinyRemapper test JAR `build/port-verify/nusacore-0.2.0-mc1.21.1-test.jar` is no longer the only usable build. Do not reuse the older `build/libs` jar from before this run; it was built for 1.21.11 and does not contain NusaHUD.
+
+Gradle needs an explicit Java 21 `JAVA_HOME` in this environment; the Gradle-managed JDK under `~/.gradle/jdks` works. `java` is not on `PATH` and `JAVA_HOME` is not set globally.
+
+Follow the [two-player checklist](../README.md#manual-release-checklist-two-players-one-server) before deployment. The in-game HUD/menu, LuckPerms grants and claim behavior on a running server are not established by compilation or mixin application. The results for 1.21.11 and 26.2 below are historical.
+
+## Anti-grief slice: mob and indirect block mutation
+
+The slice closes the two vectors the earlier build documented as residual â€” falling blocks landing inside a claim, and mob block breaking that bypasses block events â€” and attributes every block write made during a player's item use to that player, which catches the second half of a bed, a bucket's pickup and placement, and any future item that writes more than one block.
+
+32 mixins are configured. Each one is listed in [`nusacore.mixins.json`](../src/main/resources/nusacore.mixins.json) and named in the README's protection table.
+
+The 1.21.1 API forced these changes from the 1.21.11 original, each found by a compile or by `javap` on the real classes rather than assumed:
+
+| Area | 1.21.11 | 1.21.1 |
+|---|---|---|
+| `ItemStack.use` | `Item.use` returns `InteractionResult` | `Item.use` returns `InteractionResultHolder<ItemStack>`, so the wrap-operation returns a holder |
+| `BucketItem.emptyContents` | injects at the `environmentAttributes()` call | that call does not exist; the guard injects at `HEAD` and returns `false` |
+| `BucketPickup.pickupBlock` | takes a `LivingEntity` | takes a `Player` |
+| `EnderDragon.checkWalls` | `checkWalls(ServerLevel, AABB)` calling `ServerLevel.removeBlock` | `checkWalls(AABB)` calling `Level.removeBlock` |
+| `Silverfish$SilverfishWakeUpFriendsGoal.tick` | one `Level.setBlock` | a `Level.destroyBlock(BlockPos, boolean, Entity)` and a `Level.setBlock`, so both are guarded |
+| `Bee$BeeGrowCropGoal.tick` | redirects `setBlockAndUpdate` | also redirects `BonemealableBlock.performBonemeal`, which is the call that actually grows the crop |
+| Inner goal classes | `animal.fox.Fox$â€¦`, `animal.rabbit.â€¦`, `animal.turtle.â€¦`, `animal.bee.â€¦`, `animal.golem.SnowGolem`, `npc.villager.Villager` | flat `animal.Fox$â€¦`, `animal.Rabbit$â€¦`, `animal.Turtle$â€¦`, `animal.Bee$â€¦`, `animal.SnowGolem`, `npc.Villager` |
+| Resource key | `ResourceKey.identifier()` | `ResourceKey.location()` |
+| Advancement package | `net.minecraft.advancements.criterion` | `net.minecraft.advancements.critereon` |
+
+Three test-harness gaps were found and fixed rather than worked around:
+
+- The ASM reader in `MixinMetadataTest` and `MixinTargetTest` only understood `@Mixin(targets = "â€¦")` as a single string, so every `@Mixin(targets = {â€¦})` mixin looked like it targeted nothing. It now reads the array form too.
+- The container check recognises a block that opens a menu through `MenuProvider`, plus the ender chest, which carries no container block entity at all.
+- The pipeline test's `ServerPlayer` stub had to answer `serverLevel()`, and a container test had to put its block into the fake world before the guard could read it.
+
+The protection-hook decision also changed shape while porting, because the old one was wrong in two ways the pipeline test exposed:
+
+- **Placing a block no longer consults the support's scope.** A claimed wall used to block placing into the wilderness beside it. Placement is `build` at the destination; when the destination is occupied, vanilla falls back to the clicked block and that block's own scope (`use`, `containers`, or `build` for a flower pot and a candle on a cake) applies instead.
+- **A missing protection instance inside a callback is now deny.** The callbacks are installed only by the server entrypoint, so `null` there means the server is running without a claim view. The old code answered allow.
+
+What this does **not** establish: that each goal runs its guarded call in a live game. The tests execute the hook bodies and the vanilla interaction pipeline, not a running server's transformed tick methods. The manual checklist's mob items still need a live world.
+
+A dedicated `runServer` boot on 1.21.1 reached `Done (4.924s)!`, opened the claim database, loaded the cache, and logged `Mixing â€¦ from nusacore.mixins.json into â€¦` for **29 of the 32** mixins. The three that do not appear are `PistonStructureResolverMixin`, `ServerExplosionMixin` and `HarvestFarmlandMixin`: their target classes are not loaded during a startup that no player joins and no villager exists in. That is the same limitation the earlier slice recorded for the first two. Log: `build/port-verify/runserver-mobs.log` and `run/logs/debug.log`.
+
+## Guild core slice
+
+`/guild` implements the settled guild decisions and nothing beyond them. The rules are pure functions
+(`core/guild/GuildRules`) over an immutable committed state (`GuildState`), and the SQLite repository runs that same
+decision inside its write transaction, so "owner only", "one guild per player", "not full", and "can afford it" are
+true at the moment of the write rather than when a command was parsed.
+
+What is settled and implemented: one guild per player (GQ-018), Owner and Member only (GQ-019), owner-only kick,
+rename, description, transfer and disband (GQ-012, GQ-021), an explicit confirmed ownership transfer (GQ-022), a
+member leaving while the owner cannot (GQ-023), one server-wide member cap (GQ-024), one global creation price paid
+from the founder's own wallet and recorded on the guild (GQ-017, GQ-025), and a disband refund below that recorded
+price (GQ-014).
+
+What is open and therefore absent: referral rewards and qualification (needs guild-quest contribution, GQ-020), the
+officer role, the guild tree, GP, quests, guild tax, and a guild treasury.
+
+The economy numbers have no default, because the decision log leaves them open and says an open parameter must not be
+filled in silently. `config/nusacore-guild.json` supplies them; a missing or out-of-range value disables the command
+that needs it and names the setting. `GuildConfig` is a record of `Optional` values for that reason, and a test asserts
+that an empty document is unconfigured rather than zero.
+
+Atomicity is the reason guilds live in the economy database rather than a new file: GQ-026 requires a purchase to be
+atomic and auditable, so the debit, its ledger row, the guild row, and the owner row commit in one transaction. Two
+files would need a compensating refund for every failure between them. The guild schema records its own version in
+`nusacore_schema` because `PRAGMA user_version` already belongs to the wallet.
+
+Three behaviours worth knowing, each covered by a test:
+
+- A replayed operation id is refused as `ALREADY_APPLIED` before the rules run, so a retried command cannot charge
+  twice.
+- The refund follows the price recorded on the guild, not the configured price of the day, so a later configuration
+  change cannot inflate a refund.
+- A member row for a player in two guilds is impossible even if a future code path forgets the rule: a unique index on
+  `guild_members.player_uuid` is the last word, and a test inserts one directly to prove it.
+
+What this does not establish: that `/guild` behaves correctly on a live server with LuckPerms and real accounts. The
+tests drive the real dispatcher, permission gate, service, and SQLite file, but no client connected.
+
+Two dedicated-server boots on 1.21.1 were used to check the wiring rather than the rules. With
+`run/config/nusacore-guild.json` present, the server logged `Guild storage loaded 0 guild(s)` and reached
+`Done (4.924s)!` with no guild warning. With the file removed, it logged
+`Guild features are disabled: config/nusacore-guild.json does not exist` and still reached `Done (5.335s)!`, which is
+the intended behaviour: a missing setting disables guild commands instead of stopping the server or inventing numbers.
+The same boot created `guilds`, `guild_members`, `guild_invites`, and `nusacore_schema` in the existing economy
+database, with `nusacore_schema` at `guild v1` and the wallet's `PRAGMA user_version` still at 1.
+
+A third boot loaded a guild that had been inserted straight into the database, and logged
+`Guild storage loaded 1 guild(s)` before reaching `Done (4.813s)!`. That is evidence the load path reads real rows, not
+just the empty case. Logs: `build/port-verify/runserver-guild.log`, `runserver-guild-unconfigured.log`, and
+`runserver-guild-seeded.log`.
+
+## Historical port to Minecraft 1.21.11
 
 The target was moved down from 26.2 to 1.21.11. Build inputs now: Minecraft `1.21.11`, Fabric Loader `0.20.1`, Fabric Loom `1.19.3` (Gradle 9.8.2, plugin id `net.fabricmc.fabric-loom-remap`), Fabric API `0.141.6+1.21.11`, Java 21 (`--release 21`), Mixin `JAVA_21`, Fabric Permissions API `0.6.1` (0.7.0 is a Java 25 class file and cannot be read by a Java 21 compiler), SQLite JDBC `3.53.4.0`. 1.21.11 is obfuscated, so the build applies `loom.officialMojangMappings()`; the sources still use native Mojang names.
 
@@ -11,19 +118,19 @@ Compile-level changes the port forced, each confirmed by a compiler error rather
 | Networking registry | `PayloadTypeRegistry.clientboundPlay()/serverboundPlay()` | `playS2C()/playC2S()` (Fabric API networking 5.1.6) |
 | World data path | `LevelResource.DATA` | not present; `LevelResource.ROOT.resolve("data")` |
 | Chunk coordinates | `ChunkPos.x()/z()` | public fields `x`/`z` |
-| Screen render | `extractRenderState(GuiGraphicsExtractor, …)`, `gui.screen()`, `gui.setScreen` | `render(GuiGraphics, …)`, `client.screen`, `client.setScreen` |
+| Screen render | `extractRenderState(GuiGraphicsExtractor, â€¦)`, `gui.screen()`, `gui.setScreen` | `render(GuiGraphics, â€¦)`, `client.screen`, `client.setScreen` |
 | Screen text | `graphics.text` / `textWithWordWrap` | `drawString` / `drawWordWrap` |
 | Candle blocks in the hazard test | `Blocks.DYED_CANDLE.red()` | `Blocks.RED_CANDLE` |
 
 `ResourceKey.identifier()` and `Level.dimension()` kept their 26.2 shape in 1.21.11, so no change was needed there.
 
-Test wiring changed for remapping: `jar` is now the unremapped dev jar and `remapJar` the distributable. `BootstrapMetadataTest` reads `remapJar` (Loom injects the nested-jar list only there); `MixinTargetTest` and `MixinMetadataTest` read the dev jar, because a remapped mixin names its target in intermediary (`net/minecraft/class_…`), which cannot be resolved against the named classpath.
+Test wiring changed for remapping: `jar` is now the unremapped dev jar and `remapJar` the distributable. `BootstrapMetadataTest` reads `remapJar` (Loom injects the nested-jar list only there); `MixinTargetTest` and `MixinMetadataTest` read the dev jar, because a remapped mixin names its target in intermediary (`net/minecraft/class_â€¦`), which cannot be resolved against the named classpath.
 
-Evidence after the port: `.\gradlew.bat build` with JDK 25 running Gradle and a Java 21 toolchain → `BUILD SUCCESSFUL`, 290 tests, 0 failed. All ten mixin targets resolve against the real 1.21.11 classes. A dedicated `runServer` boot reached `Done (3.304s)!`, logged `NusaCore initialized`, opened `world/data/nusacore-claims.db`, and loaded the claim cache; `debug.log` records eight of the ten mixins applied at class load (`PistonStructureResolver` and `ServerExplosion` were never loaded). Server-side test world was generated under `run/world`; no client was attached.
+Evidence after the port: `.\gradlew.bat build` with JDK 25 running Gradle and a Java 21 toolchain â†’ `BUILD SUCCESSFUL`, 290 tests, 0 failed. All ten mixin targets resolve against the real 1.21.11 classes. A dedicated `runServer` boot reached `Done (3.304s)!`, logged `NusaCore initialized`, opened `world/data/nusacore-claims.db`, and loaded the claim cache; `debug.log` records eight of the ten mixins applied at class load (`PistonStructureResolver` and `ServerExplosion` were never loaded). Server-side test world was generated under `run/world`; no client was attached.
 
-Still unverified after the port: the `/menu` screen rendering (`render(GuiGraphics, …)` is compiled but no frame was drawn), packet delivery over a socket, two-player claim behavior, and the fire A/B harness. Those were already unverified at 26.2.
+Still unverified after the port: the `/menu` screen rendering (`render(GuiGraphics, â€¦)` is compiled but no frame was drawn), packet delivery over a socket, two-player claim behavior, and the fire A/B harness. Those were already unverified at 26.2.
 
-Server runtime for the dev world: `run/mods` now holds `voxy-0.2.16-beta+1.21.11`, `VoxyServer-1.1.5-1.21.11`, `sodium-fabric-0.8.12+mc1.21.11` (Voxy 0.2.16 hard-depends on Sodium 0.8.4–0.8.12, including on the server), `LuckPerms-Fabric-5.5.21` (5.5.85 declares `minecraft >=26.1`), and the built NusaCore jar. The 26.2 jars were removed. `run/eula.txt` is now `eula=true` so the test world can boot.
+Server runtime for the dev world: `run/mods` now holds `voxy-0.2.16-beta+1.21.11`, `VoxyServer-1.1.5-1.21.11`, `sodium-fabric-0.8.12+mc1.21.11` (Voxy 0.2.16 hard-depends on Sodium 0.8.4â€“0.8.12, including on the server), `LuckPerms-Fabric-5.5.21` (5.5.85 declares `minecraft >=26.1`), and the built NusaCore jar. The 26.2 jars were removed. `run/eula.txt` is now `eula=true` so the test world can boot.
 
 This file records what was checked, where the evidence came from, and what remains untested. It separates:
 1. pinned build inputs,
@@ -35,7 +142,7 @@ This file records what was checked, where the evidence came from, and what remai
 
 ## Claim menu API verification
 
-The `/menu` implementation was checked with Microsoft OpenJDK `javac`/`javap` 25.0.1 against cached Minecraft 26.2 and Fabric API classes. `Screen` uses `extractRenderState(GuiGraphicsExtractor,int,int,float)`, not the older render signature. `GuiGraphicsExtractor` exposes fill/text/textWithWordWrap/scissor operations. Payload registration uses `clientboundPlay()` and `serverboundPlay()`, with bounded `readUtf`/`writeUtf` codecs and versioned channel names. Existing `ClaimKeys` supplies dimension and chunk coordinates; `ChunkPos` fields are private in this version. Two further corrections came from failed builds: `Minecraft` no longer holds the active screen (it lives on `Gui.screen()`/`Gui.setScreen`), and `CustomPacketPayload.createType(String)` double-prefixes a namespaced string, so payload types must be built as `new CustomPacketPayload.Type<>(Identifier.fromNamespaceAndPath("nusacore", "…"))`.
+The `/menu` implementation was checked with Microsoft OpenJDK `javac`/`javap` 25.0.1 against cached Minecraft 26.2 and Fabric API classes. `Screen` uses `extractRenderState(GuiGraphicsExtractor,int,int,float)`, not the older render signature. `GuiGraphicsExtractor` exposes fill/text/textWithWordWrap/scissor operations. Payload registration uses `clientboundPlay()` and `serverboundPlay()`, with bounded `readUtf`/`writeUtf` codecs and versioned channel names. Existing `ClaimKeys` supplies dimension and chunk coordinates; `ChunkPos` fields are private in this version. Two further corrections came from failed builds: `Minecraft` no longer holds the active screen (it lives on `Gui.screen()`/`Gui.setScreen`), and `CustomPacketPayload.createType(String)` double-prefixes a namespaced string, so payload types must be built as `new CustomPacketPayload.Type<>(Identifier.fromNamespaceAndPath("nusacore", "â€¦"))`.
 
 Build evidence: `.\gradlew.bat clean build --no-daemon` with Java 25.0.1 finished `BUILD SUCCESSFUL`; 32 test suites, 282 tests, 0 failed, 0 skipped; artifacts `build/libs/nusacore-0.1.0.jar` and `nusacore-0.1.0-sources.jar`.
 
@@ -133,7 +240,7 @@ These tests use the production classes for every decision. They do not create a 
 
 A dedicated server was started from a temporary directory with the built mod and Fabric API, and stopped before the EULA gate. It reached the normal EULA notice, loaded the mod, and logged the NusaCore initializer line without a mixin or class-loading error. No EULA was accepted, so no world was generated, no claim command ran, and no configuration file was produced. This is evidence that the mod loads and that its mixin config parses; it is not evidence that the mixins apply or that protection works live.
 
-That run's `debug.log` does record `Mixing <Mixin> from nusacore.mixins.json into net.minecraft.…` for seven of the nine mixins present at the time, so their targets were found and transformed at class load. `PistonStructureResolverMixin` and `ServerExplosionMixin` do not appear because those classes were never loaded during startup. The fire slice afterwards added a tenth mixin and two more injections into `FireBlockMixin`; none of those has been observed applying, because that log predates them. The same log carries `Compatibility level JAVA_25 specified by nusacore.mixins.json is higher than the maximum level supported by this version of mixin (JAVA_13)` at DEBUG level; the next line sets the level to `JAVA_25` anyway, so it is a metadata note, not a skipped mixin. Mixins being applied is still not evidence that any protection callback fires during play.
+That run's `debug.log` does record `Mixing <Mixin> from nusacore.mixins.json into net.minecraft.â€¦` for seven of the nine mixins present at the time, so their targets were found and transformed at class load. `PistonStructureResolverMixin` and `ServerExplosionMixin` do not appear because those classes were never loaded during startup. The fire slice afterwards added a tenth mixin and two more injections into `FireBlockMixin`; none of those has been observed applying, because that log predates them. The same log carries `Compatibility level JAVA_25 specified by nusacore.mixins.json is higher than the maximum level supported by this version of mixin (JAVA_13)` at DEBUG level; the next line sets the level to `JAVA_25` anyway, so it is a metadata note, not a skipped mixin. Mixins being applied is still not evidence that any protection callback fires during play.
 
 ## 6. Not verified
 

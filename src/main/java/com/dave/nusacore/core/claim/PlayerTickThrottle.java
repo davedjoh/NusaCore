@@ -5,18 +5,12 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
-/**
- * Tick-window guard for repeated {@code /menu} requests from one player.
- *
- * <p>Without it, holding the key that runs the command (or a client that repeats it) would make the server build and
- * send a snapshot every tick. The window is measured in server ticks, so the guard lives with the tick counter that
- * drives it rather than with the command itself.
- */
-public final class MenuOpenThrottle {
+/** Per-player request cooldown measured in server ticks. Each caller owns a separate instance. */
+public final class PlayerTickThrottle {
     private final Map<UUID, Long> lastRequest = new HashMap<>();
     private final long windowTicks;
 
-    public MenuOpenThrottle(long windowTicks) {
+    public PlayerTickThrottle(long windowTicks) {
         if (windowTicks < 0) throw new IllegalArgumentException("windowTicks must not be negative");
         this.windowTicks = windowTicks;
     }
