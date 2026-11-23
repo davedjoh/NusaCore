@@ -2,7 +2,7 @@
 
 NusaCore is a client and server mod for **Minecraft Java Edition 1.21.1 on Fabric**. Players install the modpack. The server is authoritative; clients render approved state and send validated requests.
 
-Implemented code: the bootstrap lifecycle, `/lobby`, persistent chunk claims, nearby claim outlines and stick inspection, the Vanilla+ `/menu` screen with land actions, the NusaCore sidebar HUD, the phase-one Scrip wallet/ledger with `/scrip` balance and online-player admin grant, guild core with `/guild`, the quest engine with `/quest`, tax collection with `/tax`, and a horse revival fee. The guild tree, referral rewards, company tax, and claim expiry policy remain unimplemented or deferred. Code presence is not deployment or dedicated-server acceptance.
+Implemented code: the bootstrap lifecycle, `/lobby`, persistent chunk claims, nearby claim outlines and stick inspection, the Vanilla+ `/menu` screen with land actions, the NusaCore sidebar HUD, the phase-one Scrip wallet/ledger with `/scrip` balance and online-player admin grant, guild core with `/guild`, the quest engine with `/quest`, tax collection with `/tax`, a horse revival fee, and a two-horse cap per player. The guild tree, referral rewards, company tax, and claim expiry policy remain unimplemented or deferred. Code presence is not deployment or dedicated-server acceptance.
 
 ## Command conventions
 
@@ -12,7 +12,7 @@ The rule exists because a long argument chain with no completion is a command th
 
 ## Beta launch scope
 
-This is a claims-first beta. The launchable scope is claim protection, `/lobby`, admin `/setlobby`, `/menu`, NusaHUD, `/scrip` balance, admin Scrip grants, `/guild`, `/quest`, and `/tax`. Guild creation is only available once the owner sets a price and a member cap in `config/nusacore-guild.json`, tax bills nothing until `config/nusacore-tax.json` supplies a tariff, and the horse revival fee is free until `config/nusacore-revival.json` sets a price. Player-to-player selling, dynamic pricing, market/trading, transfers, company tax, the guild tree, and referrals are **not** launch features and must be announced as coming soon.
+This is a claims-first beta. The launchable scope is claim protection, `/lobby`, admin `/setlobby`, `/menu`, NusaHUD, `/scrip` balance, admin Scrip grants, `/guild`, `/quest`, and `/tax`. Guild creation is only available once the owner sets a price and a member cap in `config/nusacore-guild.json`, tax bills nothing until `config/nusacore-tax.json` supplies a tariff, and the horse revival fee is free until `config/nusacore-revival.json` sets a price. The horse cap counts nothing until `config/nusacore-horses.json` sets a number. Player-to-player selling, dynamic pricing, market/trading, transfers, company tax, the guild tree, and referrals are **not** launch features and must be announced as coming soon.
 
 ## Scrip foundation
 
@@ -30,7 +30,7 @@ Not implemented here: referral rewards and qualification, officer roles, the gui
 
 ## Quests
 
-`/quest` implements the quest decisions that are settled. A quest is administrator-created data, not code (GQ-005): `/quest create` stores a definition and adding one never needs a rebuild. A definition counts one activity � a block break, an entity kill, or an administrator grant � up to a target, and pays points, Scrip, and/or items (GQ-006, GQ-008).
+`/quest` implements the quest decisions that are settled. A quest is administrator-created data, not code (GQ-005): `/quest create` stores a definition and adding one never needs a rebuild. A definition counts one activity — a block break, an entity kill, or an administrator grant — up to a target, and pays points, Scrip, and/or items (GQ-006, GQ-008).
 
 A **personal** quest tracks one player and may pay PP, Scrip, items, or any combination. A **guild** quest tracks the guild, must pay GP (GQ-009), and splits one fixed Scrip total and any item pool across eligible contributors by contribution (GQ-030, GQ-032). Eligibility uses a per-quest minimum contribution (GQ-033), so a player who joined one kill before completion takes nothing. `shareItems` chooses between splitting a pool and giving every eligible contributor the full entry, which is what a non-stackable item needs.
 
@@ -58,11 +58,11 @@ A quest is referred to by its **title**, not its id, because the title is what `
 ## Tax
 
 `/tax` implements the tax decisions that are settled: asset tax on a claim and clan tax on a guild (GQ-061). Auction
-carries no fee at all (GQ-060) and company tax is deferred (GQ-062). Transport is settled too, but as a horse revival fee\nrather than an invoice (GQ-072), so it has its own section below and does not appear here.
+carries no fee at all (GQ-060) and company tax is deferred (GQ-062). Transport is settled too, but as a horse revival fee rather than an invoice (GQ-072), so it has its own section below and does not appear here.
 
 Asset tax follows the confirmed ring (GQ-065, GQ-068): most expensive within 100 m of the lobby, falling to the cheapest
 point at 1 km, flat across the residential belt until the frontier at 2 or 3 km, then sharply expensive and capped. The
-direction is deliberate � cheap land far out means a long walk to the trading centre � and the frontier stops the map
+direction is deliberate — cheap land far out means a long walk to the trading centre — and the frontier stops the map
 spreading without limit. Clan tax is a flat recurring charge paid by the owner alone, on top of the one-time creation
 price (GQ-063, GQ-069).
 
@@ -125,8 +125,39 @@ inconvenience; a lost horse is property that took hours to earn.
 `revivalPrice` comes from `config/nusacore-revival.json` with no default. See
 [`docs/revival-setup.md`](docs/revival-setup.md).
 
-Not implemented here: a per-player horse cap (the horse mod enforces none, and counting horses needs its roster), and
-any transport charge other than revival.
+Not implemented here: any transport charge other than revival.
+
+## Horse cap
+
+GQ-073 caps a player at two horses. The number is not special — it comes from `config/nusacore-horses.json` — but the
+reason a cap exists at all is that the horse mod enforces none, and without one a player can tame every horse on the map
+and leave them unkillable by everyone else.
+
+The count is not NusaCore's own table. It is the horse mod's roster, read through
+`HorseManagement.buildRoster(ServerPlayer)`, so the cap can never disagree with what the roster screen shows the player.
+Every horse counts, including one that is dead and waiting to be revived and including a foal. Excluding dead horses
+would let a player who lost a horse tame a replacement without ever paying the revival fee, which turns that fee into an
+option rather than a cost.
+
+Two acquisition paths are refused, because they are the two ways a horse becomes owned:
+
+- **Taming** — `HorseTamingMixin` cancels at the head of `tameWithName`, before the tamed flag and the owner are written,
+  so a refused taming leaves the animal wild and tameable later. The refusal is deliberately not in `setOwnerUUID`:
+  cancelling there would leave a horse marked tamed with no owner, a state the player cannot recover from. The mixin's
+  priority places it after the horse mod's own creative-taming injection, so creative mode does not walk around the cap.
+- **Breeding** — `AnimalBreedingMixin` cancels at the head of `spawnChildFromBreeding`, before the foal exists, and
+  resets both parents' love so they do not retry every tick. Every player whose count would grow is checked: the love
+  cause of either parent, and the owner of either parent read through `bh_getOwner`. An offline owner is skipped rather
+  than guessed at.
+
+Fail-open, like the revival fee and unlike claim protection: no configured number, an unreadable roster, or
+`nusacore.horse.exempt` lets the action through. The startup log states which of those happened.
+
+`maxHorses` comes from `config/nusacore-horses.json` with no default. See
+[`docs/horse-cap-setup.md`](docs/horse-cap-setup.md).
+
+Not implemented here: a stable or a shared-horse mechanic, and a cap that can be exceeded only by an offline owner's
+horses being bred by somebody else — that owner is not online to be told why, so the breeding proceeds.
 
 ## NusaHUD sidebar
 

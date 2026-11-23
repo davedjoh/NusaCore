@@ -4,6 +4,7 @@
   "package": "com.dave.nusacore.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
+    "AnimalBreedingMixin",
     "BaseFireBlockMixin",
     "BeeGrowCropGoalMixin",
     "BlockItemPlacementMixin",
@@ -22,6 +23,7 @@
     "FoxEatBerriesGoalMixin",
     "HarvestFarmlandMixin",
     "HopperBlockEntityMixin",
+    "HorseTamingMixin",
     "ItemStackMutationMixin",
     "LevelMobMutationMixin",
     "MinecartHopperMixin",

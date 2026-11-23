@@ -1,6 +1,7 @@
 package com.dave.nusacore.server;
 
 import com.dave.nusacore.core.config.SpawnConfig;
+import com.dave.nusacore.core.horse.HorseCapPolicy;
 import com.dave.nusacore.core.revival.RevivalPolicy;
 import com.dave.nusacore.core.spawn.LobbyService;
 import com.dave.nusacore.server.claim.ClaimCommands;
@@ -19,6 +20,8 @@ import com.dave.nusacore.server.storage.CurrencyStorageLifecycle;
 import com.dave.nusacore.server.storage.GuildStorageLifecycle;
 import com.dave.nusacore.server.storage.QuestStorageLifecycle;
 import com.dave.nusacore.server.storage.TaxStorageLifecycle;
+import com.dave.nusacore.server.horse.HorseCap;
+import com.dave.nusacore.server.horse.HorseCapConfigLoader;
 import com.dave.nusacore.server.revival.RevivalConfigLoader;
 import com.dave.nusacore.server.revival.RevivalFee;
 
@@ -86,6 +89,10 @@ public final class NusaCoreServer {
         ServerLifecycleEvents.SERVER_STARTING.register(server ->
                 RevivalFee.install(RevivalConfigLoader.load(server).policy().orElse(RevivalPolicy.none())));
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> RevivalFee.clear());
+        // The horse cap is passive as well: the taming and breeding mixins ask it, so it needs no command.
+        ServerLifecycleEvents.SERVER_STARTING.register(server ->
+                HorseCap.install(HorseCapConfigLoader.load(server).policy().orElse(HorseCapPolicy.none())));
+        ServerLifecycleEvents.SERVER_STOPPING.register(server -> HorseCap.clear());
     }
 
     /**

@@ -187,36 +187,14 @@ public final class MessageText {
             Map.entry(Messages.TAX_SUSPENDED,
                     "A claim is suspended for unpaid tax: it cannot be used until the arrears are cleared."),
 
-            // --- Transport -------------------------------------------------------
-            Map.entry(Messages.TRANSPORT_REGISTERED, "Registered this %s. It is yours alone now, for %s Scrip."),
-            Map.entry(Messages.TRANSPORT_RELEASED, "Released this %s. It is nobody's animal again."),
-            Map.entry(Messages.TRANSPORT_ALREADY_REGISTERED, "That animal already has an owner."),
-            Map.entry(Messages.TRANSPORT_UNKNOWN, "You have not registered that animal."),
-            Map.entry(Messages.TRANSPORT_NOT_OWNER, "That animal belongs to another player."),
-            Map.entry(Messages.TRANSPORT_INSUFFICIENT_FUNDS,
-                    "A licence costs %s Scrip and your wallet does not have it."),
-            Map.entry(Messages.TRANSPORT_LIMIT, "You already hold the maximum of %s transport licences."),
-            Map.entry(Messages.TRANSPORT_NOT_CONFIGURED,
-                    "Transport licences are not configured on this server, so nothing can be registered."),
-            Map.entry(Messages.TRANSPORT_NOT_READY, "Transport licences are not available yet."),
-            Map.entry(Messages.TRANSPORT_STORAGE_ERROR,
-                    "The transport change could not be saved. Nothing was changed."),
-            Map.entry(Messages.TRANSPORT_STORAGE_LOADING, "Transport licences are still loading. Try again shortly."),
-            Map.entry(Messages.TRANSPORT_STORAGE_UNAVAILABLE,
-                    "Transport storage is not available. Nothing was changed."),
-            Map.entry(Messages.TRANSPORT_ALREADY_APPLIED, "That request was already applied."),
-            Map.entry(Messages.TRANSPORT_NO_TARGET,
-                    "Look at an animal or ride one, then run the command again."),
-            Map.entry(Messages.TRANSPORT_NOT_AN_ANIMAL,
-                    "Only horses, donkeys, mules, llamas, and camels can be registered."),
-            Map.entry(Messages.TRANSPORT_PROTECTED, "%s belongs to another player."),
-            Map.entry(Messages.TRANSPORT_NONE, "You have not registered any transport."),
-            Map.entry(Messages.TRANSPORT_ENTRY, "#%s %s - registered %s"),
-
             // --- Revival ---------------------------------------------------------
             Map.entry(Messages.REVIVAL_NO_SCRIP,
                     "Reviving a horse costs %s Scrip and your wallet does not have it."),
-            Map.entry(Messages.REVIVAL_CHARGED, "Revival cost %s Scrip."));
+            Map.entry(Messages.REVIVAL_CHARGED, "Revival cost %s Scrip."),
+
+            // --- Horse cap -------------------------------------------------------
+            Map.entry(Messages.HORSE_CAP_FULL,
+                    "You already own the maximum of %s horses. Revive or release one before taking another."));
 
     private MessageText() {
     }

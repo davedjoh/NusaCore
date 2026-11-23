@@ -62,6 +62,7 @@ The active permission nodes are listed in
 | `nusacore.tax.pay` | `/tax pay`, `/tax autodebit` | Your own invoices only. The payer is checked by the rules. |
 | `nusacore.tax.admin` | `/tax issue` | Administrator only. Issues everything that has come due. |
 | `nusacore.revival.exempt` | Revive a horse without paying the fee | Staff only. The fee applies to everyone else. |
+| `nusacore.horse.exempt` | Own horses past the configured cap | Staff only. The cap applies to everyone else. |
 
 Behavior that affects how you grant them:
 
@@ -331,7 +332,7 @@ lp group member permission set nusacore.tax.view true
 lp group member permission set nusacore.tax.pay true
 
 # The revival fee has no member grant: it applies to everyone by default, and only
-# staff need the exemption node.
+# staff need the exemption node. The horse cap works the same way.
 ```
 
 `default` may not exist yet on a brand-new install. If

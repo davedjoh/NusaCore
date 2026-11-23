@@ -115,6 +115,9 @@ public final class PermissionNodes {
     /** Skips the horse revival fee. For staff testing a horse without paying. */
     public static final String REVIVAL_EXEMPT = "nusacore.revival.exempt";
 
+    /** Skips the horse cap. For staff testing without releasing a horse first. */
+    public static final String HORSE_CAP_EXEMPT = "nusacore.horse.exempt";
+
     private PermissionNodes() {
     }
 
