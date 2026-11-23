@@ -22,7 +22,13 @@ so:
 ```
 INFO  Horse cap is not configured: config/nusacore-horses.json does not exist, so a player may own any number of horses.
 INFO  Horse cap is active: 2 horse(s) per player.
+INFO  Horse cap will count horses from the horse mod's roster.
 ```
+
+The third line is the one to look for before a live test. It means the two calls the cap needs —
+`HorseManagement.buildRoster` and `IHorseData.bh_getOwner` — both resolved against the installed horse mod. When they
+cannot, the log says so instead and no horse is refused, which is a failure a server owner would otherwise only notice by
+taming a third horse.
 
 `0` is a deliberate value meaning "configured, but enforce nothing", and it is distinguishable in the log from a missing
 key.

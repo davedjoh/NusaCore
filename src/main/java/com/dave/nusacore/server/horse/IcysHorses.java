@@ -46,6 +46,17 @@ public final class IcysHorses {
     }
 
     /**
+     * True when both calls the cap needs can be resolved, so a taming or breeding can actually be judged.
+     *
+     * <p>Asked once at startup so the log states whether the cap will work, rather than leaving a server owner to
+     * discover it by taming a third horse. It resolves the methods and calls nothing, so it is safe before any player
+     * exists.
+     */
+    public static boolean canCount() {
+        return resolveRoster() != null && resolveOwnerGetter() != null;
+    }
+
+    /**
      * How many horses one player owns, or empty when the horse mod cannot answer.
      *
      * <p>Empty is not zero: a caller that treats an unreadable roster as an empty one would silently let a capped
@@ -100,7 +111,8 @@ public final class IcysHorses {
 
     private static Method resolveRoster() {
         try {
-            Class<?> management = Class.forName(MANAGEMENT);
+            // initialize = false: a startup probe must not run the third-party mod's static initialisers.
+            Class<?> management = Class.forName(MANAGEMENT, false, IcysHorses.class.getClassLoader());
             Method method = management.getMethod("buildRoster", ServerPlayer.class);
             method.setAccessible(true);
             return method;
@@ -115,7 +127,7 @@ public final class IcysHorses {
 
     private static Method resolveOwnerGetter() {
         try {
-            Class<?> horseData = Class.forName(HORSE_DATA);
+            Class<?> horseData = Class.forName(HORSE_DATA, false, IcysHorses.class.getClassLoader());
             Method method = horseData.getMethod("bh_getOwner");
             method.setAccessible(true);
             return method;

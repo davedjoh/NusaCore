@@ -20,10 +20,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  * is not enforced in {@code setOwnerUUID} — cancelling there would leave a horse marked tamed with no owner, which is a
  * state the player cannot recover from.
  *
- * <p>{@code priority = 1500} puts this after the horse mod's own creative-taming injection, so a staff member in
- * creative mode is refused too rather than taming instantly around the cap.
+ * <p>Creative mode does not get around this. The horse mod's instant creative taming is not an injection into
+ * {@code tameWithName}; it is an injection into {@code mobInteract} that <em>calls</em> {@code tameWithName} and then
+ * reports success regardless of the answer, so the refusal still happens here and the horse simply stays wild. Its
+ * {@code bh_claimHorseOnTame} runs at {@code RETURN}, which a cancelled head injection skips.
  */
-@Mixin(value = AbstractHorse.class, priority = 1500)
+@Mixin(AbstractHorse.class)
 abstract class HorseTamingMixin {
 
     @Inject(method = "tameWithName", at = @At("HEAD"), cancellable = true)
