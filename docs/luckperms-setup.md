@@ -61,9 +61,7 @@ The active permission nodes are listed in
 | `nusacore.tax.view` | `/tax`, `/tax list` | Read-only. Your invoices and what you owe. |
 | `nusacore.tax.pay` | `/tax pay`, `/tax autodebit` | Your own invoices only. The payer is checked by the rules. |
 | `nusacore.tax.admin` | `/tax issue` | Administrator only. Issues everything that has come due. |
-| `nusacore.transport.register` | `/transport register` | Buys a licence for the animal in reach. Charges the configured price. |
-| `nusacore.transport.release` | `/transport release` | Your own licence only. No refund. |
-| `nusacore.transport.list` | `/transport`, `/transport list` | Read-only. |
+| `nusacore.revival.exempt` | Revive a horse without paying the fee | Staff only. The fee applies to everyone else. |
 
 Behavior that affects how you grant them:
 
@@ -332,10 +330,8 @@ lp group member permission set nusacore.quest.info true
 lp group member permission set nusacore.tax.view true
 lp group member permission set nusacore.tax.pay true
 
-# Transport: everyone may buy, list, and give up their own licences.
-lp group member permission set nusacore.transport.register true
-lp group member permission set nusacore.transport.release true
-lp group member permission set nusacore.transport.list true
+# The revival fee has no member grant: it applies to everyone by default, and only
+# staff need the exemption node.
 ```
 
 `default` may not exist yet on a brand-new install. If

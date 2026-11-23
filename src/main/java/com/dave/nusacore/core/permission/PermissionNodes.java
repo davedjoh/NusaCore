@@ -112,14 +112,8 @@ public final class PermissionNodes {
     /** Allows issuing due invoices on demand, for an administrator who does not want to wait for a cycle. */
     public static final String TAX_ADMIN = "nusacore.tax.admin";
 
-    /** Allows buying a transport licence for an animal. */
-    public static final String TRANSPORT_REGISTER = "nusacore.transport.register";
-
-    /** Allows giving up your own transport licence. */
-    public static final String TRANSPORT_RELEASE = "nusacore.transport.release";
-
-    /** Allows listing the animals you have registered. */
-    public static final String TRANSPORT_LIST = "nusacore.transport.list";
+    /** Skips the horse revival fee. For staff testing a horse without paying. */
+    public static final String REVIVAL_EXEMPT = "nusacore.revival.exempt";
 
     private PermissionNodes() {
     }

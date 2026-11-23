@@ -1,0 +1,12 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "com.dave.nusacore.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "HorseManagementMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}

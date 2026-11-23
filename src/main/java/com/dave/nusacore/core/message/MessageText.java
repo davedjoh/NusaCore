@@ -211,7 +211,12 @@ public final class MessageText {
                     "Only horses, donkeys, mules, llamas, and camels can be registered."),
             Map.entry(Messages.TRANSPORT_PROTECTED, "%s belongs to another player."),
             Map.entry(Messages.TRANSPORT_NONE, "You have not registered any transport."),
-            Map.entry(Messages.TRANSPORT_ENTRY, "#%s %s - registered %s"));
+            Map.entry(Messages.TRANSPORT_ENTRY, "#%s %s - registered %s"),
+
+            // --- Revival ---------------------------------------------------------
+            Map.entry(Messages.REVIVAL_NO_SCRIP,
+                    "Reviving a horse costs %s Scrip and your wallet does not have it."),
+            Map.entry(Messages.REVIVAL_CHARGED, "Revival cost %s Scrip."));
 
     private MessageText() {
     }

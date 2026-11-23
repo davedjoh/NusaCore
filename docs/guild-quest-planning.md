@@ -558,7 +558,9 @@ Istilah berikut dipakai dalam diskusi. PP, GP, dan uang belum dikunci sebagai ko
 - Dampak: Pemain tidak dihukum permanen karena sekali menjual banyak, tetapi menjual bertubi-tubi tetap tidak menguntungkan.
 - Terbuka: laju pemulihan, batas bawah harga, apakah pemulihan berjalan saat pemain offline, dan apakah laju pemulihan sama untuk semua item.
 
-### GQ-071: Transport tax adalah lisensi sekali bayar
+### GQ-071: Transport tax adalah lisensi sekali bayar (DIGANTIKAN GQ-072)
+
+> Status: dibatalkan. Lihat GQ-072. Lisensi sekali bayar butuh sistem kepemilikan kedua di atas icys-better-horses, dan tidak punya tuas penegakan.
 
 - Tanggal: 2026-11-23. Status: Disepakati pengguna.
 - Keputusan: Transport diwujudkan sebagai **lisensi sekali bayar per hewan**, bukan tagihan berulang. Membayar sekali membuat hewan itu milik pemain: pemain lain tidak bisa membunuh atau menaikinya, di mana pun hewan itu berada. Tidak ada refund saat dilepas, dan tidak ada tagihan saat hewan mati.
@@ -568,6 +570,18 @@ Istilah berikut dipakai dalam diskusi. PP, GP, dan uang belum dikunci sebagai ko
 - Batas yang dinyatakan: hewan tetap bisa mati karena jatuh, lava, atau mob. Membuatnya kebal akan mengubah peliharaan menjadi objek abadi dan membuat jalur rilis-saat-mati tidak bermakna. Konsekuensinya, griefer masih bisa menggiring mob ke hewan berlisensi — ini residual vector slice ini.
 - Konfigurasi: `config/nusacore-transport.json` berisi `licensePrice` (wajib) dan `maxPerPlayer` (opsional, 0 berarti tanpa batas). Tidak ada nilai default.
 - Terbuka: transfer lisensi antar pemain, perahu dan minecart, proteksi dari damage mob, dan stable/ferry yang akan memungkinkan tarif per pakai.
+
+### GQ-072: Transport dibebankan sebagai biaya revival, bukan lisensi atau pajak berkala
+
+- Tanggal: 2026-11-23. Status: Disepakati pengguna. Menggantikan GQ-071.
+- Dasar pembatalan GQ-071: setelah jar `icys-better-horses` diperiksa, seluruh siklus hidup kuda ternyata sudah dimiliki mod itu — klaim dan bonding, `horse_exclusivity` untuk riding, layar roster, whistle, summon, dan revival. Sistem kepemilikan kedua di atasnya adalah duplikasi, bukan fitur; dua mod yang sama-sama memutuskan siapa boleh menaiki kuda adalah cara mendapatkan bug yang tidak bisa direproduksi.
+- Keputusan: transport hanya dibebankan pada satu momen, yaitu menghidupkan kuda yang mati. `revivalPrice` diambil dari `config/nusacore-revival.json`, tanpa nilai default.
+- Alasan pajak berkala ditolak: NusaCore tidak memiliki tuas penegakan. Riding, whistle, dan summon semuanya milik mod lain, jadi tagihan yang tidak dibayar tidak berakibat apa pun — itu donasi, bukan pajak.
+- Alasan revival dipilih: ini satu-satunya peristiwa transport yang berulang secara alami, dan pemain memang sudah membayar untuk itu (mod menagih 10 XP level dan 20 bond). Menagih Scrip di momen yang sama adalah sink yang tidak butuh siklus tagihan, aturan suspend, maupun akuntansi untuk hewan yang sudah tidak ada.
+- Mekanisme: `HorseManagementMixin` menjaga `HorseManagement.revive`. HEAD menolak revival bila wallet tidak cukup, sebelum apa pun di-spawn. RETURN menagih hanya bila panggilan mod itu melaporkan sukses, sehingga Scrip tidak pernah diambil untuk revival yang gagal dengan sendirinya.
+- Ketahanan: target disebut sebagai string, setiap injeksi memakai `require = 0`, dan config mixin-nya `required: false`. Bila mod itu berubah bentuk atau tidak terpasang, Mixin mencatat warning dan NusaCore tidak menagih; server tetap start. Terverifikasi saat boot tanpa mod: warning target tidak ditemukan, lalu `Done (4.424s)`.
+- Arah gagal-aman: fee dilewati bila harga belum di-set, currency storage belum siap, atau pemain memegang `nusacore.revival.exempt`. Ini kebalikan dari aturan claim, dan disengaja: claim yang tersuspend hanya merepotkan, sedangkan kuda yang tidak bisa dihidupkan karena database tersendat adalah kehilangan properti.
+- Terbuka: cap kuda per pemain (mod tidak punya batas, dan menghitung kuda butuh membaca roster-nya), serta biaya transport lain selain revival.
 
 ## Rekomendasi teknis yang belum disepakati
 
@@ -622,6 +636,8 @@ Rekomendasi saat ini: PP, GP dan uang adalah tiga saldo berbeda tanpa konversi i
 16. Transfer langsung Scrip antar pemain pada v1; fitur perdagangan dari GQ-028 tetap dijadwalkan untuk update berikutnya.
 17. GQ-044 sampai GQ-048 menetapkan claim gratis dibuat, pajak tetap berjalan saat pemilik offline, pembayaran manual/autodebit opsional, interaksi non-admin terkunci saat suspended, dan pemulihan otomatis setelah seluruh tunggakan lunas. GQ-049 menetapkan autodebit aktif tetap dicoba saat offline. GQ-050 mengunci invoice + grace period + suspended, GQ-051 menetapkan siklus tetap 30 hari, dan GQ-052 menetapkan tax sink. GQ-057 memilih tax claim berbasis jarak dari spawn dengan tariff/cap server. Masih perlu nilai rate/cap dan formula/metrik, lintas dimensi, perubahan `/setworldspawn`, durasi grace, tagihan pertama, denda, node admin, pengecualian claim administrator, percobaan ulang/prioritas autodebit, cicilan, server mati, otomasi/efek dunia, migrasi claim lama, dan perlakuan unclaim/reclaim.
 18. GQ-053 menetapkan tax guild menunggak tidak men-suspend guild, GQ-054 menetapkan pokok saja tanpa late fee, dan GQ-055 menetapkan debt ikut guild saat transfer ownership serta Owner baru menanggung. Masih perlu batas debt, urutan pelunasan, autodebit setelah transfer, perlakuan disband, perlakuan waktu server mati, dan akumulasi invoice selama overdue.
+20. GQ-071 digantikan GQ-072 (2026-11-23): transport dibebankan sebagai biaya revival kuda, bukan lisensi sekali bayar. Alasannya mod kuda yang terpasang sudah memiliki seluruh siklus hidup kuda, sehingga lisensi adalah sistem kepemilikan kedua tanpa tuas penegakan.
+
 19. GQ-060 sampai GQ-070 (2026-11-23) mengubah lingkup tax dan ekonomi: auction tanpa biaya (GQ-060), tax hanya aset/perusahaan/clan/transportasi (GQ-061), tax perusahaan ditunda (GQ-062), tax clan hanya ke owner (GQ-063), harga jual bulk turun per pemain per item dan pulih perlahan (GQ-064, GQ-070), tax aset berpola cincin dari lobby/maincity dengan sabuk murah 1-2.5 km dan frontier mahal di atas 2.5 km (GQ-065, GQ-068), tax clan sebagai biaya berulang di atas harga pembuatan (GQ-069), tax transportasi harga tetap (GQ-066), dan Easy NPC sebagai usulan basis NPC (GQ-067). Masih terbuka: nilai harga dasar/minimum/frontier dan batas 2 atau 3 km (masuk config), bentuk interpolasi, metrik jarak dan lintas dimensi, perilaku saat `/setlobby` dipindah, nominal dan siklus tax clan, serta laju pemulihan harga bulk.
 
 ## Earlier proposed implementation order (superseded)

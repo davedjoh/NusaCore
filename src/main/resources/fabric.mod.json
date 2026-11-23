@@ -9,7 +9,13 @@
     "server": ["com.dave.nusacore.NusaCore"],
     "client": ["com.dave.nusacore.client.NusaCoreClient"]
   },
-  "mixins": ["nusacore.mixins.json"],
+  "mixins": [
+    "nusacore.mixins.json",
+    {
+      "config": "nusacore.icys.mixins.json",
+      "environment": "*"
+    }
+  ],
   "depends": {
     "fabricloader": ">=0.20.1",
     "minecraft": "1.21.1",
@@ -18,6 +24,7 @@
     "fabric-permissions-api-v0": "*"
   },
   "suggests": {
-    "luckperms": ">=5.4.140"
+    "luckperms": ">=5.4.140",
+    "icys-better-horses": ">=2.1.8"
   }
 }

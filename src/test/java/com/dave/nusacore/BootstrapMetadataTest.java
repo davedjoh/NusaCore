@@ -37,9 +37,20 @@ class BootstrapMetadataTest {
             assertEquals("1.21.1", metadata.getAsJsonObject("depends").get("minecraft").getAsString());
             assertEquals(">=21", metadata.getAsJsonObject("depends").get("java").getAsString());
             assertEquals(List.of("nusacore.mixins.json"),
-                    metadata.getAsJsonArray("mixins").asList().stream().map(element -> element.getAsString()).toList(),
-                    "the claim protection mixins are declared");
+                    metadata.getAsJsonArray("mixins").asList().stream()
+                            .filter(com.google.gson.JsonElement::isJsonPrimitive)
+                            .map(com.google.gson.JsonElement::getAsString)
+                            .toList(),
+                    "the claim protection mixins are declared, and only they are strict");
             assertNotNull(jar.getEntry("nusacore.mixins.json"), "the declared mixin config is packaged");
+            var optionalMixins = metadata.getAsJsonArray("mixins").asList().stream()
+                    .filter(com.google.gson.JsonElement::isJsonObject)
+                    .map(com.google.gson.JsonElement::getAsJsonObject)
+                    .map(entry -> entry.get("config").getAsString())
+                    .toList();
+            assertEquals(List.of("nusacore.icys.mixins.json"), optionalMixins,
+                    "a third-party integration is declared as an optional config, not a required one");
+            assertNotNull(jar.getEntry("nusacore.icys.mixins.json"), "the optional mixin config is packaged");
             assertFalse(metadata.getAsJsonObject("depends").has("voxy"));
             assertFalse(metadata.getAsJsonObject("depends").has("voxyserver"));
             var nested = metadata.getAsJsonArray("jars");

@@ -1,6 +1,7 @@
 package com.dave.nusacore.server;
 
 import com.dave.nusacore.core.config.SpawnConfig;
+import com.dave.nusacore.core.revival.RevivalPolicy;
 import com.dave.nusacore.core.spawn.LobbyService;
 import com.dave.nusacore.server.claim.ClaimCommands;
 import com.dave.nusacore.server.claim.ClaimInspectRuntime;
@@ -9,8 +10,6 @@ import com.dave.nusacore.server.guild.GuildCommands;
 import com.dave.nusacore.server.quest.QuestCommands;
 import com.dave.nusacore.server.quest.QuestSignalRuntime;
 import com.dave.nusacore.server.tax.TaxCommands;
-import com.dave.nusacore.server.transport.TransportCommands;
-import com.dave.nusacore.server.transport.TransportRuntime;
 import com.dave.nusacore.server.protection.ProtectionHooks;
 import com.dave.nusacore.server.spawn.LobbyCommand;
 import com.dave.nusacore.server.spawn.LobbyCountdownRuntime;
@@ -20,11 +19,13 @@ import com.dave.nusacore.server.storage.CurrencyStorageLifecycle;
 import com.dave.nusacore.server.storage.GuildStorageLifecycle;
 import com.dave.nusacore.server.storage.QuestStorageLifecycle;
 import com.dave.nusacore.server.storage.TaxStorageLifecycle;
-import com.dave.nusacore.server.storage.TransportStorageLifecycle;
+import com.dave.nusacore.server.revival.RevivalConfigLoader;
+import com.dave.nusacore.server.revival.RevivalFee;
 
 import com.mojang.brigadier.CommandDispatcher;
 
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.server.level.ServerPlayer;
 
@@ -54,8 +55,6 @@ public final class NusaCoreServer {
                 () -> CurrencyStorageLifecycle.service().orElse(null));
         GuildCommands guildCommands = new GuildCommands(
                 () -> GuildStorageLifecycle.service().orElse(null));
-        TransportCommands transportCommands = new TransportCommands(
-                () -> TransportStorageLifecycle.service().orElse(null));
         TaxCommands taxCommands = new TaxCommands(
                 () -> TaxStorageLifecycle.service().orElse(null));
         QuestCommands questCommands = new QuestCommands(
@@ -69,7 +68,6 @@ public final class NusaCoreServer {
             guildCommands.register(dispatcher);
             questCommands.register(dispatcher);
             taxCommands.register(dispatcher);
-            transportCommands.register(dispatcher);
         });
         com.dave.nusacore.server.claim.ClaimMenuRuntime.install();
         com.dave.nusacore.server.claim.ClaimHudRuntime.install();
@@ -83,9 +81,11 @@ public final class NusaCoreServer {
         GuildStorageLifecycle.install();
         QuestStorageLifecycle.install();
         TaxStorageLifecycle.install();
-        TransportStorageLifecycle.install();
-        TransportRuntime.installHooks();
         QuestSignalRuntime.install();
+        // The revival fee is a passive cost, so it needs no command; the mixin asks it on the revive button.
+        ServerLifecycleEvents.SERVER_STARTING.register(server ->
+                RevivalFee.install(RevivalConfigLoader.load(server).policy().orElse(RevivalPolicy.none())));
+        ServerLifecycleEvents.SERVER_STOPPING.register(server -> RevivalFee.clear());
     }
 
     /**

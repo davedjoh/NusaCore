@@ -2,7 +2,7 @@
 
 NusaCore is a client and server mod for **Minecraft Java Edition 1.21.1 on Fabric**. Players install the modpack. The server is authoritative; clients render approved state and send validated requests.
 
-Implemented code: the bootstrap lifecycle, `/lobby`, persistent chunk claims, nearby claim outlines and stick inspection, the Vanilla+ `/menu` screen with land actions, the NusaCore sidebar HUD, the phase-one Scrip wallet/ledger with `/scrip` balance and online-player admin grant, guild core with `/guild`, the quest engine with `/quest`, tax collection with `/tax`, and transport licences with `/transport`. The guild tree, referral rewards, company tax, and claim expiry policy remain unimplemented or deferred. Code presence is not deployment or dedicated-server acceptance.
+Implemented code: the bootstrap lifecycle, `/lobby`, persistent chunk claims, nearby claim outlines and stick inspection, the Vanilla+ `/menu` screen with land actions, the NusaCore sidebar HUD, the phase-one Scrip wallet/ledger with `/scrip` balance and online-player admin grant, guild core with `/guild`, the quest engine with `/quest`, tax collection with `/tax`, and a horse revival fee. The guild tree, referral rewards, company tax, and claim expiry policy remain unimplemented or deferred. Code presence is not deployment or dedicated-server acceptance.
 
 ## Command conventions
 
@@ -12,7 +12,7 @@ The rule exists because a long argument chain with no completion is a command th
 
 ## Beta launch scope
 
-This is a claims-first beta. The launchable scope is claim protection, `/lobby`, admin `/setlobby`, `/menu`, NusaHUD, `/scrip` balance, admin Scrip grants, `/guild`, `/quest`, `/tax`, and `/transport`. Guild creation is only available once the owner sets a price and a member cap in `config/nusacore-guild.json`, tax bills nothing until `config/nusacore-tax.json` supplies a tariff, and transport licences are disabled until `config/nusacore-transport.json` sets a price; without those files the commands that need them refuse. Player-to-player selling, dynamic pricing, market/trading, transfers, company tax, the guild tree, and referrals are **not** launch features and must be announced as coming soon.
+This is a claims-first beta. The launchable scope is claim protection, `/lobby`, admin `/setlobby`, `/menu`, NusaHUD, `/scrip` balance, admin Scrip grants, `/guild`, `/quest`, and `/tax`. Guild creation is only available once the owner sets a price and a member cap in `config/nusacore-guild.json`, tax bills nothing until `config/nusacore-tax.json` supplies a tariff, and the horse revival fee is free until `config/nusacore-revival.json` sets a price. Player-to-player selling, dynamic pricing, market/trading, transfers, company tax, the guild tree, and referrals are **not** launch features and must be announced as coming soon.
 
 ## Scrip foundation
 
@@ -58,8 +58,7 @@ A quest is referred to by its **title**, not its id, because the title is what `
 ## Tax
 
 `/tax` implements the tax decisions that are settled: asset tax on a claim and clan tax on a guild (GQ-061). Auction
-carries no fee at all (GQ-060) and company tax is deferred (GQ-062). Transport is settled too, but as a one-time licence
-rather than an invoice (GQ-071), so it has its own section below and does not appear here.
+carries no fee at all (GQ-060) and company tax is deferred (GQ-062). Transport is settled too, but as a horse revival fee\nrather than an invoice (GQ-072), so it has its own section below and does not appear here.
 
 Asset tax follows the confirmed ring (GQ-065, GQ-068): most expensive within 100 m of the lobby, falling to the cheapest
 point at 1 km, flat across the residential belt until the frontier at 2 or 3 km, then sharply expensive and capped. The
@@ -102,41 +101,32 @@ outstanding debt, and guild disband with arrears.
 The invoice number is its position in `/tax list`, and it is what completion suggests. Autodebit is per payer and per
 kind, and once enabled it runs while the payer is offline (GQ-045, GQ-049); insufficient funds leave the invoice unpaid
 and never create a negative balance.
+## Horse revival fee
 
-## Transport
+Transport is charged at one moment only: bringing a dead horse back. GQ-072 supersedes the licence idea in GQ-071 after
+the installed horse mods were inspected — `icys-better-horses` already owns the whole horse lifecycle (claiming,
+bonding, owner-only riding, the roster, whistle, summon, and revival), so a second ownership system on top of it was
+duplication rather than a feature.
 
-GQ-066 fixed transport as a fixed price and left the mechanism open; GQ-071 settles it as a **one-time licence**, not a
-recurring invoice. The reason is that a horse dies or wanders off, and a recurring bill for an animal that no longer
-exists is a bug factory rather than a sink.
+Revival is the one transport event that repeats naturally. The player already pays for it — that mod charges ten XP
+levels and twenty bond — so charging Scrip at the same moment is a sink that needs no billing cycle, no suspension rule,
+and no accounting for an animal that no longer exists. A recurring tax was rejected because NusaCore would own no lever
+to enforce it: riding, whistle, and summon all belong to the other mod.
 
-A licence buys exactly one thing: the animal is yours and **nobody else may damage or mount it, wherever it stands**.
-That is also the enforcement — an animal you do not register is an animal you do not own. Without it the fee would be a
-voluntary donation, which is the flaw a tax on transport has to solve and a tax on land does not.
+The fee is charged through `HorseManagementMixin`, which guards `HorseManagement.revive`. It refuses the revival when
+the wallet cannot cover the price, before anything is spawned, and charges only when the mod's own call reported
+success — so Scrip is never taken for a revival that failed on its own terms. The target is named as a string and every
+injection uses `require = 0`, so a change in that mod costs the fee and never the server.
 
-The animal is still mortal. Falls, lava, mobs, and suffocation kill it, and the licence is dropped automatically when it
-dies with no refund and no invoice. Making it invulnerable would turn a pet into an indestructible object and make the
-death path meaningless. The residual vector is stated rather than hidden: a determined griefer can still lead a mob to a
-registered animal.
+Fail-safe direction is deliberately the opposite of claim protection: when the price is unset, the currency service is
+not ready, or the player holds `nusacore.revival.exempt`, the revival passes through untouched. A lost claim is an
+inconvenience; a lost horse is property that took hours to earn.
 
-`licensePrice` and an optional `maxPerPlayer` come from `config/nusacore-transport.json`, with no defaults. The cap
-exists because "protected from everyone else" is a strong property; without one player could register a herd and leave
-unkillable animals across the map.
+`revivalPrice` comes from `config/nusacore-revival.json` with no default. See
+[`docs/revival-setup.md`](docs/revival-setup.md).
 
-See [`docs/transport-setup.md`](docs/transport-setup.md). Not implemented here: transferring a licence, boats and
-minecarts, mob-damage protection, and a stable or ferry that would make a per-use toll possible.
-
-### Commands
-
-```
-/transport                       the animals you have registered
-/transport list                  same, explicit
-/transport register              buy a licence for the animal you are riding or looking at
-/transport release <number>      give up the licence at that list position
-```
-
-`register` takes no argument because a player cannot read an entity UUID off a screen: riding wins over looking, and
-with nothing in hand the crosshair decides within 8 blocks. `release` takes the number from `/transport list`, and that
-number is what completion suggests.
+Not implemented here: a per-player horse cap (the horse mod enforces none, and counting horses needs its roster), and
+any transport charge other than revival.
 
 ## NusaHUD sidebar
 

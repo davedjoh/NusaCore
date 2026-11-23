@@ -1,6 +1,7 @@
 package com.dave.nusacore;
 
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
@@ -17,7 +18,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -27,40 +30,77 @@ import static org.junit.jupiter.api.Assertions.*;
 /**
  * The packaged mixin wiring, read from the built jar rather than from the source tree.
  *
- * <p>Mixins are the part of protection that a Minecraft update breaks silently: a wrong target either fails the
- * whole mod (with {@code required} and {@code defaultRequire}) or, worse, applies to nothing. These checks confirm
- * that the jar really carries the config, that every configured mixin class is present, that every mixin class in the
- * jar is configured, and that each one declares a Minecraft target.
+ * <p>Mixins are the part of protection that a Minecraft update breaks silently: a wrong target either fails the whole
+ * mod (with {@code required} and {@code defaultRequire}) or, worse, applies to nothing. These checks confirm that the
+ * jar really carries both configs, that every configured mixin class is present, that every mixin class in the jar is
+ * configured in exactly one config, and that each one declares a target.
+ *
+ * <p>There are two configs with deliberately opposite strictness:
+ * <ul>
+ *   <li>{@code nusacore.mixins.json} targets Minecraft itself. It is {@code required} with {@code defaultRequire 1}, so
+ *       a renamed Minecraft method stops the server instead of quietly dropping protection.</li>
+ *   <li>{@code nusacore.icys.mixins.json} targets a third-party mod that is only suggested, not required. It is
+ *       {@code required false} with {@code defaultRequire 0}, so an update to that mod costs the fee and never the
+ *       server.</li>
+ * </ul>
  *
  * <p>They do not prove the injections apply at runtime; that needs a launched game. The README records it as an open
  * live-test item.
  */
 class MixinMetadataTest {
     private static final String CONFIG = "nusacore.mixins.json";
+    private static final String OPTIONAL_CONFIG = "nusacore.icys.mixins.json";
     private static final String MIXIN_PACKAGE = "com/dave/nusacore/mixin/";
 
-    @Test
-    void theJarDeclaresTheMixinConfigAndTheConfigIsStrict() throws Exception {
-        try (ZipFile jar = new ZipFile(System.getProperty("nusacore.devjar"))) {
-            JsonObject metadata = metadata(jar);
-            JsonArray mixins = metadata.getAsJsonArray("mixins");
-            assertNotNull(mixins, "fabric.mod.json must declare the mixin config");
-            assertEquals(List.of(CONFIG), strings(mixins));
+    /** Every config the jar declares, mapped to whether it is strict. */
+    private static Map<String, Boolean> declaredConfigs(ZipFile jar) throws Exception {
+        JsonArray mixins = metadata(jar).getAsJsonArray("mixins");
+        assertNotNull(mixins, "fabric.mod.json must declare the mixin configs");
+        Map<String, Boolean> configs = new TreeMap<>();
+        for (JsonElement element : mixins) {
+            if (element.isJsonPrimitive()) {
+                configs.put(element.getAsString(), true);
+                continue;
+            }
+            JsonObject entry = element.getAsJsonObject();
+            configs.put(entry.get("config").getAsString(), false);
+        }
+        return configs;
+    }
 
-            JsonObject config = config(jar);
-            assertTrue(config.get("required").getAsBoolean(),
-                    "a missing mixin must stop the server instead of silently disabling protection");
-            assertEquals("com.dave.nusacore.mixin", config.get("package").getAsString());
-            assertEquals("JAVA_21", config.get("compatibilityLevel").getAsString());
-            assertEquals(1, config.getAsJsonObject("injectors").get("defaultRequire").getAsInt(),
-                    "every injection must be required, so a renamed target fails loudly");
+    @Test
+    void theJarDeclaresBothConfigsAndEachHasTheRightStrictness() throws Exception {
+        try (ZipFile jar = new ZipFile(System.getProperty("nusacore.devjar"))) {
+            Map<String, Boolean> declared = declaredConfigs(jar);
+            assertEquals(Set.of(CONFIG, OPTIONAL_CONFIG), declared.keySet());
+
+            JsonObject required = readJson(jar, CONFIG);
+            assertTrue(required.get("required").getAsBoolean(),
+                    "a missing Minecraft mixin must stop the server instead of silently disabling protection");
+            assertEquals("com.dave.nusacore.mixin", required.get("package").getAsString());
+            assertEquals("JAVA_21", required.get("compatibilityLevel").getAsString());
+            assertEquals(1, required.getAsJsonObject("injectors").get("defaultRequire").getAsInt(),
+                    "every Minecraft injection must be required, so a renamed target fails loudly");
+
+            JsonObject optional = readJson(jar, OPTIONAL_CONFIG);
+            assertFalse(optional.get("required").getAsBoolean(),
+                    "an absent third-party mod must not stop the server");
+            assertEquals(0, optional.getAsJsonObject("injectors").get("defaultRequire").getAsInt(),
+                    "a changed third-party method must cost the feature, not the game");
+            assertEquals("com.dave.nusacore.mixin", optional.get("package").getAsString());
         }
     }
 
     @Test
-    void everyConfiguredMixinIsPackagedAndEveryPackagedMixinIsConfigured() throws Exception {
+    void everyConfiguredMixinIsPackagedAndEveryPackagedMixinIsConfiguredExactlyOnce() throws Exception {
         try (ZipFile jar = new ZipFile(System.getProperty("nusacore.devjar"))) {
-            Set<String> configured = new TreeSet<>(strings(config(jar).getAsJsonArray("mixins")));
+            Set<String> configured = new TreeSet<>();
+            configured.addAll(strings(readJson(jar, CONFIG).getAsJsonArray("mixins")));
+            List<String> optional = strings(readJson(jar, OPTIONAL_CONFIG).getAsJsonArray("mixins"));
+            for (String mixin : optional) {
+                assertTrue(configured.add(mixin), "mixin " + mixin + " is listed in both configs");
+            }
+
             Set<String> packaged = new TreeSet<>();
             jar.stream()
                     .filter(entry -> entry.getName().startsWith(MIXIN_PACKAGE))
@@ -70,44 +110,47 @@ class MixinMetadataTest {
                             .substring(MIXIN_PACKAGE.length(), entry.getName().length() - ".class".length())));
 
             assertEquals(configured, packaged,
-                    "the config and the jar must list exactly the same mixin classes");
+                    "the configs and the jar must list exactly the same mixin classes");
             assertFalse(configured.isEmpty(), "this slice ships protection mixins");
-
-            for (String mixin : configured) {
-                assertNotNull(jar.getEntry(MIXIN_PACKAGE + mixin + ".class"),
-                        "configured mixin is missing from the jar: " + mixin);
-            }
         }
     }
 
     @Test
-    void everyMixinTargetsAMinecraftClassAndNoTwoShareOne() throws Exception {
+    void minecraftMixinsTargetMinecraftAndTheOptionalOneTargetsItsOwnMod() throws Exception {
         try (ZipFile jar = new ZipFile(System.getProperty("nusacore.devjar"))) {
-            List<String> configured = strings(config(jar).getAsJsonArray("mixins"));
             Set<String> targets = new LinkedHashSet<>();
-            for (String mixin : configured) {
+            List<String> required = strings(readJson(jar, CONFIG).getAsJsonArray("mixins"));
+            for (String mixin : required) {
                 List<String> declared = targetsOf(jar, MIXIN_PACKAGE + mixin + ".class");
                 assertFalse(declared.isEmpty(),
                         () -> "mixin " + mixin + " declares no @Mixin target, so it would apply to nothing");
                 for (String target : declared) {
                     assertTrue(target.startsWith("net/minecraft/"),
-                            () -> "mixin " + mixin + " targets a non-Minecraft class: " + target);
+                            () -> "a required mixin must target Minecraft, but " + mixin + " targets " + target);
                     assertTrue(targets.add(target),
                             () -> "two mixins target the same class, which makes the second silently redundant: "
                                     + target);
                 }
             }
-            assertEquals(configured.size(), targets.size(),
-                    "each mixin covers its own class so a broken target is easy to trace");
+
+            List<String> optional = strings(readJson(jar, OPTIONAL_CONFIG).getAsJsonArray("mixins"));
+            for (String mixin : optional) {
+                List<String> declared = targetsOf(jar, MIXIN_PACKAGE + mixin + ".class");
+                assertFalse(declared.isEmpty(),
+                        () -> "mixin " + mixin + " declares no @Mixin target, so it would apply to nothing");
+                for (String target : declared) {
+                    assertFalse(target.startsWith("net/minecraft/"),
+                            () -> "an optional mixin must target the mod it integrates with, but " + mixin
+                                    + " targets " + target);
+                    assertTrue(targets.add(target),
+                            () -> "two mixins target the same class: " + target);
+                }
+            }
         }
     }
 
     private static JsonObject metadata(ZipFile jar) throws Exception {
         return readJson(jar, "fabric.mod.json");
-    }
-
-    private static JsonObject config(ZipFile jar) throws Exception {
-        return readJson(jar, CONFIG);
     }
 
     private static JsonObject readJson(ZipFile jar, String name) throws Exception {
@@ -175,5 +218,3 @@ class MixinMetadataTest {
         return targets;
     }
 }
-
-

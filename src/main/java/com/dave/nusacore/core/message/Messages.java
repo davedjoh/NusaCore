@@ -181,7 +181,10 @@ public final class Messages {
     public static final String TRANSPORT_NOT_AN_ANIMAL = "nusacore.transport.not_an_animal";
     public static final String TRANSPORT_PROTECTED = "nusacore.transport.protected";
 
-    // --- Transport: views -----------------------------------------------------
+    // --- Revival --------------------------------------------------------------
+    public static final String REVIVAL_NO_SCRIP = "nusacore.revival.no_scrip";
+    public static final String REVIVAL_CHARGED = "nusacore.revival.charged";
+
     public static final String TRANSPORT_NONE = "nusacore.transport.none";
     public static final String TRANSPORT_ENTRY = "nusacore.transport.entry";
 
