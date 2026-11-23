@@ -558,6 +558,17 @@ Istilah berikut dipakai dalam diskusi. PP, GP, dan uang belum dikunci sebagai ko
 - Dampak: Pemain tidak dihukum permanen karena sekali menjual banyak, tetapi menjual bertubi-tubi tetap tidak menguntungkan.
 - Terbuka: laju pemulihan, batas bawah harga, apakah pemulihan berjalan saat pemain offline, dan apakah laju pemulihan sama untuk semua item.
 
+### GQ-071: Transport tax adalah lisensi sekali bayar
+
+- Tanggal: 2026-11-23. Status: Disepakati pengguna.
+- Keputusan: Transport diwujudkan sebagai **lisensi sekali bayar per hewan**, bukan tagihan berulang. Membayar sekali membuat hewan itu milik pemain: pemain lain tidak bisa membunuh atau menaikinya, di mana pun hewan itu berada. Tidak ada refund saat dilepas, dan tidak ada tagihan saat hewan mati.
+- Dasar: Pengguna memilih opsi ini dari tiga mekanisme yang diajukan (lisensi sekali, kandang berkala, tarif per pakai) setelah melihat perbandingannya.
+- Alasan utama: kuda mati atau hilang adalah hal biasa. Tagihan berulang untuk hewan yang sudah tidak ada adalah sumber bug, bukan sumber pemasukan. Lisensi sekali juga tidak butuh semantik suspend seperti claim, karena tuas penegakannya adalah proteksi itu sendiri.
+- Mekanisme penegakan: lisensi adalah produknya. Hewan tanpa lisensi berperilaku vanilla; hewan berlisensi hanya boleh disentuh pemiliknya (dan staf dengan `nusacore.admin.bypass`).
+- Batas yang dinyatakan: hewan tetap bisa mati karena jatuh, lava, atau mob. Membuatnya kebal akan mengubah peliharaan menjadi objek abadi dan membuat jalur rilis-saat-mati tidak bermakna. Konsekuensinya, griefer masih bisa menggiring mob ke hewan berlisensi — ini residual vector slice ini.
+- Konfigurasi: `config/nusacore-transport.json` berisi `licensePrice` (wajib) dan `maxPerPlayer` (opsional, 0 berarti tanpa batas). Tidak ada nilai default.
+- Terbuka: transfer lisensi antar pemain, perahu dan minecart, proteksi dari damage mob, dan stable/ferry yang akan memungkinkan tarif per pakai.
+
 ## Rekomendasi teknis yang belum disepakati
 
 ### Satu engine, dua scope

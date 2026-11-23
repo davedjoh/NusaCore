@@ -2,7 +2,7 @@
 
 NusaCore is a client and server mod for **Minecraft Java Edition 1.21.1 on Fabric**. Players install the modpack. The server is authoritative; clients render approved state and send validated requests.
 
-Implemented code: the bootstrap lifecycle, `/lobby`, persistent chunk claims, nearby claim outlines and stick inspection, the Vanilla+ `/menu` screen with land actions, the NusaCore sidebar HUD, the phase-one Scrip wallet/ledger with `/scrip` balance and online-player admin grant, guild core with `/guild`, the quest engine with `/quest`, and tax collection with `/tax`. The guild tree, referral rewards, company and transport tax, and claim expiry policy remain unimplemented or deferred. Code presence is not deployment or dedicated-server acceptance.
+Implemented code: the bootstrap lifecycle, `/lobby`, persistent chunk claims, nearby claim outlines and stick inspection, the Vanilla+ `/menu` screen with land actions, the NusaCore sidebar HUD, the phase-one Scrip wallet/ledger with `/scrip` balance and online-player admin grant, guild core with `/guild`, the quest engine with `/quest`, tax collection with `/tax`, and transport licences with `/transport`. The guild tree, referral rewards, company tax, and claim expiry policy remain unimplemented or deferred. Code presence is not deployment or dedicated-server acceptance.
 
 ## Command conventions
 
@@ -12,7 +12,7 @@ The rule exists because a long argument chain with no completion is a command th
 
 ## Beta launch scope
 
-This is a claims-first beta. The launchable scope is claim protection, `/lobby`, admin `/setlobby`, `/menu`, NusaHUD, `/scrip` balance, admin Scrip grants, `/guild`, `/quest`, and `/tax`. Guild creation is only available once the owner sets a price and a member cap in `config/nusacore-guild.json`, and tax bills nothing until `config/nusacore-tax.json` supplies a tariff; without those files the commands that need them refuse. Player-to-player selling, dynamic pricing, market/trading, transfers, company tax, transport tax, the guild tree, and referrals are **not** launch features and must be announced as coming soon.
+This is a claims-first beta. The launchable scope is claim protection, `/lobby`, admin `/setlobby`, `/menu`, NusaHUD, `/scrip` balance, admin Scrip grants, `/guild`, `/quest`, `/tax`, and `/transport`. Guild creation is only available once the owner sets a price and a member cap in `config/nusacore-guild.json`, tax bills nothing until `config/nusacore-tax.json` supplies a tariff, and transport licences are disabled until `config/nusacore-transport.json` sets a price; without those files the commands that need them refuse. Player-to-player selling, dynamic pricing, market/trading, transfers, company tax, the guild tree, and referrals are **not** launch features and must be announced as coming soon.
 
 ## Scrip foundation
 
@@ -42,11 +42,24 @@ Gameplay feeds the engine through `QuestSignalRuntime`: a block break signals `B
 
 Not implemented here: quest cycles and resets (the cycle column exists but is always 1), quest selection or acceptance by players, the dynamic item budget of GQ-031, and guild-quest GP spending.
 
+### Commands
+
+```
+/quest                                      list the definitions
+/quest info                                 your progress on each quest
+/quest points                               your PP and your guild's GP
+/quest create <scope> <kind> <target> <points> <scrip> <minContribution> <title...>
+/quest delete <title...>
+/quest grant <player> <amount> <title...>
+```
+
+A quest is referred to by its **title**, not its id, because the title is what `/quest list` showed the player. Every argument with a known value set completes: `scope` and `kind` suggest their enum names, `player` suggests online players, and the quest argument suggests the titles that exist. A title shared by two quests is refused rather than guessed, because acting on the wrong quest would delete progress or pay the wrong reward.
+
 ## Tax
 
 `/tax` implements the tax decisions that are settled: asset tax on a claim and clan tax on a guild (GQ-061). Auction
-carries no fee at all (GQ-060), company tax is deferred (GQ-062), and transport tax has a fixed price but no agreed
-mechanism yet (GQ-066), so neither of those exists.
+carries no fee at all (GQ-060) and company tax is deferred (GQ-062). Transport is settled too, but as a one-time licence
+rather than an invoice (GQ-071), so it has its own section below and does not appear here.
 
 Asset tax follows the confirmed ring (GQ-065, GQ-068): most expensive within 100 m of the lobby, falling to the cheapest
 point at 1 km, flat across the residential belt until the frontier at 2 or 3 km, then sharply expensive and capped. The
@@ -73,8 +86,8 @@ was stopped for a month comes back with the correct answer. An hourly sweep repu
 claim whose grace ran out with no request behind it. It reaches protection through `SuspensionRuntime` after the
 financial commit; claims themselves stay in their own database, which is why that projection exists at all.
 
-See [`docs/tax-setup.md`](docs/tax-setup.md). Not implemented here: company tax, transport tax, cross-dimension
-billing, reclaim with outstanding debt, and guild disband with arrears.
+See [`docs/tax-setup.md`](docs/tax-setup.md). Not implemented here: company tax, cross-dimension billing, reclaim with
+outstanding debt, and guild disband with arrears.
 
 ### Commands
 
@@ -90,18 +103,40 @@ The invoice number is its position in `/tax list`, and it is what completion sug
 kind, and once enabled it runs while the payer is offline (GQ-045, GQ-049); insufficient funds leave the invoice unpaid
 and never create a negative balance.
 
+## Transport
+
+GQ-066 fixed transport as a fixed price and left the mechanism open; GQ-071 settles it as a **one-time licence**, not a
+recurring invoice. The reason is that a horse dies or wanders off, and a recurring bill for an animal that no longer
+exists is a bug factory rather than a sink.
+
+A licence buys exactly one thing: the animal is yours and **nobody else may damage or mount it, wherever it stands**.
+That is also the enforcement — an animal you do not register is an animal you do not own. Without it the fee would be a
+voluntary donation, which is the flaw a tax on transport has to solve and a tax on land does not.
+
+The animal is still mortal. Falls, lava, mobs, and suffocation kill it, and the licence is dropped automatically when it
+dies with no refund and no invoice. Making it invulnerable would turn a pet into an indestructible object and make the
+death path meaningless. The residual vector is stated rather than hidden: a determined griefer can still lead a mob to a
+registered animal.
+
+`licensePrice` and an optional `maxPerPlayer` come from `config/nusacore-transport.json`, with no defaults. The cap
+exists because "protected from everyone else" is a strong property; without one player could register a herd and leave
+unkillable animals across the map.
+
+See [`docs/transport-setup.md`](docs/transport-setup.md). Not implemented here: transferring a licence, boats and
+minecarts, mob-damage protection, and a stable or ferry that would make a per-use toll possible.
+
 ### Commands
 
 ```
-/quest                                      list the definitions
-/quest info                                 your progress on each quest
-/quest points                               your PP and your guild's GP
-/quest create <scope> <kind> <target> <points> <scrip> <minContribution> <title...>
-/quest delete <title...>
-/quest grant <player> <amount> <title...>
+/transport                       the animals you have registered
+/transport list                  same, explicit
+/transport register              buy a licence for the animal you are riding or looking at
+/transport release <number>      give up the licence at that list position
 ```
 
-A quest is referred to by its **title**, not its id, because the title is what `/quest list` showed the player. Every argument with a known value set completes: `scope` and `kind` suggest their enum names, `player` suggests online players, and the quest argument suggests the titles that exist. A title shared by two quests is refused rather than guessed, because acting on the wrong quest would delete progress or pay the wrong reward.
+`register` takes no argument because a player cannot read an entity UUID off a screen: riding wins over looking, and
+with nothing in hand the crosshair decides within 8 blocks. `release` takes the number from `/transport list`, and that
+number is what completion suggests.
 
 ## NusaHUD sidebar
 

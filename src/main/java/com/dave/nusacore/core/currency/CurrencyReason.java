@@ -10,5 +10,7 @@ public enum CurrencyReason {
     GUILD_PURCHASE,
     GUILD_CHANGE,
     GUILD_REFUND,
+    /** A one-time transport licence (GQ-066, GQ-071). A sink, like tax. */
+    TRANSPORT_LICENSE,
     OTHER
 }

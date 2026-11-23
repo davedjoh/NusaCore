@@ -9,6 +9,8 @@ import com.dave.nusacore.server.guild.GuildCommands;
 import com.dave.nusacore.server.quest.QuestCommands;
 import com.dave.nusacore.server.quest.QuestSignalRuntime;
 import com.dave.nusacore.server.tax.TaxCommands;
+import com.dave.nusacore.server.transport.TransportCommands;
+import com.dave.nusacore.server.transport.TransportRuntime;
 import com.dave.nusacore.server.protection.ProtectionHooks;
 import com.dave.nusacore.server.spawn.LobbyCommand;
 import com.dave.nusacore.server.spawn.LobbyCountdownRuntime;
@@ -18,6 +20,7 @@ import com.dave.nusacore.server.storage.CurrencyStorageLifecycle;
 import com.dave.nusacore.server.storage.GuildStorageLifecycle;
 import com.dave.nusacore.server.storage.QuestStorageLifecycle;
 import com.dave.nusacore.server.storage.TaxStorageLifecycle;
+import com.dave.nusacore.server.storage.TransportStorageLifecycle;
 
 import com.mojang.brigadier.CommandDispatcher;
 
@@ -51,6 +54,8 @@ public final class NusaCoreServer {
                 () -> CurrencyStorageLifecycle.service().orElse(null));
         GuildCommands guildCommands = new GuildCommands(
                 () -> GuildStorageLifecycle.service().orElse(null));
+        TransportCommands transportCommands = new TransportCommands(
+                () -> TransportStorageLifecycle.service().orElse(null));
         TaxCommands taxCommands = new TaxCommands(
                 () -> TaxStorageLifecycle.service().orElse(null));
         QuestCommands questCommands = new QuestCommands(
@@ -64,6 +69,7 @@ public final class NusaCoreServer {
             guildCommands.register(dispatcher);
             questCommands.register(dispatcher);
             taxCommands.register(dispatcher);
+            transportCommands.register(dispatcher);
         });
         com.dave.nusacore.server.claim.ClaimMenuRuntime.install();
         com.dave.nusacore.server.claim.ClaimHudRuntime.install();
@@ -77,6 +83,8 @@ public final class NusaCoreServer {
         GuildStorageLifecycle.install();
         QuestStorageLifecycle.install();
         TaxStorageLifecycle.install();
+        TransportStorageLifecycle.install();
+        TransportRuntime.installHooks();
         QuestSignalRuntime.install();
     }
 

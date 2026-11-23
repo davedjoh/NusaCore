@@ -1,7 +1,7 @@
 # Tax setup
 
 NusaCore collects two kinds of tax today: **asset tax** on a claim, and **clan tax** on a guild. Company tax
-(mines, shops) is deferred by GQ-062 and transport tax has no agreed mechanism (GQ-066), so neither exists.
+(mines, shops) is deferred by GQ-062. Transport is settled, but as a one-time licence rather than an invoice (GQ-071), so it lives in [`transport-setup.md`](transport-setup.md) and not here.
 
 Every number comes from `config/nusacore-tax.json`. Nothing has a default, and if the file is missing or incomplete the
 server still starts and simply bills nothing.
@@ -129,7 +129,7 @@ player can read off a chat line and type back.
 ## Not implemented
 
 - Company tax (GQ-062, deferred).
-- Transport tax (GQ-066: fixed price agreed, mechanism not).
+- Transport tax as an invoice: GQ-071 settles it as a one-time licence instead, in [`transport-setup.md`](transport-setup.md).
 - Distance metric alternatives, cross-dimension billing, and `/setlobby` relocation behaviour.
 - Reclaim with outstanding debt, guild disband with arrears, and the admin audit path for a wrong payment. These are
   listed as open in `docs/tax-invoice.md`.

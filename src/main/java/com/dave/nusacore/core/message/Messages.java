@@ -163,6 +163,28 @@ public final class Messages {
     public static final String TAX_SUMMARY = "nusacore.tax.summary";
     public static final String TAX_SUSPENDED = "nusacore.tax.suspended";
 
+    // --- Transport: results ---------------------------------------------------
+    public static final String TRANSPORT_REGISTERED = "nusacore.transport.registered";
+    public static final String TRANSPORT_RELEASED = "nusacore.transport.released";
+    public static final String TRANSPORT_ALREADY_REGISTERED = "nusacore.transport.already_registered";
+    public static final String TRANSPORT_UNKNOWN = "nusacore.transport.unknown";
+    public static final String TRANSPORT_NOT_OWNER = "nusacore.transport.not_owner";
+    public static final String TRANSPORT_INSUFFICIENT_FUNDS = "nusacore.transport.insufficient_funds";
+    public static final String TRANSPORT_LIMIT = "nusacore.transport.limit";
+    public static final String TRANSPORT_NOT_CONFIGURED = "nusacore.transport.not_configured";
+    public static final String TRANSPORT_NOT_READY = "nusacore.transport.not_ready";
+    public static final String TRANSPORT_STORAGE_ERROR = "nusacore.transport.storage.error";
+    public static final String TRANSPORT_STORAGE_LOADING = "nusacore.transport.storage.loading";
+    public static final String TRANSPORT_STORAGE_UNAVAILABLE = "nusacore.transport.storage.unavailable";
+    public static final String TRANSPORT_ALREADY_APPLIED = "nusacore.transport.already_applied";
+    public static final String TRANSPORT_NO_TARGET = "nusacore.transport.no_target";
+    public static final String TRANSPORT_NOT_AN_ANIMAL = "nusacore.transport.not_an_animal";
+    public static final String TRANSPORT_PROTECTED = "nusacore.transport.protected";
+
+    // --- Transport: views -----------------------------------------------------
+    public static final String TRANSPORT_NONE = "nusacore.transport.none";
+    public static final String TRANSPORT_ENTRY = "nusacore.transport.entry";
+
     // --- Guild: views -----------------------------------------------------------------------------------------
     public static final String GUILD_INFO_HEADER = "nusacore.guild.info.header";
     public static final String GUILD_INFO_OWNER = "nusacore.guild.info.owner";
