@@ -4,6 +4,8 @@ plugins {
 
 repositories {
     mavenCentral()
+    // owo-lib (owo-ui) is published here; the spike needs it to prove HUD rendering.
+    maven { url = "https://maven.wispforest.io/releases/" }
 }
 
 loom {
@@ -21,6 +23,10 @@ dependencies {
     mappings loom.officialMojangMappings()
     modImplementation "net.fabricmc:fabric-loader:${loader_version}"
     modImplementation "net.fabricmc.fabric-api:fabric-api:${fabric_api_version}"
+    // owo-lib powers the HUD layout, icons and animation. It is bundled into the mod jar rather than left as a
+    // separate download: a player must not have to install a library to see a sidebar, and a missing library would be
+    // a crash on the HUD render path.
+    include(modImplementation("io.wispforest:owo-lib:${owo_version}"))
     include(modImplementation("me.lucko:fabric-permissions-api:${permissions_api_version}"))
     include(implementation("org.xerial:sqlite-jdbc:${sqlite_jdbc_version}"))
     testImplementation 'org.junit.jupiter:junit-jupiter:5.14.0'

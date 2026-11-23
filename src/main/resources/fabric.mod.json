@@ -21,7 +21,8 @@
     "minecraft": "1.21.1",
     "java": ">=21",
     "fabric-api": ">=0.116.18+1.21.1",
-    "fabric-permissions-api-v0": "*"
+    "fabric-permissions-api-v0": "*",
+    "owo": "*"
   },
   "suggests": {
     "luckperms": ">=5.4.140",

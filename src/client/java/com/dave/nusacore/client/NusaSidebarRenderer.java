@@ -13,13 +13,10 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.concurrent.atomic.AtomicLong;
-
-import static com.dave.nusacore.client.MenuPalette.*;
 
 /**
  * The NusaCore sidebar: a compact, factual HUD surface for data the server already knows.
@@ -32,6 +29,10 @@ final class NusaSidebarRenderer {
     private static KeyMapping toggle;
     private static boolean visible = true;
     private static final AtomicLong EPOCH = new AtomicLong();
+    private static HudPanel panel;
+    private static boolean panelCompact;
+    /** Set once the panel fails, so one bad frame cannot repeat the failure every tick. */
+    private static boolean broken;
 
     private NusaSidebarRenderer() { }
 
@@ -77,111 +78,42 @@ final class NusaSidebarRenderer {
         HudRenderCallback.EVENT.register(NusaSidebarRenderer::render);
     }
 
-    private static void render(GuiGraphics g, net.minecraft.client.DeltaTracker ignored) {
+    private static void render(GuiGraphics g, net.minecraft.client.DeltaTracker delta) {
+        if (broken) return;
+        try {
+            renderPanel(g, delta);
+        } catch (RuntimeException | LinkageError failure) {
+            // The sidebar must never be able to crash the game. A missing or incompatible owo means no HUD and one log
+            // line, which is a bad afternoon; a crash on the render path is a lost session.
+            broken = true;
+            org.slf4j.LoggerFactory.getLogger("nusacore")
+                    .error("The NusaCore sidebar could not render and is now off for this session", failure);
+        }
+    }
+
+    private static void renderPanel(GuiGraphics g, net.minecraft.client.DeltaTracker delta) {
         var client = Minecraft.getInstance();
         if (!visible || client.player == null || client.level == null || client.options.hideGui || client.screen != null
                 || !STATE.hasAnswer()
                 || STATE.status() == ClaimMenuView.Status.UNKNOWN && STATE.detail().isEmpty()) return;
         var key = ClaimKeys.at(client.player);
         boolean currentChunk = STATE.describes(ClaimKeys.dimensionOf(client.level), key.chunkX(), key.chunkZ());
-        Font font = client.font;
         int screenWidth = g.guiWidth();
         int screenHeight = g.guiHeight();
-        int width = Math.min(182, Math.max(136, screenWidth / 3));
         int margin = 5;
-        if (screenWidth < width + margin * 2) return;
-        int x = screenWidth - width - margin;
-        int y = margin;
+        if (screenWidth < 182 + margin * 2) return;
         boolean showCurrency = STATE.currencyState() != CurrencyHudState.HIDDEN;
-        int fullHeight = showCurrency ? 172 : 126;
-        int compactHeight = showCurrency ? 156 : 116;
-        boolean compact = screenHeight < fullHeight + margin * 2;
-        int height = compact ? compactHeight : fullHeight;
-        if (screenHeight < height + margin * 2) return;
-        int innerLeft = x + 4;
-        int innerWidth = width - 8;
+        boolean compact = screenHeight < (showCurrency ? 172 : 126) + margin * 2;
 
-        // Solid pixel surfaces match the Vanilla+ menu and keep the sidebar readable over any world background.
-        g.fill(x, y, x + width, y + height, BORDER);
-        g.fill(x + 2, y + 2, x + width - 2, y + height - 2, PANEL);
-        g.fill(innerLeft, y + 4, innerLeft + innerWidth, y + 21, ACCENT);
-        g.fill(innerLeft, y + 21, innerLeft + innerWidth, y + 22, HIGHLIGHT);
-        g.drawString(font, fit(font, ClaimMenuText.TITLE, innerWidth - 12), innerLeft + 6, y + 8, ACCENT_TEXT, false);
-
-        int profileY = y + (compact ? 23 : 26);
-        int playerY = y + (compact ? 39 : 45);
-        section(g, font, innerLeft, profileY, innerWidth, ClaimMenuText.SIDEBAR_PROFILE);
-        field(g, font, innerLeft + 6, playerY, innerWidth - 12, ClaimMenuText.SIDEBAR_PLAYER,
-                client.player.getName().getString(), INK);
-        int landY;
-        if (showCurrency) {
-            currencyRow(g, font, innerLeft + 6, y + (compact ? 53 : 61), innerWidth - 12);
-            landY = y + (compact ? 81 : 95);
-        } else {
-            landY = y + (compact ? 57 : 63);
+        if (panel == null || compact != panelCompact) {
+            panel = HudPanel.create(compact);
+            panelCompact = compact;
         }
-
-        section(g, font, innerLeft, landY, innerWidth, ClaimMenuText.SIDEBAR_LAND);
-        if (!currentChunk) {
-            field(g, font, innerLeft + 6, landY + 19, innerWidth - 12, ClaimMenuText.SIDEBAR_STATUS,
-                    ClaimMenuText.HUD_WAITING, SECONDARY);
-            field(g, font, innerLeft + 6, landY + 35, innerWidth - 12, ClaimMenuText.SIDEBAR_DETAIL,
-                    ClaimMenuText.SIDEBAR_WAITING, SECONDARY);
-        } else {
-            String status = ClaimMenuText.status(STATE.status());
-            int statusColor = statusColor(STATE.status());
-            field(g, font, innerLeft + 6, landY + 19, innerWidth - 12, ClaimMenuText.SIDEBAR_STATUS, status, statusColor);
-            field(g, font, innerLeft + 6, landY + 35, innerWidth - 12, ClaimMenuText.SIDEBAR_DETAIL,
-                    STATE.detail(), SECONDARY);
-        }
-        boolean landReady = currentChunk && STATE.status() != ClaimMenuView.Status.UNKNOWN;
-        if (landReady) {
-            field(g, font, innerLeft + 6, landY + 51, innerWidth - 12, ClaimMenuText.SIDEBAR_CLAIMS,
-                    ClaimMenuText.claimSlot(STATE.ownedClaimCount(), 1), INK);
-        }
+        if (screenHeight < panel.height() + margin * 2) return;
+        panel.place(screenWidth, margin);
+        panel.update(client.player.getName().getString(), STATE.status(), STATE.detail(), currentChunk,
+                STATE.ownedClaimCount(), STATE.currencyState(), STATE.scripBalance());
+        panel.render(g, delta.getGameTimeDeltaPartialTick(true));
     }
 
-    private static void currencyRow(GuiGraphics g, Font font, int x, int y, int width) {
-        g.drawString(font, fit(font, ClaimMenuText.SIDEBAR_BALANCE, width), x, y, SECONDARY, false);
-        String balance = switch (STATE.currencyState()) {
-            case READY -> Long.toString(STATE.scripBalance());
-            case LOADING -> ClaimMenuText.SIDEBAR_CURRENCY_LOADING;
-            case UNAVAILABLE -> ClaimMenuText.SIDEBAR_CURRENCY_UNAVAILABLE;
-            case HIDDEN -> "";
-        };
-        int available = Math.max(1, width);
-        String drawn = font.width(balance) <= available ? balance : ClaimMenuText.SIDEBAR_CURRENCY_TOO_WIDE;
-        g.drawString(font, fit(font, drawn, available), x, y + font.lineHeight + 1,
-                STATE.currencyState() == CurrencyHudState.READY && drawn.equals(balance) ? INK : SECONDARY, false);
-    }
-
-    private static void section(GuiGraphics g, Font font, int x, int y, int width, String text) {
-        g.fill(x, y, x + width, y + 14, INSET);
-        g.fill(x, y, x + width, y + 2, HIGHLIGHT);
-        g.drawString(font, fit(font, text, width - 8), x + 4, y + 4, INK, false);
-    }
-
-    private static void field(GuiGraphics g, Font font, int x, int y, int width, String label, String value,
-            int valueColor) {
-        String prefix = label + ": ";
-        g.drawString(font, fit(font, prefix, width), x, y, SECONDARY, false);
-        int prefixWidth = Math.min(font.width(prefix), width);
-        if (prefixWidth < width) {
-            g.drawString(font, fit(font, value == null ? "" : value, width - prefixWidth), x + prefixWidth, y,
-                    valueColor, false);
-        }
-    }
-
-    private static String fit(Font font, String text, int width) {
-        return font.plainSubstrByWidth(text == null ? "" : text, Math.max(1, width));
-    }
-
-    private static int statusColor(ClaimMenuView.Status status) {
-        return switch (status) {
-            case OWN -> INK;
-            case OTHER -> DANGER;
-            case ADMIN -> INK;
-            case UNKNOWN, WILDERNESS -> SECONDARY;
-        };
-    }
 }

@@ -56,11 +56,17 @@ class BootstrapMetadataTest {
             var nested = metadata.getAsJsonArray("jars");
             List<String> nestedFiles = new ArrayList<>();
             nested.forEach(element -> nestedFiles.add(element.getAsJsonObject().get("file").getAsString()));
-            assertEquals(2, nestedFiles.size(), () -> "nested jars changed: " + nestedFiles);
+            assertEquals(3, nestedFiles.size(), () -> "nested jars changed: " + nestedFiles);
             String permissions = nestedFiles.stream()
                     .filter(file -> file.endsWith("fabric-permissions-api-" + System.getProperty("nusacore.permissions.version") + ".jar"))
                     .findFirst()
                     .orElseThrow(() -> new AssertionError("the permissions api jar is no longer nested"));
+            String owo = nestedFiles.stream()
+                    .filter(file -> file.contains("owo-lib"))
+                    .findFirst()
+                    .orElseThrow(() -> new AssertionError(
+                            "owo-lib must ship inside the jar: the sidebar compiles against it, so a player without it"
+                                    + " would crash on the HUD render path"));
             String sqlite = nestedFiles.stream()
                     .filter(file -> file.contains("sqlite-jdbc"))
                     .findFirst()
