@@ -28,7 +28,7 @@ import java.util.concurrent.CompletableFuture;
 
 public final class ClaimMenuRuntime {
     private static final int STATUS_INTERVAL_TICKS = 5;
-    static final String COMMAND = "menu";
+    static final String COMMAND = ClaimMenuProtocol.MENU_COMMAND;
     static final long REOPEN_WINDOW_TICKS = 10;
 
     private final ClaimMenuActions actions = new ClaimMenuActions(() -> ClaimStorageLifecycle.claimService().orElse(null));

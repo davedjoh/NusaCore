@@ -9,6 +9,7 @@ public final class NusaCoreClient implements ClientModInitializer {
     public void onInitializeClient() {
         ClaimMenuClient.install();
         NusaSidebarRenderer.install();
+        MenuKeybind.install();
         LoggerFactory.getLogger("nusacore").info("NusaCore client bootstrap initialized");
     }
 }

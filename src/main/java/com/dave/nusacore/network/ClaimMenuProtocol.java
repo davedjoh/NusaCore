@@ -9,6 +9,16 @@ import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
  * version mismatches within a known layout are ignored without adding a disconnect policy.
  */
 public final class ClaimMenuProtocol {
+    /**
+     * The command that opens the menu.
+     *
+     * <p>It lives here, in the shared network package, because both sides need it: the server registers it, and the
+     * client keybind runs it. The keybind deliberately goes through this command rather than a new packet — a new
+     * channel would need a protocol bump, and a bump disables the menu for every client that has not updated yet, which
+     * is a worse trade than reusing the gate that already exists.
+     */
+    public static final String MENU_COMMAND = "menu";
+
     /** Snapshot layout version carried inside every {@link ClaimMenuPayload}. */
     public static final int PROTOCOL_VERSION = 3;
     public static final int ACTION_VERSION = 1;
