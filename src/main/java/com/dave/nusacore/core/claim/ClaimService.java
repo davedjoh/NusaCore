@@ -13,9 +13,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /**
@@ -43,19 +45,62 @@ import java.util.function.Supplier;
 public final class ClaimService {
     private final ClaimStore store;
     private final Clock clock;
+    private final Predicate<ClaimKey> suspended;
+    private final Arrears arrears;
+    private final ClaimAllowance allowance;
+    private final ClaimBilling billing;
+
+    /** Whether {@code /claim info} should describe the allowance. A test-shaped free service does not. */
+    private final boolean reportAllowance;
 
     /** Guards both coordination maps below. */
     private final Object coordination = new Object();
 
-    /** Players with a create in flight, so two chunks cannot both become their free claim. */
-    private final Set<UUID> ownerReservations = new HashSet<>();
+    /** Players with a create in flight, so two claims cannot both spend the same free allowance. */
+    private final Set<UUID> createInFlight = new HashSet<>();
 
     /** The last queued mutation per key; the next mutation waits for it. */
     private final Map<ClaimKey, CompletableFuture<Void>> keyTails = new HashMap<>();
 
     public ClaimService(ClaimStore store, Clock clock) {
+        this(store, clock, key -> false, key -> OptionalLong.empty());
+    }
+
+    /**
+     * A service with no claim price: every claim is free and unbounded.
+     *
+     * <p>This is the shape a test that is not about money uses. A live server builds its service through the
+     * {@link #ClaimService(ClaimStore, Clock, Predicate, Arrears, ClaimAllowance, ClaimBilling) full constructor},
+     * where a missing config really does disable claiming.
+     *
+     * @param suspended whether a claim is suspended for unpaid asset tax (GQ-047); the read paths use it so a
+     *     suspended claim does not look normal in chat
+     * @param arrears what a claim still owes, for the release guard; empty when tax cannot answer
+     */
+    public ClaimService(ClaimStore store, Clock clock, Predicate<ClaimKey> suspended, Arrears arrears) {
+        this(store, clock, suspended, arrears,
+                new ClaimAllowance(ClaimAllowance.MAX_FREE_BLOCKS, 0L), ClaimBilling.free(), false);
+    }
+
+    /**
+     * @param allowance the free area and the price above it, or {@code null} when the server has not configured
+     *     claiming; a null allowance refuses every player claim instead of inventing a price
+     * @param billing where a charge goes, never null
+     */
+    public ClaimService(ClaimStore store, Clock clock, Predicate<ClaimKey> suspended, Arrears arrears,
+            ClaimAllowance allowance, ClaimBilling billing) {
+        this(store, clock, suspended, arrears, allowance, billing, allowance != null);
+    }
+
+    private ClaimService(ClaimStore store, Clock clock, Predicate<ClaimKey> suspended, Arrears arrears,
+            ClaimAllowance allowance, ClaimBilling billing, boolean reportAllowance) {
         this.store = Objects.requireNonNull(store, "store");
         this.clock = Objects.requireNonNull(clock, "clock");
+        this.suspended = Objects.requireNonNull(suspended, "suspended");
+        this.arrears = Objects.requireNonNull(arrears, "arrears");
+        this.allowance = allowance;
+        this.billing = Objects.requireNonNull(billing, "billing");
+        this.reportAllowance = reportAllowance;
     }
 
     /** The committed claim at a key, from the cache only. */
@@ -64,27 +109,29 @@ public final class ClaimService {
     }
 
     /**
-     * The state of one chunk for a player: whether claims are loaded, and if so who owns the chunk.
+     * The state of one position for a player: whether claims are loaded, and if so who owns the claim covering it.
      *
      * <p>Readiness is reported separately from ownership on purpose. Before the initial load, or when storage never
-     * opened, the honest answer is "unknown", never "unclaimed": telling a player a chunk is free while the claim view
-     * is missing is exactly the mistake protection refuses to make.
+     * opened, the honest answer is "unknown", never "unclaimed": telling a player a position is free while the claim
+     * view is missing is exactly the mistake protection refuses to make.
      */
-    public ChunkState chunkState(ClaimKey key) {
+    public PositionState positionState(ClaimKey key) {
         Objects.requireNonNull(key, "key");
         String notReady = notReadyMessage();
         if (notReady != null) {
-            return new ChunkState(notReady, new Object[0], List.of());
+            return new PositionState(notReady, new Object[0], List.of(), false);
         }
         Claim claim = store.findCached(key).orElse(null);
         if (claim == null) {
-            return new ChunkState(Messages.CLAIM_OWNED_NONE, new Object[0], List.of());
+            return new PositionState(Messages.CLAIM_OWNED_NONE, new Object[0], List.of(), false);
         }
         List<UUID> trusted = List.copyOf(claim.trustedSorted().keySet());
+        boolean isSuspended = suspended.test(claim.key());
         if (claim.owner() instanceof ClaimOwner.Player owner) {
-            return new ChunkState(Messages.CLAIM_OWNED, new Object[] {owner.uuid().toString()}, trusted);
+            return new PositionState(Messages.CLAIM_OWNED, new Object[] {owner.uuid().toString()}, trusted,
+                    isSuspended);
         }
-        return new ChunkState(Messages.CLAIM_OWNED_ADMIN, new Object[0], trusted);
+        return new PositionState(Messages.CLAIM_OWNED_ADMIN, new Object[0], trusted, isSuspended);
     }
 
     /** Status for inspecting a block. Uses the same readiness gate as {@code /claim info}, without player identities. */
@@ -96,6 +143,8 @@ public final class ClaimService {
 
         Claim claim = claimAt(key).orElse(null);
         if (claim == null) return Messages.CLAIM_OWNED_NONE;
+        // Suspension outranks ownership: the action bar must not say "yours" for a claim that refuses the owner too.
+        if (suspended.test(claim.key())) return Messages.CLAIM_INSPECT_SUSPENDED;
         if (claim.owner() instanceof ClaimOwner.Player owner) {
             return owner.uuid().equals(viewer) ? Messages.CLAIM_INSPECT_OWN : Messages.CLAIM_INSPECT_OTHER;
         }
@@ -108,55 +157,141 @@ public final class ClaimService {
     }
 
     /**
-     * One chunk's answer for a player.
+     * One position's answer for a player.
      *
      * @param messageKey the key in {@link Messages}
      * @param arguments values for the key's placeholders
-     * @param trusted the trusted players, sorted, empty for an unclaimed chunk or one with no trust
+     * @param trusted the trusted players, sorted, empty for an unclaimed position or one with no trust
+     * @param suspended true when unpaid asset tax has suspended the claim; false for an unclaimed position
      */
-    public record ChunkState(String messageKey, Object[] arguments, List<UUID> trusted) {
-        public ChunkState {
+    public record PositionState(String messageKey, Object[] arguments, List<UUID> trusted, boolean suspended) {
+        public PositionState {
             Objects.requireNonNull(messageKey, "messageKey");
             arguments = arguments == null ? new Object[0] : arguments.clone();
             trusted = List.copyOf(trusted);
         }
     }
 
-    /** True when the player owns a claim anywhere, in any dimension. */
-    public boolean ownsAnyClaim(UUID player) {
-        Objects.requireNonNull(player, "player");
-        for (Claim claim : store.cachedClaims()) {
-            if (claim.owner() instanceof ClaimOwner.Player owner && owner.uuid().equals(player)) {
-                return true;
-            }
-        }
-        return false;
+    /**
+     * What one claim still owes in tax, for the release guard.
+     *
+     * <p>Empty means tax cannot answer, which happens while its storage loads, after a storage failure, or when no
+     * tax view exists at all. Claim management must not depend on the economy being up: a missing answer therefore
+     * permits release, while a reported amount refuses it. The invoice rows are not deleted by a release, so a
+     * release during a tax outage does not erase the debt; it only lets the claim be dropped.
+     */
+    @FunctionalInterface
+    public interface Arrears {
+        /** The amount still owed on this claim, or empty when tax cannot answer. */
+        OptionalLong of(ClaimKey key);
     }
 
-    /** Creates the player's one free claim at {@code key}. */
+    /** True when the player owns at least one claim, in any dimension. */
+    public boolean ownsAnyClaim(UUID player) {
+        return !ownedClaims(player).isEmpty();
+    }
+
+    /** Every claim this player owns, in every dimension, from the cache only. */
+    public List<Claim> ownedClaims(UUID player) {
+        Objects.requireNonNull(player, "player");
+        if (!store.ready()) return List.of();
+        List<Claim> owned = new java.util.ArrayList<>();
+        for (Claim claim : store.cachedClaims()) {
+            if (claim.owner() instanceof ClaimOwner.Player owner && owner.uuid().equals(player)) {
+                owned.add(claim);
+            }
+        }
+        return List.copyOf(owned);
+    }
+
+    /**
+     * The player's total claimed area in blocks, in every dimension.
+     *
+     * <p>This is the number the free allowance is spent against, so it is summed across claims rather than read per
+     * claim: a player with four small plots has spent exactly as much of their allowance as one player with the same
+     * area in one plot.
+     */
+    public long claimedBlocks(UUID player) {
+        long total = 0L;
+        for (Claim claim : ownedClaims(player)) {
+            total += claim.key().blockCount();
+        }
+        return total;
+    }
+
+    /** One player's allowance position, for {@code /claim info}. */
+    public record AllowanceStatus(long claimed, long freeBlocks, long pricePerBlock) {
+    }
+
+    /** The allowance and what this player has spent of it, or empty when claiming is not configured. */
+    public Optional<AllowanceStatus> allowanceStatus(UUID player) {
+        if (allowance == null || !reportAllowance) return Optional.empty();
+        return Optional.of(new AllowanceStatus(claimedBlocks(player), allowance.freeBlocks(),
+                allowance.pricePerBlock()));
+    }
+
+    /** The configured allowance, or empty when claiming is not configured. */
+    public Optional<ClaimAllowance> allowance() {
+        return Optional.ofNullable(allowance);
+    }
+
+    /** One of this player's claims, from the cache only, for a message that says where their land is. */
+    public Optional<Claim> ownClaimOf(UUID player) {
+        List<Claim> owned = ownedClaims(player);
+        return owned.isEmpty() ? Optional.empty() : Optional.of(owned.get(0));
+    }
+
+    /**
+     * Creates a claim for {@code player}, charging for the blocks outside their free allowance.
+     *
+     * <p>The charge runs inside the per-player create reservation and before the row is written. If the row cannot be
+     * written, the charge is refunded, so a failed claim never costs Scrip. The operation ids are derived from the
+     * player and the key, so a retried request cannot move money twice.
+     */
     public CompletableFuture<ClaimResult> claimPlayer(UUID player, ClaimKey key) {
         Objects.requireNonNull(player, "player");
         Objects.requireNonNull(key, "key");
+        if (allowance == null) {
+            return CompletableFuture.completedFuture(ClaimResult.failure(Messages.CLAIM_NOT_CONFIGURED));
+        }
         return serialized(key, () -> {
             ClaimResult refused = commonCreateChecks(key);
             if (refused != null) {
                 return CompletableFuture.completedFuture(refused);
             }
-            if (!reserveOwnerIfAvailable(player)) {
-                return CompletableFuture.completedFuture(ClaimResult.failure(Messages.CLAIM_ALREADY_OWNED));
+            if (!reserveCreate(player)) {
+                return CompletableFuture.completedFuture(ClaimResult.failure(Messages.CLAIM_CREATE_BUSY));
             }
-            Claim claim = Claim.created(key, ClaimOwner.player(player), clock.instant());
-            CompletableFuture<ClaimResult> result;
-            try {
-                result = store.create(claim).thenApply(ClaimService::created);
-            } catch (RuntimeException unexpected) {
-                // The reservation must not outlive a request that never produced a future.
-                releaseOwner(player);
-                throw unexpected;
-            }
-            result.whenComplete((ignored, failure) -> releaseOwner(player));
+            CompletableFuture<ClaimResult> result = chargeAndCreate(player, key);
+            result.whenComplete((ignored, failure) -> releaseCreate(player));
             return result;
         });
+    }
+
+    private CompletableFuture<ClaimResult> chargeAndCreate(UUID player, ClaimKey key) {
+        long price = allowance.priceOf(claimedBlocks(player), key.blockCount());
+        UUID chargeId = ClaimPurchaseIds.of("charge", player, key);
+        if (price <= 0) {
+            return store.create(Claim.created(key, ClaimOwner.player(player), clock.instant()))
+                    .thenApply(result -> result.ok()
+                            ? ClaimResult.success(Messages.CLAIM_CREATED_FREE, key.blockCount())
+                            : failed(result));
+        }
+        return billing.charge(player, chargeId, price, key.toString()).thenCompose(outcome -> switch (outcome) {
+            case CHARGED -> store.create(Claim.created(key, ClaimOwner.player(player), clock.instant()))
+                    .thenApply(result -> result.ok()
+                            ? ClaimResult.success(Messages.CLAIM_CREATED_PAID, key.blockCount(), price)
+                            : refundThenFail(player, key, price, result));
+            case INSUFFICIENT_FUNDS -> CompletableFuture.completedFuture(
+                    ClaimResult.failure(Messages.CLAIM_NEEDS_SCRIP, price));
+            case FAILED -> CompletableFuture.completedFuture(
+                    ClaimResult.failure(Messages.CLAIM_STORAGE_ERROR));
+        });
+    }
+
+    private ClaimResult refundThenFail(UUID player, ClaimKey key, long price, StorageResult<Void> result) {
+        billing.refund(player, ClaimPurchaseIds.of("refund", player, key), price, key.toString());
+        return failed(result);
     }
 
     /** Creates an administrator claim at {@code key}. Administrator claims are exempt from the player allowance. */
@@ -172,7 +307,13 @@ public final class ClaimService {
         });
     }
 
-    /** Removes the player's own claim at {@code key}. */
+    /**
+     * Removes the player's own claim at {@code key}.
+     *
+     * <p>A claim with unpaid arrears is refused. Invoices are keyed by the chunk, not by the payer, so releasing the
+     * claim would leave the debt attached to the same chunk and suspend the next player who claims it. Paying first
+     * is the only order that does not move the debt onto someone else.
+     */
     public CompletableFuture<ClaimResult> unclaimPlayer(UUID player, ClaimKey key) {
         Objects.requireNonNull(player, "player");
         Objects.requireNonNull(key, "key");
@@ -185,7 +326,12 @@ public final class ClaimService {
             if (!(claim.owner() instanceof ClaimOwner.Player owner) || !owner.uuid().equals(player)) {
                 return CompletableFuture.completedFuture(ClaimResult.failure(Messages.CLAIM_NOT_OWNER));
             }
-            return store.delete(key).thenApply(ClaimService::removed);
+            OptionalLong owed = arrears.of(claim.key());
+            if (owed.isPresent() && owed.getAsLong() > 0) {
+                return CompletableFuture.completedFuture(
+                        ClaimResult.failure(Messages.CLAIM_UNCLAIM_ARREARS, owed.getAsLong()));
+            }
+            return store.delete(claim.key()).thenApply(ClaimService::removed);
         });
     }
 
@@ -206,6 +352,9 @@ public final class ClaimService {
      *
      * <p>The permissions are merged with what the player already has, so granting one scope never silently removes
      * another.
+     *
+     * <p>A suspended claim refuses the change (GQ-047): suspension is the tax system's hold on the claim's management,
+     * so the owner has to settle the invoice before the trust list can move again.
      */
     public CompletableFuture<ClaimResult> trust(UUID owner, ClaimKey key, UUID trusted,
             Set<TrustedPermission> permissions) {
@@ -225,6 +374,9 @@ public final class ClaimService {
             ClaimResult ownership = requireOwner(claim, owner);
             if (ownership != null) {
                 return CompletableFuture.completedFuture(ownership);
+            }
+            if (suspended.test(key)) {
+                return CompletableFuture.completedFuture(ClaimResult.failure(Messages.CLAIM_SUSPENDED));
             }
             if (owner.equals(trusted)) {
                 return CompletableFuture.completedFuture(ClaimResult.failure(Messages.CLAIM_TRUST_SELF));
@@ -254,7 +406,7 @@ public final class ClaimService {
      * <p>With {@code permissions == null} the player is removed from the trusted list entirely. With a set, only those
      * scopes are withdrawn; a player left with no scopes is removed from the list rather than kept as an empty entry,
      * so the stored trust rows always mean something. Removing a scope the player does not have changes nothing and
-     * reports it.
+     * reports it. A suspended claim refuses the change for the same reason {@link #trust} does.
      */
     public CompletableFuture<ClaimResult> untrust(UUID owner, ClaimKey key, UUID trusted,
             Set<TrustedPermission> permissions) {
@@ -274,6 +426,9 @@ public final class ClaimService {
             ClaimResult ownership = requireOwner(claim, owner);
             if (ownership != null) {
                 return CompletableFuture.completedFuture(ownership);
+            }
+            if (suspended.test(key)) {
+                return CompletableFuture.completedFuture(ClaimResult.failure(Messages.CLAIM_SUSPENDED));
             }
             Set<TrustedPermission> existing = claim.trustedPermissions(trusted);
             if (existing.isEmpty()) {
@@ -298,6 +453,12 @@ public final class ClaimService {
         });
     }
 
+    /** True when unpaid asset tax has suspended this claim, so its management is refused (GQ-047). */
+    public boolean suspended(ClaimKey key) {
+        Objects.requireNonNull(key, "key");
+        return suspended.test(key);
+    }
+
     /** True when the store is loaded, so a cache miss really means unclaimed. */
     public boolean ready() {
         return store.ready();
@@ -312,8 +473,11 @@ public final class ClaimService {
         if (!store.ready()) {
             return ClaimResult.failure(Messages.CLAIM_STORAGE_NOT_READY);
         }
-        if (store.findCached(key).isPresent()) {
-            return ClaimResult.failure(Messages.CLAIM_CHUNK_TAKEN);
+        // A rectangle can overlap a stored claim without matching its key, so the check is geometry, not equality.
+        for (Claim claim : store.cachedClaims()) {
+            if (claim.key().overlaps(key)) {
+                return ClaimResult.failure(Messages.CLAIM_CHUNK_TAKEN);
+            }
         }
         return null;
     }
@@ -335,20 +499,18 @@ public final class ClaimService {
         return ClaimResult.failure(Messages.CLAIM_NOT_OWNER);
     }
 
-    private boolean reserveOwnerIfAvailable(UUID player) {
+    private boolean reserveCreate(UUID player) {
         synchronized (coordination) {
-            // A create can finish and release its reservation while another request is between these two steps.
-            // Checking under the same lock prevents that request from acting on the ownership state it saw before.
-            if (ownsAnyClaim(player)) {
-                return false;
-            }
-            return ownerReservations.add(player);
+            // Two creates for one player must not both read the same claimed area and both spend it. The reservation
+            // is held until the durable write and the cache activation have completed, so the second request sees the
+            // area the first one committed.
+            return createInFlight.add(player);
         }
     }
 
-    private void releaseOwner(UUID player) {
+    private void releaseCreate(UUID player) {
         synchronized (coordination) {
-            ownerReservations.remove(player);
+            createInFlight.remove(player);
         }
     }
 
@@ -395,10 +557,6 @@ public final class ClaimService {
             }
         }
         gate.complete(null);
-    }
-
-    private static ClaimResult created(StorageResult<Void> result) {
-        return result.ok() ? ClaimResult.success(Messages.CLAIM_CREATED) : failed(result);
     }
 
     private static ClaimResult createdAdmin(StorageResult<Void> result) {

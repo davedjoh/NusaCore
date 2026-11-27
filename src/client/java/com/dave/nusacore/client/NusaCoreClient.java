@@ -8,7 +8,10 @@ public final class NusaCoreClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         ClaimMenuClient.install();
+        PanelClient.install();
+        ShopClient.install();
         NusaSidebarRenderer.install();
+        ClaimWandHud.install();
         MenuKeybind.install();
         LoggerFactory.getLogger("nusacore").info("NusaCore client bootstrap initialized");
     }

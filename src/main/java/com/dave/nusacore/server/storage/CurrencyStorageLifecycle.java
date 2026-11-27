@@ -1,5 +1,6 @@
 package com.dave.nusacore.server.storage;
 
+import com.dave.nusacore.core.currency.CurrencyBalanceSink;
 import com.dave.nusacore.core.currency.CurrencyService;
 import com.dave.nusacore.core.storage.StorageResult;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
@@ -36,6 +37,17 @@ public final class CurrencyStorageLifecycle {
     public static Optional<CurrencyService> service() {
         CurrencyStorageSession current = session;
         return current == null ? Optional.empty() : Optional.of(current.service());
+    }
+
+    /**
+     * Reports a wallet balance that another economy module committed in its own transaction, so the cache follows it.
+     *
+     * <p>The service is resolved when the report arrives, not when the reporting repository opened, because the four
+     * modules that share the wallet can outlive one currency session.
+     */
+    public static void publishCommitted(CurrencyBalanceSink.CommittedBalance committed) {
+        CurrencyService service = service().orElse(null);
+        if (service != null) service.publishCommitted(committed);
     }
 
     public static boolean ready() {

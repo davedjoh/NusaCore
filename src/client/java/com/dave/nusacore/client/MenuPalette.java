@@ -12,5 +12,11 @@ final class MenuPalette {
     static final int ACCENT_TEXT = 0xFFF5F7EB;
     static final int BORDER = 0xFF5B6353;
     static final int DANGER = 0xFF793C32;
+    /** A grid zone behind the slots, one step off the panel so the grids read as wells. */
+    static final int ZONE = 0xFFC4C6BC;
+    /** Slot bevel, vanilla's own three tones. */
+    static final int SLOT = 0xFF8B8B8B;
+    static final int SLOT_DARK = 0xFF373737;
+    static final int SLOT_LIGHT = 0xFFFFFFFF;
     private MenuPalette() { }
 }

@@ -151,7 +151,7 @@ class TaxRulesTest {
         Set<ClaimKey> suspended = state.suspendedClaimKeys(late);
 
         assertEquals(1, suspended.size());
-        assertTrue(suspended.contains(new ClaimKey("minecraft:overworld", 0, 0)));
-        assertFalse(suspended.contains(new ClaimKey("minecraft:overworld", 1, 0)));
+        assertTrue(suspended.contains(ClaimKey.fromChunk("minecraft:overworld", 0, 0)));
+        assertFalse(suspended.contains(ClaimKey.fromChunk("minecraft:overworld", 1, 0)));
     }
 }

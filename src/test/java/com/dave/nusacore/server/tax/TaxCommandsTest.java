@@ -210,7 +210,7 @@ class TaxCommandsTest {
                 Clock.fixed(NOW.plus(Duration.ofDays(5)), ZoneOffset.UTC));
         try {
             assertTrue(later.load().join().ok());
-            assertEquals(Set.of(new ClaimKey("minecraft:overworld", 0, 0)), published.get(),
+            assertEquals(Set.of(ClaimKey.fromChunk("minecraft:overworld", 0, 0)), published.get(),
                     "GQ-047: arrears past grace suspend the claim");
         } finally {
             later.close();

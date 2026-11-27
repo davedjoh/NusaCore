@@ -1,5 +1,6 @@
 package com.dave.nusacore.core.currency;
 
+import com.dave.nusacore.core.currency.CurrencyBalanceSink.CommittedBalance;
 import com.dave.nusacore.core.storage.StorageResult;
 import com.dave.nusacore.core.storage.sqlite.SqliteCurrencyRepository;
 import com.dave.nusacore.core.storage.sqlite.SqliteDataSourceFactory;
@@ -38,7 +39,7 @@ class CurrencyServiceTest {
         var future = service.change(OPERATION, PLAYER, 25, CurrencyReason.ADMIN_GRANT, "test");
         assertTrue(repository.pendingMutation != null);
         repository.next.complete(StorageResult.success(new CurrencyMutationResult(
-                CurrencyMutationResult.Status.APPLIED, OPERATION, PLAYER, 25, 0, 25)));
+                CurrencyMutationResult.Status.APPLIED, OPERATION, PLAYER, 25, 0, 25, 1L)));
         assertEquals(0, service.balance(PLAYER).orElseThrow(), "cache waits for server-thread activation");
         tasks.remove().run();
         assertEquals(25, service.balance(PLAYER).orElseThrow());
@@ -55,7 +56,8 @@ class CurrencyServiceTest {
         tasks.remove().run();
 
         var first = service.change(OPERATION, PLAYER, 25, CurrencyReason.ADMIN_GRANT, "test");
-        var applied = new CurrencyMutationResult(CurrencyMutationResult.Status.APPLIED, OPERATION, PLAYER, 25, 0, 25);
+        var applied = new CurrencyMutationResult(CurrencyMutationResult.Status.APPLIED, OPERATION, PLAYER, 25, 0, 25,
+                1L);
         repository.next.complete(StorageResult.success(applied));
         tasks.remove().run();
         assertEquals(CurrencyMutationResult.Status.APPLIED, first.join().valueOrNull().status());
@@ -63,7 +65,7 @@ class CurrencyServiceTest {
         repository.next = new CompletableFuture<>();
         var replay = service.change(OPERATION, PLAYER, 25, CurrencyReason.ADMIN_GRANT, "test");
         repository.next.complete(StorageResult.success(new CurrencyMutationResult(
-                CurrencyMutationResult.Status.REPLAYED, OPERATION, PLAYER, 25, 0, 25)));
+                CurrencyMutationResult.Status.REPLAYED, OPERATION, PLAYER, 25, 0, 25, 0L)));
         assertEquals(CurrencyMutationResult.Status.REPLAYED, replay.join().valueOrNull().status());
         assertEquals(25, service.balance(PLAYER).orElseThrow());
 
@@ -71,16 +73,71 @@ class CurrencyServiceTest {
         UUID newerOperation = UUID.randomUUID();
         var newer = service.change(newerOperation, PLAYER, 10, CurrencyReason.ADMIN_GRANT, "newer");
         repository.next.complete(StorageResult.success(new CurrencyMutationResult(
-                CurrencyMutationResult.Status.APPLIED, newerOperation, PLAYER, 10, 25, 35)));
+                CurrencyMutationResult.Status.APPLIED, newerOperation, PLAYER, 10, 25, 35, 2L)));
         tasks.remove().run();
         assertEquals(35, newer.join().valueOrNull().balanceAfter());
 
         repository.next = new CompletableFuture<>();
         var oldReplay = service.change(OPERATION, PLAYER, 25, CurrencyReason.ADMIN_GRANT, "test");
         repository.next.complete(StorageResult.success(new CurrencyMutationResult(
-                CurrencyMutationResult.Status.REPLAYED, OPERATION, PLAYER, 25, 0, 25)));
+                CurrencyMutationResult.Status.REPLAYED, OPERATION, PLAYER, 25, 0, 25, 0L)));
         assertEquals(CurrencyMutationResult.Status.REPLAYED, oldReplay.join().valueOrNull().status());
         assertEquals(35, service.balance(PLAYER).orElseThrow(), "replaying an old receipt must not roll back cache");
+    }
+
+    @Test
+    void aLateCommitReportCannotOverwriteANewerCachedBalance() {
+        var repository = new FakeRepository();
+        var service = new CurrencyService(repository, Runnable::run);
+        repository.loaded.complete(StorageResult.success(new CurrencyRepository.CurrencySnapshot(Map.of(), List.of())));
+        assertTrue(service.load().join().ok());
+
+        service.publishCommitted(new CommittedBalance(PLAYER, 25, 2));
+        // The older ledger row is reported last, the way a delayed module callback can arrive.
+        service.publishCommitted(new CommittedBalance(PLAYER, 10, 1));
+
+        assertEquals(25, service.balance(PLAYER).orElseThrow(),
+                "an older commit must not undo a newer balance the cache already holds");
+        service.close();
+    }
+
+    @Test
+    void aCommitReportedWhileTheSnapshotLoadsLandsOnTopOfIt() {
+        var repository = new FakeRepository();
+        var tasks = new ConcurrentLinkedQueue<Runnable>();
+        var service = new CurrencyService(repository, tasks::add);
+        var load = service.load();
+        assertTrue(service.balance(PLAYER).isEmpty());
+
+        // A module committed a wallet leg while the snapshot was still being read.
+        service.publishCommitted(new CommittedBalance(PLAYER, 900, 7));
+        repository.loaded.complete(StorageResult.success(new CurrencyRepository.CurrencySnapshot(
+                Map.of(PLAYER, 100L), List.of())));
+        tasks.remove().run();
+
+        assertTrue(load.join().ok());
+        assertEquals(900, service.balance(PLAYER).orElseThrow(),
+                "a commit newer than the snapshot survives the load instead of being overwritten by it");
+        service.close();
+    }
+
+    @Test
+    void aBufferedCommitAlreadyInTheSnapshotCannotRollTheWalletBack() {
+        var repository = new FakeRepository();
+        var tasks = new ConcurrentLinkedQueue<Runnable>();
+        var service = new CurrencyService(repository, tasks::add);
+        var load = service.load();
+
+        // Ledger row 7 was written before the snapshot's wallets were read, so the snapshot already includes it.
+        service.publishCommitted(new CommittedBalance(PLAYER, 100, 7));
+        repository.loaded.complete(StorageResult.success(new CurrencyRepository.CurrencySnapshot(
+                Map.of(PLAYER, 900L), List.of(), 7L)));
+        tasks.remove().run();
+
+        assertTrue(load.join().ok());
+        assertEquals(900, service.balance(PLAYER).orElseThrow(),
+                "the snapshot already holds this commit, so buffering it must not lower the balance");
+        service.close();
     }
 
     @Test
@@ -165,7 +222,7 @@ class CurrencyServiceTest {
         repository.next = new CompletableFuture<>();
         var apply = service.change(OPERATION, PLAYER, 25, CurrencyReason.ADMIN_GRANT, "test");
         repository.next.complete(StorageResult.success(new CurrencyMutationResult(
-                CurrencyMutationResult.Status.APPLIED, OPERATION, PLAYER, 25, 0, 25)));
+                CurrencyMutationResult.Status.APPLIED, OPERATION, PLAYER, 25, 0, 25, 1L)));
 
         service.close();
 

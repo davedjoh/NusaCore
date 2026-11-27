@@ -23,12 +23,12 @@
 
 These are unresolved decisions, not implementation defaults:
 
-1. Claim tariff rate and maximum cap values, distance metric/formula, cross-dimension handling, and what happens when `/setworldspawn` changes. Guild tax amount and any GQ-041 guild-tree modifier contract/caps also remain open.
+1. Claim tariff rate and maximum cap values, distance metric/formula, cross-dimension handling, and what happens when `/setworldspawn` changes. Guild tax amount and any GQ-041 guild-tree modifier contract/caps also remain open. The current default bills a Nether or End claim at the belt floor; see [`tax-setup.md`](tax-setup.md).
 2. First invoice issuance/presentation around the settled due date at day 30 remains to be specified. Initial player claim creation remains free; paid land purchase is not decided.
 3. Precise state transition instant, partial-payment allocation order, overdue invoice ordering, and whether additional claim invoices accrue while suspended.
 4. Meaning of offline/server downtime and object migration/activation: how existing claims/guilds receive an anchor, whether elapsed wall-clock time while stopped advances due/grace/suspension, and how clock rollback/forward is handled remain open. Reclaim behavior is also unresolved.
 5. Autodebit retry schedule after insufficient funds, manual/autodebit race behavior, and deterministic ordering when claim and guild invoices draw from one wallet at once.
-6. Unclaim/reclaim with outstanding claim debt: whether unclaim is blocked, debt remains attached to player, or another explicitly approved handling applies; reclaim must not reset a free period by assumption.
+6. Unclaim with outstanding claim debt is refused while the committed tax view reports arrears, naming the amount and `/tax` (owner decision, 2026-11-23; implemented in `tax-setup.md`). Reclaim of a chunk that already carries inherited debt, and release while tax storage cannot answer, remain open.
 7. Guild disband with outstanding tax debt and invoice history, debt cap, and any transfer-time autodebit setting behavior.
 8. Administrator claims: taxable/exempt status and payer (no player payer is implied for admin-owned claims).
 9. Migration policy for already existing claims/guilds and how their initial tax-cycle anchor is assigned.
@@ -80,7 +80,7 @@ These findings were reproduced and corrected for the currency phase as described
 - At due: invoice becomes `past_due`; claim remains interactive for three days. At grace end with arrears: owner, trusted player and visitor cannot build/open/use; all can still walk through; authorized admin interaction works and unauthorized/operator-only access does not bypass the explicit node.
 - Full arrears payment: wallet debit, invoice payment ledger and recovery become consistent; permissions return only after durable settlement. Partial payment reduces outstanding amount but does not recover. Not-yet-due invoice is not required for recovery.
 - Manual/autodebit race for one invoice: one debit only, same receipt for exact retry. Insufficient funds leaves balance nonnegative and invoice unpaid. Exercise owner online and offline while server remains online.
-- Unclaim/reclaim, admin claim, server-stop crossing due/grace, clock correction, migration from existing claims, and automation/world effects must remain blocked tests until their gates are decided; do not encode guessed expected outcomes.
+- Reclaim of a chunk with inherited debt, admin claim, server-stop crossing due/grace, clock correction, migration from existing claims, and automation/world effects must remain blocked tests until their gates are decided; do not encode guessed expected outcomes.
 
 ### Guild invoices (after Guild core exists)
 

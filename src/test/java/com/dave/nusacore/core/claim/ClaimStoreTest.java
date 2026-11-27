@@ -27,7 +27,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class ClaimStoreTest {
     private static final UUID OWNER = UUID.fromString("11111111-2222-3333-4444-555555555555");
     private static final Instant CREATED = Instant.parse("2026-01-02T03:04:05Z");
-    private static final ClaimKey KEY = new ClaimKey("minecraft:overworld", 0, 0);
+    private static final ClaimKey KEY = ClaimKey.fromChunk("minecraft:overworld", 0, 0);
 
     private final RecordingRepository repository = new RecordingRepository();
     private final ClaimCache cache = new ClaimCache();

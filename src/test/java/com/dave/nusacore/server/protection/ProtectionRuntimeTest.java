@@ -27,7 +27,7 @@ class ProtectionRuntimeTest {
     private static final UUID OWNER = UUID.fromString("11111111-2222-3333-4444-555555555555");
     private static final UUID STRANGER = UUID.fromString("dddddddd-eeee-ffff-0000-111111111111");
     private static final String OVERWORLD = "minecraft:overworld";
-    private static final ClaimKey KEY = new ClaimKey(OVERWORLD, 0, 0);
+    private static final ClaimKey KEY = ClaimKey.fromChunk(OVERWORLD, 0, 0);
 
     @AfterEach
     void clearHolder() {

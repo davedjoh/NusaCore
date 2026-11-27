@@ -87,7 +87,8 @@ public final class GuildStorageLifecycle {
 
     private static GuildStorageSession open(Path database, GuildConfig config) {
         SqliteGuildRepository repository =
-                SqliteGuildRepository.openAsync(database, config, java.time.Clock.systemUTC(), WORKER_THREAD_NAME);
+                SqliteGuildRepository.openAsync(database, config, java.time.Clock.systemUTC(), WORKER_THREAD_NAME,
+                        CurrencyStorageLifecycle::publishCommitted);
         try {
             return new GuildStorageSession(database, repository, config, repository.openFuture());
         } catch (RuntimeException | Error failure) {

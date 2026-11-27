@@ -83,6 +83,8 @@ final class ClaimMenuActions {
         if (session != null && session.subscription != null && session.subscription.last.menuId() == menuId) {
             session.subscription = null;
         }
+        // One screen: closing it also ends the /menu panel session, which otherwise keeps sending a snapshot a second.
+        com.dave.nusacore.server.panel.PanelRuntime.closeFor(player.id());
     }
 
     void disconnect(UUID id) { sessions.remove(id); }
@@ -265,7 +267,7 @@ final class ClaimMenuActions {
                     : claim.owner() instanceof ClaimOwner.Player owner
                             ? owner.uuid().equals(player.id()) ? ClaimMenuView.Status.OWN : ClaimMenuView.Status.OTHER
                             : ClaimMenuView.Status.ADMIN;
-            Set<MenuAction> actions = allowedActions(player, service, claim);
+            Set<MenuAction> actions = allowedActions(player, service, claim, key);
             String owner = claim != null && claim.owner() instanceof ClaimOwner.Player owned
                     ? player.nameOf(owned.uuid()) : "";
             if (owner.length() > ClaimMenuPayload.MAX_OWNER) owner = ((ClaimOwner.Player) claim.owner()).uuid().toString();
@@ -280,7 +282,7 @@ final class ClaimMenuActions {
                 key.chunkX(), key.chunkZ(), view, revision);
     }
 
-    private static Set<MenuAction> allowedActions(Player player, ClaimService service, Claim claim) {
+    private static Set<MenuAction> allowedActions(Player player, ClaimService service, Claim claim, ClaimKey key) {
         Set<MenuAction> actions = EnumSet.noneOf(MenuAction.class);
         if (!player.supportsActions()) return actions;
         if (claim == null) {
@@ -289,7 +291,8 @@ final class ClaimMenuActions {
             if (player.permits(PermissionNodes.CLAIM_ADMIN)) actions.add(MenuAction.REMOVE_ADMIN);
             if (claim.owner() instanceof ClaimOwner.Player owner && owner.uuid().equals(player.id())) {
                 if (player.permits(PermissionNodes.CLAIM_UNCLAIM)) actions.add(MenuAction.UNCLAIM);
-                if (player.permits(PermissionNodes.CLAIM_TRUST)) {
+                // A suspended claim refuses trust changes at the service, so the menu must not offer them either.
+                if (player.permits(PermissionNodes.CLAIM_TRUST) && !service.suspended(key)) {
                     actions.add(MenuAction.TRUST);
                     actions.add(MenuAction.UNTRUST);
                 }

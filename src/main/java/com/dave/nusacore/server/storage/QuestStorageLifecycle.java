@@ -5,6 +5,7 @@ import com.dave.nusacore.core.quest.QuestService;
 import com.dave.nusacore.core.storage.StorageResult;
 import com.dave.nusacore.core.storage.sqlite.EconomyDatabase;
 import com.dave.nusacore.core.storage.sqlite.SqliteQuestRepository;
+import com.dave.nusacore.server.quest.QuestConfigLoader;
 
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.minecraft.server.MinecraftServer;
@@ -18,6 +19,7 @@ import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.function.Consumer;
 
 /**
  * Opens quest storage asynchronously for each server session.
@@ -61,6 +63,16 @@ public final class QuestStorageLifecycle {
     }
 
     static QuestStorageSession start(Path database) {
+        return start(database, null);
+    }
+
+    /**
+     * Opens storage and, once the initial load succeeds, runs {@code onLoaded} with the ready service.
+     *
+     * <p>The callback exists for the quest config: it must not apply definitions before the database has been read,
+     * and it must not block the server-starting thread waiting for that read.
+     */
+    static QuestStorageSession start(Path database, Consumer<QuestService> onLoaded) {
         reapPreviousSession();
         QuestStorageSession opened;
         try {
@@ -72,7 +84,11 @@ public final class QuestStorageLifecycle {
         if (opened == null) return null;
         session = opened;
         try {
-            opened.load().whenComplete((result, failure) -> report(opened, result, failure));
+            opened.load().whenComplete((result, failure) -> {
+                if (report(opened, result, failure) && onLoaded != null) {
+                    onLoaded.accept(opened.service());
+                }
+            });
         } catch (RuntimeException failure) {
             if (session == opened) session = null;
             opened.markUnavailable();
@@ -85,7 +101,8 @@ public final class QuestStorageLifecycle {
 
     private static QuestStorageSession open(Path database) {
         SqliteQuestRepository repository =
-                SqliteQuestRepository.openAsync(database, java.time.Clock.systemUTC(), WORKER_THREAD_NAME);
+                SqliteQuestRepository.openAsync(database, java.time.Clock.systemUTC(), WORKER_THREAD_NAME,
+                        CurrencyStorageLifecycle::publishCommitted);
         try {
             return new QuestStorageSession(database, repository, repository.openFuture());
         } catch (RuntimeException | Error failure) {
@@ -95,7 +112,7 @@ public final class QuestStorageLifecycle {
     }
 
     private static void start(MinecraftServer server) {
-        start(databasePath(server));
+        start(databasePath(server), service -> QuestConfigLoader.load(server, service));
     }
 
     static void close() {
@@ -104,11 +121,11 @@ public final class QuestStorageLifecycle {
         if (current != null) current.close();
     }
 
-    private static void report(QuestStorageSession opened,
+    private static boolean report(QuestStorageSession opened,
             StorageResult<QuestRepository.QuestSnapshot> result, Throwable failure) {
         if (session != opened) {
             reap(opened);
-            return;
+            return false;
         }
         StorageResult<Path> opening = opened.openResult();
         if (failure != null || result == null || result.failed() || opening == null || opening.failed()
@@ -120,10 +137,11 @@ public final class QuestStorageLifecycle {
             LoggerFactory.getLogger("nusacore").error("Quest storage is unavailable at {}: {}", opened.database(),
                     detail);
             reap(opened);
-            return;
+            return false;
         }
         LoggerFactory.getLogger("nusacore").info("Quest storage loaded {} quest(s)",
                 result.valueOrNull().state().definitions().size());
+        return true;
     }
 
     /** A stale session can have a pending worker operation; never drain it on SERVER_STARTING. */

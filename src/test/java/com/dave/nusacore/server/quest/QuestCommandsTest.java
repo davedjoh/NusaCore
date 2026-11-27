@@ -4,7 +4,11 @@ import com.dave.nusacore.core.message.MessageText;
 import com.dave.nusacore.core.message.Messages;
 import com.dave.nusacore.core.permission.PermissionNodes;
 import com.dave.nusacore.core.quest.QuestDefinition;
+import com.dave.nusacore.core.quest.QuestItemReward;
+import com.dave.nusacore.core.quest.QuestObjective;
 import com.dave.nusacore.core.quest.QuestObjectiveKind;
+import com.dave.nusacore.core.quest.QuestRequest;
+import com.dave.nusacore.core.quest.QuestReward;
 import com.dave.nusacore.core.quest.QuestService;
 import com.dave.nusacore.core.storage.sqlite.CurrencySchema;
 import com.dave.nusacore.core.storage.sqlite.GuildSchema;
@@ -116,7 +120,7 @@ class QuestCommandsTest {
         setUp();
 
         for (String command : List.of("quest", "quest list", "quest info", "quest points",
-                "quest create personal block_break 5 0 100 0 Kill",
+                "quest create personal block_break minecraft:stone 5 0 100 0 Kill",
                 "quest delete Kill",
                 "quest grant bob 1 Kill")) {
             RecordingSource each = new RecordingSource();
@@ -130,7 +134,7 @@ class QuestCommandsTest {
         setUp();
         grant(PermissionNodes.QUEST_ADMIN, PermissionNodes.QUEST_LIST);
 
-        RecordingSource created = run("quest create personal block_break 5 0 100 0 Kill five");
+        RecordingSource created = run("quest create personal block_break minecraft:stone 5 0 100 0 Kill five");
         assertEquals(1, created.messages.size());
         assertTrue(created.messages.get(0).contains("Kill five"), created.messages.get(0));
 
@@ -139,21 +143,24 @@ class QuestCommandsTest {
         assertEquals(5, definition.target());
         assertEquals(100, definition.reward().scrip());
         assertEquals(QuestObjectiveKind.BLOCK_BREAK, definition.objective().kind());
+        assertEquals("minecraft:stone", definition.objective().subject(),
+                "the subject is stored, so the quest counts stone and not every block");
 
         RecordingSource listed = run("quest list");
-        assertEquals(List.of(text(Messages.QUEST_LIST_ENTRY, "Kill five", 5L, "PERSONAL")), listed.messages);
+        assertEquals(List.of(text(Messages.QUEST_LIST_ENTRY, "Kill five", "break minecraft:stone", 5L, "personal")),
+                listed.messages);
     }
 
     @Test
     void grantingProgressCompletesTheQuestAndPaysScrip() throws Exception {
         setUp();
         grant(PermissionNodes.QUEST_ADMIN);
-        run("quest create personal admin 3 0 250 0 Ship it");
+        run("quest create personal admin any 3 0 250 0 Ship it");
         UUID questId = service.definitions().get(0).id();
 
         RecordingSource completed = run("quest grant alice 3 Ship it");
 
-        assertEquals(List.of(text(Messages.QUEST_COMPLETED, "Ship it")), completed.messages);
+        assertEquals(List.of(text(Messages.QUEST_COMPLETED_REWARD, "Ship it", "250 Scrip")), completed.messages);
         assertEquals(1_250, wallet(OWNER), "1000 seeded + 250 reward, paid once on completion");
         assertTrue(service.progress(questId, OWNER).rewarded());
 
@@ -166,14 +173,15 @@ class QuestCommandsTest {
     void infoAndPointsReadTheCommittedView() throws Exception {
         setUp();
         grant(PermissionNodes.QUEST_ADMIN, PermissionNodes.QUEST_INFO);
-        run("quest create personal admin 3 0 250 0 Ship it");
+        run("quest create personal admin any 3 0 250 0 Ship it");
         UUID questId = service.definitions().get(0).id();
         run("quest grant alice 3 Ship it");
 
         RecordingSource info = run("quest info");
-        assertEquals(List.of(text(Messages.QUEST_INFO_HEADER, "Ship it"),
+        assertEquals(List.of(text(Messages.QUEST_INFO_HEADER, "Ship it", "personal"),
+                text(Messages.QUEST_INFO_OBJECTIVE, "administrator grant", 3L),
                 text(Messages.QUEST_INFO_PROGRESS, 3L, 3L),
-                text(Messages.QUEST_INFO_REWARD, 0L, 250L)), info.messages);
+                text(Messages.QUEST_INFO_REWARD, "250 Scrip")), info.messages);
 
         RecordingSource points = run("quest points");
         assertEquals(List.of(text(Messages.QUEST_INFO_POINTS, 0L, 0L)), points.messages);
@@ -188,7 +196,15 @@ class QuestCommandsTest {
         assertEquals(List.of("guild", "personal"), suggestions("quest create "));
         assertEquals(List.of("admin", "block_break", "entity_kill"), suggestions("quest create personal "));
 
-        run("quest create personal admin 3 0 250 0 Ship it");
+        // The subject position offers the "any" literal plus the ids the chosen kind can match.
+        List<String> blockSubjects = suggestions("quest create personal block_break ");
+        assertTrue(blockSubjects.contains("any"),
+                "the any literal is offered so counting every block is a deliberate choice");
+        assertTrue(blockSubjects.contains("minecraft:stone"), "the block registry ids are offered");
+        assertTrue(suggestions("quest create personal entity_kill ").contains("minecraft:chicken"),
+                "the entity registry ids are offered");
+
+        run("quest create personal admin any 3 0 250 0 Ship it");
 
         assertEquals(List.of("Ship it"), suggestions("quest delete "), "delete suggests defined titles");
         assertEquals(List.of("alice", "bob"), suggestions("quest grant "), "grant suggests online players");
@@ -199,7 +215,7 @@ class QuestCommandsTest {
     void deletingAQuestRemovesItFromTheView() throws Exception {
         setUp();
         grant(PermissionNodes.QUEST_ADMIN, PermissionNodes.QUEST_LIST);
-        run("quest create personal admin 1 0 10 0 Temporary");
+        run("quest create personal admin any 1 0 10 0 Temporary");
         UUID questId = service.definitions().get(0).id();
 
         RecordingSource deleted = run("quest delete Temporary");
@@ -215,11 +231,42 @@ class QuestCommandsTest {
         setUp();
         grant(PermissionNodes.QUEST_ADMIN);
 
-        RecordingSource refused = run("quest create guild admin 5 0 100 0 Raid");
+        RecordingSource refused = run("quest create guild admin any 5 0 100 0 Raid");
 
         assertEquals(1, refused.messages.size());
         assertTrue(refused.messages.get(0).contains("GP"), refused.messages.get(0));
         assertTrue(service.definitions().isEmpty(), "a refused create stores nothing");
+    }
+
+    @Test
+    void infoNamesTheObjectiveAndItemReward() throws Exception {
+        setUp();
+        grant(PermissionNodes.QUEST_INFO);
+        QuestDefinition definition = QuestDefinition.personal(UUID.randomUUID(), "Bread run",
+                new QuestObjective(QuestObjectiveKind.BLOCK_BREAK, "minecraft:wheat"), 4,
+                QuestReward.personal(2, 5, List.of(new QuestItemReward("minecraft:bread", 3))), NOW);
+        assertTrue(service.apply(new QuestRequest.Create(OWNER, definition)).join().changed());
+
+        RecordingSource info = run("quest info");
+
+        assertEquals(List.of(text(Messages.QUEST_INFO_HEADER, "Bread run", "personal"),
+                text(Messages.QUEST_INFO_OBJECTIVE, "break minecraft:wheat", 4L),
+                text(Messages.QUEST_INFO_PROGRESS, 0L, 4L),
+                text(Messages.QUEST_INFO_REWARD, "2 PP, 5 Scrip, 3 x minecraft:bread")), info.messages);
+    }
+
+    @Test
+    void aGuildQuestIsShownWithAHintWhenThePlayerHasNoGuild() throws Exception {
+        setUp();
+        grant(PermissionNodes.QUEST_ADMIN, PermissionNodes.QUEST_INFO);
+        run("quest create guild admin any 5 10 100 0 Raid");
+
+        RecordingSource info = run("quest info");
+
+        assertEquals(List.of(text(Messages.QUEST_INFO_HEADER, "Raid", "guild"),
+                text(Messages.QUEST_INFO_OBJECTIVE, "administrator grant", 5L),
+                text(Messages.QUEST_INFO_REWARD, "10 GP, 100 Scrip shared"),
+                text(Messages.QUEST_INFO_NO_GUILD)), info.messages);
     }
 
     // ---------------------------------------------------------------------------------------------------------

@@ -12,5 +12,11 @@ public enum CurrencyReason {
     GUILD_REFUND,
     /** Bringing a dead horse back (GQ-072). A sink: the Scrip leaves circulation. */
     REVIVAL_FEE,
+    /** Selling items to a shop NPC (GQ-028, GQ-064). A source: the shop creates the Scrip. */
+    SHOP_SALE,
+    /** Blocks of a claim above the free allowance. A sink: the Scrip leaves circulation. */
+    CLAIM_PURCHASE,
+    /** A claim purchase returned because the claim could not be written. */
+    CLAIM_REFUND,
     OTHER
 }

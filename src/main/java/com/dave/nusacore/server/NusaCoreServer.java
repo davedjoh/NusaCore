@@ -10,15 +10,20 @@ import com.dave.nusacore.server.currency.ScripCommands;
 import com.dave.nusacore.server.guild.GuildCommands;
 import com.dave.nusacore.server.quest.QuestCommands;
 import com.dave.nusacore.server.quest.QuestSignalRuntime;
+import com.dave.nusacore.server.shop.ShopCommands;
+import com.dave.nusacore.server.shop.ShopMenuRuntime;
 import com.dave.nusacore.server.tax.TaxCommands;
 import com.dave.nusacore.server.protection.ProtectionHooks;
 import com.dave.nusacore.server.spawn.LobbyCommand;
 import com.dave.nusacore.server.spawn.LobbyCountdownRuntime;
 import com.dave.nusacore.server.spawn.SetLobbyCommand;
+import com.dave.nusacore.core.spawn.SpawnRate;
+import com.dave.nusacore.server.spawn.SpawnRateConfigLoader;
 import com.dave.nusacore.server.storage.ClaimStorageLifecycle;
 import com.dave.nusacore.server.storage.CurrencyStorageLifecycle;
 import com.dave.nusacore.server.storage.GuildStorageLifecycle;
 import com.dave.nusacore.server.storage.QuestStorageLifecycle;
+import com.dave.nusacore.server.storage.ShopStorageLifecycle;
 import com.dave.nusacore.server.storage.TaxStorageLifecycle;
 import com.dave.nusacore.server.horse.HorseCap;
 import com.dave.nusacore.server.horse.HorseCapConfigLoader;
@@ -71,8 +76,14 @@ public final class NusaCoreServer {
             guildCommands.register(dispatcher);
             questCommands.register(dispatcher);
             taxCommands.register(dispatcher);
+            ShopCommands.register(dispatcher);
+            // One line at startup proves the tree a client receives is sendable; a bad argument type otherwise shows up
+            // only as a refused join.
+            com.dave.nusacore.server.command.CommandTreeCheck.verify(dispatcher);
         });
         com.dave.nusacore.server.claim.ClaimMenuRuntime.install();
+        // The /menu rail: claims, quests, guild. The claim page hands out the wand that makes a claim.
+        com.dave.nusacore.server.panel.PanelRuntime.install();
         com.dave.nusacore.server.claim.ClaimHudRuntime.install();
         com.dave.nusacore.server.claim.ClaimBorderRuntime.install();
         // Consume the read-only inspection gesture before the block-use protection callback.
@@ -84,6 +95,8 @@ public final class NusaCoreServer {
         GuildStorageLifecycle.install();
         QuestStorageLifecycle.install();
         TaxStorageLifecycle.install();
+        ShopStorageLifecycle.install();
+        ShopMenuRuntime.install();
         QuestSignalRuntime.install();
         // The revival fee is a passive cost, so it needs no command; the mixin asks it on the revive button.
         ServerLifecycleEvents.SERVER_STARTING.register(server ->
@@ -93,6 +106,11 @@ public final class NusaCoreServer {
         ServerLifecycleEvents.SERVER_STARTING.register(server ->
                 HorseCap.install(HorseCapConfigLoader.load(server).policy().orElse(HorseCapPolicy.none())));
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> HorseCap.clear());
+        // Spawning is passive too: the two spawn mixins ask the holder, and a server that configures nothing keeps
+        // vanilla rates.
+        ServerLifecycleEvents.SERVER_STARTING.register(server ->
+                SpawnRate.install(SpawnRateConfigLoader.load(server)));
+        ServerLifecycleEvents.SERVER_STOPPING.register(server -> SpawnRate.clear());
     }
 
     /**

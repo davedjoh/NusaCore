@@ -11,6 +11,7 @@ class ClaimMenuTextTest {
     private static final List<String> MENU_RESULTS = List.of(
             Messages.NO_PERMISSION, Messages.CLAIM_CREATED, Messages.CLAIM_ALREADY_OWNED, Messages.CLAIM_CHUNK_TAKEN,
             Messages.CLAIM_NOT_CLAIMED, Messages.CLAIM_NOT_OWNER, Messages.CLAIM_REMOVED, Messages.CLAIM_ADMIN_REMOVED,
+            Messages.CLAIM_UNCLAIM_ARREARS, Messages.CLAIM_SUSPENDED,
             Messages.CLAIM_STORAGE_UNAVAILABLE, Messages.CLAIM_STORAGE_NOT_READY, Messages.CLAIM_STORAGE_ERROR,
             Messages.CLAIM_TRUST_ADDED, Messages.CLAIM_TRUST_ALREADY, Messages.CLAIM_TRUST_REMOVED,
             Messages.CLAIM_TRUST_NOT_FOUND, Messages.CLAIM_TRUST_SELF, Messages.CLAIM_TRUST_SCOPE,

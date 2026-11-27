@@ -10,7 +10,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class LandHudViewTest {
     private final UUID owner = UUID.randomUUID();
     private final UUID viewer = UUID.randomUUID();
-    private final Claim claim = Claim.created(new ClaimKey("minecraft:overworld", 0, 0),
+    private final Claim claim = Claim.created(ClaimKey.fromChunk("minecraft:overworld", 0, 0),
             ClaimOwner.player(owner), Instant.EPOCH);
 
     @Test void waitingIsNotUnclaimed() {

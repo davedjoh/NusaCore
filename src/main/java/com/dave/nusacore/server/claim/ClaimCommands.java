@@ -5,12 +5,14 @@ import com.dave.nusacore.core.claim.ClaimKeys;
 import com.dave.nusacore.core.claim.ClaimResult;
 import com.dave.nusacore.core.claim.ClaimService;
 import com.dave.nusacore.core.claim.TrustedPermission;
+import com.dave.nusacore.core.message.ClaimMenuText;
 import com.dave.nusacore.core.message.MessageText;
 import com.dave.nusacore.core.message.Messages;
 import com.dave.nusacore.core.permission.PermissionNodes;
 
 import com.mojang.brigadier.Command;
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
@@ -99,6 +101,11 @@ public final class ClaimCommands {
                 .executes(this::claimPlayer)
                 .then(literal("info").executes(this::info))
                 .then(literal("border").executes(this::border))
+                .then(literal("area")
+                        .then(integer("x1")
+                                .then(integer("z1")
+                                        .then(integer("x2")
+                                                .then(integer("z2").executes(this::claimArea))))))
                 .then(literal("admin")
                         .executes(this::claimAdmin)
                         .then(literal("remove").executes(this::removeAdmin)));
@@ -176,17 +183,76 @@ public final class ClaimCommands {
             source.sendFailure(Messages.claimReadyUnavailable());
             return 0;
         }
-        ClaimService.ChunkState state = service.chunkState(actor.key());
+        ClaimService.PositionState state = service.positionState(actor.key());
         if (state.messageKey().equals(Messages.CLAIM_READY_UNAVAILABLE)) {
             // Storage will not load, so the chunk's state is unknown rather than unclaimed.
             source.sendFailure(MessageText.component(state.messageKey(), state.arguments()));
             return 0;
         }
         source.sendSuccess(() -> MessageText.component(state.messageKey(), state.arguments()), false);
-        if (!state.trusted().isEmpty()) {
-            String trusted = String.join(", ", state.trusted().stream().map(UUID::toString).toList());
+        if (state.suspended()) {
+            // GQ-050: the suspension has to be visible where the player looks, not only where protection refuses.
+            source.sendSuccess(() -> MessageText.component(Messages.CLAIM_SUSPENDED), false);
+        }
+        if (state.messageKey().equals(Messages.CLAIM_OWNED_NONE)) {
+            // A player who forgot where their one claim is must not have to walk the world to find it.
+            service.ownClaimOf(actor.player()).ifPresent(own -> source.sendSuccess(
+                    () -> MessageText.component(Messages.CLAIM_ELSEWHERE,
+                            own.key().chunkX() + ", " + own.key().chunkZ(),
+                            ClaimMenuText.dimension(own.key().dimension())), false));
+        }
+        // The trust list is the owner's business; the menu already shows it, and the same node that can remove an
+        // admin claim can read it here.
+        boolean mayReadTrusted = state.messageKey().equals(Messages.CLAIM_OWNED)
+                ? state.arguments().length > 0 && state.arguments()[0].equals(actor.player().toString())
+                : PermissionNodes.check(source, PermissionNodes.CLAIM_ADMIN);
+        if (!state.trusted().isEmpty() && mayReadTrusted) {
+            // Names, not ids: the list is for the owner to read, and the menu already shows the same people by name.
+            String trusted = String.join(", ", state.trusted().stream()
+                    .map(id -> com.dave.nusacore.server.PlayerNames.of(source.getServer(), id)).toList());
             source.sendSuccess(() -> Messages.claimOwnedTrusted(trusted), false);
         }
+        service.allowanceStatus(actor.player()).ifPresent(status -> source.sendSuccess(
+                () -> MessageText.component(Messages.CLAIM_ALLOWANCE,
+                        status.claimed(), status.freeBlocks(), status.pricePerBlock()), false));
+        return Command.SINGLE_SUCCESS;
+    }
+
+    /**
+     * Claims an explicit rectangle: {@code /claim area <x1> <z1> <x2> <z2>}.
+     *
+     * <p>The two corners may be given in any order and the rectangle is full height, the same shape a claim always
+     * has. This is what makes a claim a plot rather than a chunk: a player can claim 10x20 if that is what they want,
+     * and the free allowance is spent by area rather than by whole chunks.
+     */
+    private int claimArea(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        if (!require(source, PermissionNodes.CLAIM_CREATE)) {
+            return 0;
+        }
+        ClaimActor actor = actorOf.apply(source);
+        if (actor == null) {
+            source.sendFailure(Messages.playersOnly());
+            return 0;
+        }
+        ClaimService service = services.get();
+        if (service == null) {
+            source.sendFailure(Messages.claimStorageUnavailable());
+            return 0;
+        }
+        int firstX = IntegerArgumentType.getInteger(context, "x1");
+        int firstZ = IntegerArgumentType.getInteger(context, "z1");
+        int secondX = IntegerArgumentType.getInteger(context, "x2");
+        int secondZ = IntegerArgumentType.getInteger(context, "z2");
+        ClaimKey key;
+        try {
+            key = new ClaimKey(actor.key().dimension(), firstX, firstZ, secondX, secondZ);
+        } catch (IllegalArgumentException invalid) {
+            source.sendFailure(MessageText.component(Messages.CLAIM_AREA_INVALID));
+            return Command.SINGLE_SUCCESS;
+        }
+        service.claimPlayer(actor.player(), key)
+                .whenComplete((result, failure) -> deliver(source, () -> report(source, result, failure)));
         return Command.SINGLE_SUCCESS;
     }
 
@@ -399,10 +465,9 @@ public final class ClaimCommands {
     }
 
     private static ClaimActor actorFor(ServerPlayer player) {
-        ChunkPos chunk = player.chunkPosition();
-        ClaimKey key = new ClaimKey(
-                ClaimKeys.at(player).dimension(), chunk.x, chunk.z);
-        return new ClaimActor(player.getUUID(), key);
+        // The command claims the whole vanilla chunk the player stands in. Free-form rectangles use /claim area,
+        // so a player who only types /claim gets the familiar 16x16 plot.
+        return new ClaimActor(player.getUUID(), ClaimKeys.chunkAt(player));
     }
 
     private void registerIfAbsent(CommandDispatcher<CommandSourceStack> dispatcher, String name,
@@ -420,5 +485,9 @@ public final class ClaimCommands {
 
     private static RequiredArgumentBuilder<CommandSourceStack, String> argumentOf(String name) {
         return RequiredArgumentBuilder.argument(name, word());
+    }
+
+    private static RequiredArgumentBuilder<CommandSourceStack, Integer> integer(String name) {
+        return RequiredArgumentBuilder.argument(name, IntegerArgumentType.integer());
     }
 }

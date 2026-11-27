@@ -163,7 +163,8 @@ public final class TaxStorageLifecycle {
 
     private static TaxStorageSession open(Path database, TaxConfig config, MinecraftServer server) {
         SqliteTaxRepository repository =
-                SqliteTaxRepository.openAsync(database, java.time.Clock.systemUTC(), WORKER_THREAD_NAME);
+                SqliteTaxRepository.openAsync(database, java.time.Clock.systemUTC(), WORKER_THREAD_NAME,
+                        CurrencyStorageLifecycle::publishCommitted);
         try {
             return new TaxStorageSession(database, repository, config, server, repository.openFuture());
         } catch (RuntimeException | Error failure) {

@@ -106,6 +106,23 @@ class SqliteTaxRepositoryTest {
     }
 
     @Test
+    void aClaimOutsideTheOverworldIsBilledAtTheBeltFloor() throws Exception {
+        Path database = temp.resolve("economy.db");
+        SqliteTaxRepository repository = open(database, Clock.fixed(NOW, ZoneOffset.UTC));
+
+        apply(repository, new TaxRequest.IssueDue(NOW), List.of(
+                new TaxableObject(TaxKind.ASSET, TaxRules.objectKey("minecraft:the_nether", 400, 0),
+                        PAYER, CREATED, 6_408L, TaxableObject.Pricing.BELT),
+                new TaxableObject(TaxKind.ASSET, TaxRules.objectKey("minecraft:the_end", 0, 0),
+                        OTHER, CREATED, 0L, TaxableObject.Pricing.BELT)), POLICY);
+
+        assertEquals(200, principalOf(database, "minecraft:the_nether@400,0"),
+                "the ring is meaningless in the Nether, so the belt floor applies instead of the frontier cap");
+        assertEquals(200, principalOf(database, "minecraft:the_end@0,0"),
+                "the End is billed too, not left as a tax-free dimension");
+    }
+
+    @Test
     void anUnconfiguredPolicyIssuesNothing() throws Exception {
         Path database = temp.resolve("economy.db");
         SqliteTaxRepository repository = open(database, Clock.fixed(NOW, ZoneOffset.UTC));

@@ -90,30 +90,31 @@ public final class GuildSchema {
      */
     public static void apply(Connection connection) throws SQLException {
         CurrencySchema.apply(connection);
-        try (Statement statement = connection.createStatement()) {
-            statement.execute("CREATE TABLE IF NOT EXISTS " + VERSIONS_TABLE
-                    + " (module TEXT PRIMARY KEY, version INTEGER NOT NULL)");
-        }
-        int version = readVersion(connection);
-        if (version > CURRENT_VERSION) {
-            throw new SQLException("guild database schema version " + version
-                    + " is newer than this build supports (" + CURRENT_VERSION + ")");
-        }
-        if (version == CURRENT_VERSION) {
-            return;
-        }
-
+        // The transaction opens before the module version is read, for the same reason CurrencySchema does: on an
+        // empty database every economy module opens this file at once, and a read outside the write lock would let
+        // two of them both see version 0 and run the same CREATE TABLE. BEGIN IMMEDIATE serialises them.
         boolean autoCommit = connection.getAutoCommit();
         connection.setAutoCommit(false);
         try {
-            for (int target = version + 1; target <= CURRENT_VERSION; target++) {
-                try (Statement statement = connection.createStatement()) {
-                    for (String sql : migration(target)) {
-                        statement.execute(sql);
+            try (Statement statement = connection.createStatement()) {
+                statement.execute("CREATE TABLE IF NOT EXISTS " + VERSIONS_TABLE
+                        + " (module TEXT PRIMARY KEY, version INTEGER NOT NULL)");
+            }
+            int version = readVersion(connection);
+            if (version > CURRENT_VERSION) {
+                throw new SQLException("guild database schema version " + version
+                        + " is newer than this build supports (" + CURRENT_VERSION + ")");
+            }
+            if (version < CURRENT_VERSION) {
+                for (int target = version + 1; target <= CURRENT_VERSION; target++) {
+                    try (Statement statement = connection.createStatement()) {
+                        for (String sql : migration(target)) {
+                            statement.execute(sql);
+                        }
                     }
                 }
+                writeVersion(connection, CURRENT_VERSION);
             }
-            writeVersion(connection, CURRENT_VERSION);
             connection.commit();
         } catch (SQLException failure) {
             connection.rollback();

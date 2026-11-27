@@ -1,15 +1,24 @@
 package com.dave.nusacore.core.message;
 
 import com.dave.nusacore.core.quest.QuestDefinition;
+import com.dave.nusacore.core.quest.QuestItemReward;
+import com.dave.nusacore.core.quest.QuestObjective;
 import com.dave.nusacore.core.quest.QuestResult;
+import com.dave.nusacore.core.quest.QuestReward;
+import com.dave.nusacore.core.quest.QuestScope;
 
 import net.minecraft.network.chat.Component;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
 /**
- * Renders a {@link QuestResult} as player-facing text.
+ * Renders a {@link QuestResult} and a quest's details as player-facing text.
  *
  * <p>Every status has exactly one sentence, so a command does not build its own wording and a new status cannot ship
- * without text. The rendering lives here rather than on the enum so the enum stays free of Minecraft types.
+ * without text. The rendering lives here rather than on the enum so the enum stays free of Minecraft types, and every
+ * fragment it composes resolves through {@link MessageText} so the wording stays in one place.
  */
 public final class QuestText {
 
@@ -24,7 +33,7 @@ public final class QuestText {
             case DEFINED -> MessageText.component(Messages.QUEST_DEFINED, title);
             case DELETED -> MessageText.component(Messages.QUEST_DELETED);
             case PROGRESSED -> MessageText.component(Messages.QUEST_PROGRESSED, title, result.amount());
-            case COMPLETED -> MessageText.component(Messages.QUEST_COMPLETED, title);
+            case COMPLETED -> completed(result.quest());
             case ALREADY_REWARDED -> MessageText.component(Messages.QUEST_ALREADY_REWARDED, title);
             case ALREADY_COMPLETE -> MessageText.component(Messages.QUEST_ALREADY_COMPLETE, title);
             case NOT_READY -> MessageText.component("unavailable".equals(detail)
@@ -45,6 +54,66 @@ public final class QuestText {
 
     /** One line describing a definition in a list. */
     public static Component listEntry(QuestDefinition definition) {
-        return Messages.questListEntry(definition.title(), definition.target(), definition.scope().name());
+        return Messages.questListEntry(definition.title(), objectiveSummary(definition.objective()),
+                definition.target(), scopeLabel(definition.scope()));
+    }
+
+    /** The completion line, naming the quest and what it paid. */
+    public static Component completed(QuestDefinition definition) {
+        return Messages.questCompleted(definition.title(), rewardSummary(definition));
+    }
+
+    /** The transient progress line. The caller caps the figure at the target before showing it. */
+    public static Component progress(QuestDefinition definition, long progress) {
+        return Messages.questProgress(definition.title(), progress, definition.target());
+    }
+
+    /**
+     * What the quest pays, in the words a player reads.
+     *
+     * <p>A guild quest's Scrip and shared items belong to the eligible contributors as a pool, while its GP belongs to
+     * the guild, so those are labelled differently. A non-shared item is given to every eligible contributor, which is
+     * "each" rather than "shared".
+     */
+    public static String rewardSummary(QuestDefinition definition) {
+        QuestReward reward = definition.reward();
+        boolean guild = definition.guildScope();
+        List<String> parts = new ArrayList<>();
+        if (reward.points() > 0) {
+            parts.add(guild ? Messages.questRewardGp(reward.points())
+                    : Messages.questRewardPp(reward.points()));
+        }
+        if (reward.scrip() > 0) {
+            parts.add(guild ? Messages.questRewardScripShared(reward.scrip())
+                    : Messages.questRewardScrip(reward.scrip()));
+        }
+        for (QuestItemReward item : reward.items()) {
+            if (!guild) {
+                parts.add(Messages.questRewardItem(item.count(), item.itemId()));
+            } else if (reward.shareItems()) {
+                parts.add(Messages.questRewardItemShared(item.count(), item.itemId()));
+            } else {
+                parts.add(Messages.questRewardItemEach(item.count(), item.itemId()));
+            }
+        }
+        return parts.isEmpty() ? Messages.questRewardNothing()
+                : String.join(Messages.questRewardSeparator(), parts);
+    }
+
+    /** What the objective asks for, without the target. */
+    public static String objectiveSummary(QuestObjective objective) {
+        String subject = objective.subject();
+        return switch (objective.kind()) {
+            case BLOCK_BREAK -> subject.isEmpty() ? Messages.questObjectiveBreakAny()
+                    : Messages.questObjectiveBreak(subject);
+            case ENTITY_KILL -> subject.isEmpty() ? Messages.questObjectiveKillAny()
+                    : Messages.questObjectiveKill(subject);
+            case ADMIN -> Messages.questObjectiveAdmin();
+        };
+    }
+
+    /** The scope in the lower-case form the commands accept. */
+    public static String scopeLabel(QuestScope scope) {
+        return scope.name().toLowerCase(Locale.ROOT);
     }
 }

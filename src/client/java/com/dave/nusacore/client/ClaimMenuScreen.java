@@ -6,6 +6,9 @@ import com.dave.nusacore.core.claim.MenuAction;
 import com.dave.nusacore.core.claim.TrustedPermission;
 import com.dave.nusacore.core.message.ClaimMenuText;
 import com.dave.nusacore.core.message.MessageText;
+import com.dave.nusacore.core.message.PanelText;
+import com.dave.nusacore.core.panel.PanelAction;
+import com.dave.nusacore.core.panel.PanelPage;
 import com.dave.nusacore.core.ui.MenuInteractionState;
 import com.dave.nusacore.core.ui.MenuInteractionState.Form;
 import com.dave.nusacore.core.ui.MenuInteractionState.Location;
@@ -15,6 +18,20 @@ import com.dave.nusacore.network.ClaimMenuPayload;
 import com.dave.nusacore.network.ClaimMenuProtocol;
 import com.dave.nusacore.network.MenuActionRequest;
 import com.dave.nusacore.network.MenuActionResultPayload;
+import com.dave.nusacore.network.PanelActionResultPayload;
+import com.dave.nusacore.network.PanelPayload;
+
+import io.wispforest.owo.ui.component.Components;
+import io.wispforest.owo.ui.component.LabelComponent;
+import io.wispforest.owo.ui.container.Containers;
+import io.wispforest.owo.ui.container.FlowLayout;
+import io.wispforest.owo.ui.core.Color;
+import io.wispforest.owo.ui.core.Insets;
+import io.wispforest.owo.ui.core.OwoUIAdapter;
+import io.wispforest.owo.ui.core.Size;
+import io.wispforest.owo.ui.core.Sizing;
+import io.wispforest.owo.ui.core.VerticalAlignment;
+
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -41,28 +58,49 @@ import java.util.function.BooleanSupplier;
 
 import static com.dave.nusacore.client.MenuPalette.*;
 
-/** Native widgets on one stone work surface; the server owns every mutation and displayed land value. */
+/**
+ * Native widgets on one stone work surface; the server owns every mutation and displayed land value.
+ *
+ * <p>The content area is an owo-ui component tree, so a row's position is decided by the flow it sits in instead of by
+ * arithmetic on a running {@code y}. The frame — scrim, panel, navigation tabs, portrait, footer — is still drawn
+ * against {@link MenuLayout}, because those rects are the tested contract for where the screen's parts go.
+ *
+ * <p>Focus deliberately stays with the {@link Screen}: the interactive content is wrapped vanilla widgets, so Tab order,
+ * narration, and {@link EditBox} typing keep the behaviour they had before the port. owo owns layout and scrolling
+ * only, and the two never disagree because the wrapper reports each widget's position back to it.
+ */
 final class ClaimMenuScreen extends Screen {
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.forLanguageTag("id-ID"));
     private static final int BUTTON_HEIGHT = 22;
-    private enum Page { LAND, ACCESS }
+    /** A tall space used to measure the content's natural height; it is never the size the screen renders at. */
+    private static final int MEASURE_HEIGHT = 10_000;
     private enum Tone { NORMAL, PRIMARY, DANGER, SELECTED }
-    private record TextLine(FormattedCharSequence text, int x, int y, int color, float scale) { }
-    private record Plate(int x, int y, int width, int height) { }
-    private record ContentWidget(AbstractWidget widget, int y, BooleanSupplier enabled) { }
+    private record ContentWidget(AbstractWidget widget, BooleanSupplier enabled) { }
 
     private ClaimMenuPayload snapshot;
     private final MenuInteractionState state;
     private final long openedAt = System.nanoTime();
     private MenuLayout layout;
-    private Page page = Page.LAND;
+    private PanelPage page = PanelPage.CLAIMS;
     private int trustedPage;
     private int scroll;
     private int contentHeight;
+    private OwoUIAdapter<FlowLayout> content;
+    private FlowLayout contentRoot;
     private final List<AbstractWidget> chrome = new ArrayList<>();
     private final List<ContentWidget> contentWidgets = new ArrayList<>();
-    private final List<TextLine> lines = new ArrayList<>();
-    private final List<Plate> plates = new ArrayList<>();
+    private final PanelPages panelPages = new PanelPages();
+    private final PanelPages.Actions panelActions = new PanelPages.Actions() {
+        @Override public void panel(PanelAction action, String target) {
+            PanelClient.send(action, target);
+            panelPages.closeForm();
+            refresh(false);
+        }
+
+        @Override public void page(PanelPage next) {
+            select(next);
+        }
+    };
     private String feedback = "";
     private boolean feedbackFailure;
     private boolean modelFailed;
@@ -95,14 +133,34 @@ final class ClaimMenuScreen extends Screen {
         if (!result.isCurrentProtocol() || !state.acceptResult(result.menuId(), result.requestId(), result.success())) return;
         feedback = resultText(result);
         feedbackFailure = !result.success();
-        if (result.success() && page == Page.ACCESS && !snapshot.view().canReadTrusted()) page = Page.LAND;
+        if (result.success() && page == PanelPage.ACCESS && !snapshot.view().canReadTrusted()) page = PanelPage.LAND;
         refresh(false);
-        revealFeedback();
+        triggerImmediateNarration(false);
+    }
+
+    /** A page snapshot arrived: keep it and redraw the page it belongs to. */
+    void acceptPanel(PanelPayload payload) {
+        PanelClient.accept(payload);
+        if (payload.pageKind() != page) return;
+        refresh(false);
+        triggerImmediateNarration(false);
+    }
+
+    /** A panel action answered: the sentence goes to the strip, never into the page's content. */
+    void acceptPanelResult(PanelActionResultPayload result) {
+        feedback = PanelText.result(result.messageKey(), result.arguments().toArray())
+                .orElse(result.messageKey());
+        feedbackFailure = !result.success();
+        if (result.success()) panelPages.reset();
+        refresh(false);
         triggerImmediateNarration(false);
     }
 
     @Override protected void init() {
         layout = MenuLayout.at(width, height);
+        // Drawn controls carry their own action, so the page needs the screen's sink before the first frame.
+        panelPages.actions(panelActions);
+        buildContentAdapter();
         observeLocation();
         refresh(false);
     }
@@ -113,63 +171,84 @@ final class ClaimMenuScreen extends Screen {
             feedback = ClaimMenuText.TIMEOUT;
             feedbackFailure = true;
             refresh(false);
-            revealFeedback();
             triggerImmediateNarration(false);
         }
         syncWidgets();
     }
 
     @Override public boolean isPauseScreen() { return false; }
-    @Override public void removed() { ClaimMenuClient.close(menuId()); }
+
+    @Override public void removed() {
+        ClaimMenuClient.close(menuId());
+        PanelClient.close();
+        disposeContent();
+    }
 
     @Override public Component getNarrationMessage() {
-        ClaimMenuView v = view();
-        String details = v.status() == ClaimMenuView.Status.UNKNOWN ? "" : ClaimMenuText.OWNER + ": " + owner(v) + ". ";
-        if (v.status() != ClaimMenuView.Status.UNKNOWN && v.status() != ClaimMenuView.Status.WILDERNESS) {
-            details += ClaimMenuText.EXPIRY + ": " + ClaimMenuText.EXPIRY_UNSET + ". "
-                    + ClaimMenuText.CREATED + ": " + date(v.createdAtEpochSecond()) + ". ";
-        }
-        String form = switch (state.form()) {
-            case UNCLAIM -> ClaimMenuText.CONFIRM_UNCLAIM + " " + ClaimMenuText.CONFIRM_DETAIL;
-            case REMOVE_ADMIN -> ClaimMenuText.CONFIRM_ADMIN + " " + ClaimMenuText.CONFIRM_DETAIL;
-            case TRUST -> ClaimMenuText.ADD_PLAYER + ". " + ClaimMenuText.SCOPE_HELP;
-            case UNTRUST -> ClaimMenuText.REVOKE + ": "
-                    + (selectedEntry() == null ? ClaimMenuText.TARGET_GONE : selectedEntry().name());
-            default -> "";
-        };
-        return Component.literal(ClaimMenuText.TITLE + ". " + (page == Page.LAND ? ClaimMenuText.NAV_LAND : ClaimMenuText.NAV_TRUST)
-                + ". " + ClaimMenuText.status(v.status()) + ". " + ClaimMenuText.coordinates(v) + ". "
-                + currentDimension() + ". " + details + form + ". " + statusMessage() + " " + feedback);
+        // The menu narrates the page a player is on, not the land under them: the claim detail lives in the Klaim page.
+        return Component.literal(ClaimMenuText.TITLE + ". " + label(page) + ". " + statusMessage() + " " + feedback);
     }
 
     @Override protected Component getUsageNarration() {
         return Component.translatable("menu.nusacore.narration.navigation");
     }
 
+    private void buildContentAdapter() {
+        disposeContent();
+        content = OwoUIAdapter.createWithoutScreen(layout.content().x(), layout.content().y(),
+                layout.content().width(), layout.content().height(), (horizontal, vertical) -> {
+                    FlowLayout root = Containers.verticalFlow(horizontal, vertical);
+                    root.gap(3);
+                    return root;
+                });
+        contentRoot = content.rootComponent;
+        content.inflateAndMount();
+    }
+
+    private void disposeContent() {
+        if (content != null) {
+            content.dispose();
+            content = null;
+            contentRoot = null;
+        }
+    }
+
     private void refresh(boolean resetScroll) {
-        if (layout == null) return;
+        if (layout == null || contentRoot == null) return;
         String focusId = focusId(getFocused());
         clearFocus();
         clearWidgets();
         chrome.clear();
         contentWidgets.clear();
-        lines.clear();
-        plates.clear();
+        contentRoot.clearChildren();
         if (resetScroll) scroll = 0;
         addChrome("close", layout.close(), ClaimMenuText.CLOSE, Tone.NORMAL, this::onClose);
-        addChrome("land", layout.tab(0), ClaimMenuText.NAV_LAND,
-                page == Page.LAND ? Tone.SELECTED : Tone.NORMAL, () -> select(Page.LAND));
-        addChrome("access", layout.tab(1), ClaimMenuText.NAV_TRUST,
-                page == Page.ACCESS ? Tone.SELECTED : Tone.NORMAL, () -> select(Page.ACCESS));
+        // One rail row per page. The rail is the short list, not every enum value, so the row index is positional.
+        int railRow = 0;
+        for (PanelPage value : PanelPage.RAIL) {
+            addChrome("page-" + value.name().toLowerCase(java.util.Locale.ROOT), layout.tab(railRow++),
+                    label(value), page == value ? Tone.SELECTED : Tone.NORMAL, () -> select(value));
+        }
 
-        int bottom;
-        if (state.form() != Form.NONE) bottom = buildForm();
-        else if (page == Page.LAND) bottom = buildLand();
-        else bottom = buildAccess();
+        if (page.isPanel()) {
+            // Drawn straight onto the frame by PanelPages; the owo tree stays empty for these pages.
+            if (PanelClient.snapshot(page) == null) PanelClient.open(page);
+            if (panelPages.formOpen()) buildPanelForm();
+        } else if (state.form() != Form.NONE) {
+            buildForm();
+        } else if (page == PanelPage.LAND) {
+            buildLand();
+        } else {
+            buildAccess();
+        }
+
         String status = statusMessage();
-        if (!status.isEmpty()) bottom = paragraph(status, bottom + 10, SECONDARY);
-        if (!feedback.isEmpty()) bottom = paragraph(feedback, bottom + 8, feedbackFailure ? DANGER : INK);
-        contentHeight = bottom + 6;
+        if (!status.isEmpty() && !page.isPanel()) {
+            spacer(10);
+            contentRoot.child(paragraph(status, SECONDARY));
+        }
+
+        measureContent();
         scroll = Math.min(scroll, layout.scrollLimit(contentHeight));
         syncWidgets();
         AbstractWidget focus = allWidgets().stream().filter(w -> focusId.equals(focusId(w)) && w.active).findFirst().orElse(null);
@@ -179,168 +258,269 @@ final class ClaimMenuScreen extends Screen {
         }
     }
 
-    private int buildLand() {
+    /** The rail label for a page, from the panel's own copy so the menu never invents text. */
+    private static String label(PanelPage value) {
+        return switch (value) {
+            case LAND -> PanelText.PAGE_LAND;
+            case ACCESS -> PanelText.PAGE_ACCESS;
+            case CLAIMS -> PanelText.PAGE_CLAIMS;
+            case GUILD -> PanelText.PAGE_GUILD;
+            case QUEST -> PanelText.PAGE_QUEST;
+            case TAX -> PanelText.PAGE_TAX;
+        };
+    }
+
+    /**
+     * The inline text form a panel page asks for: a name, a guild name, or a description.
+     *
+     * <p>It is a vanilla {@link EditBox} so typing, selection and the IME behave exactly as they do everywhere else,
+     * and it is mounted into the chrome list because this screen draws its own widgets rather than letting
+     * {@code super.render} do it.
+     */
+    private void buildPanelForm() {
+        Rect content = layout.content();
+        int width = Math.min(240, content.width() - 16);
+        int height = 20;
+        int x = content.x() + (content.width() - width) / 2;
+        int y = content.y() + content.height() / 2 - height / 2;
+        EditBox field = new EditBox(font, x, y, width, height, Component.literal(panelPages.formLabel()));
+        field.setMaxLength(panelPages.formAction() == PanelAction.GUILD_DESCRIBE ? 128 : 24);
+        field.setValue(panelPages.formValue());
+        field.setResponder(panelPages::formValue);
+        chrome.add(addWidget(field));
+        setFocused(field);
+    }
+
+    private void confirmPanelForm() {
+        PanelAction action = panelPages.formAction();
+        String value = panelPages.formValue().trim();
+        String prefix = panelPages.formTarget();
+        panelPages.closeForm();
+        if (action == null || value.isEmpty()) {
+            refresh(true);
+            return;
+        }
+        PanelClient.send(action, prefix + value);
+        refresh(true);
+    }
+
+    /**
+     * Lays the tree out once at its natural height so the scroll limit and {@code reveal} have real numbers.
+     *
+     * <p>The adapter lays the tree out again on every frame with the real viewport; that pass produces the same
+     * positions because the width is the same and a vertical flow's height is its content.
+     */
+    private void measureContent() {
+        Size space = Size.of(layout.content().width(), MEASURE_HEIGHT);
+        contentRoot.inflate(space);
+        contentRoot.layout(space);
+        contentHeight = contentRoot.height() + 6;
+    }
+
+    private void buildLand() {
         ClaimMenuView v = view();
-        int y = heading(ClaimMenuText.status(v.status()), 0);
-        y = paragraph(ClaimMenuText.coordinates(v) + "  /  " + currentDimension(), y + 8, SECONDARY);
-        if (v.status() == ClaimMenuView.Status.UNKNOWN) return y;
-        y += 14;
-        int half = (bodyWidth() - 16) / 2;
-        int ownerHeight = keyValue(ClaimMenuText.OWNER, owner(v), 0, y, half);
-        int expiryHeight = v.status() == ClaimMenuView.Status.WILDERNESS ? 0
-                : keyValue(ClaimMenuText.EXPIRY, ClaimMenuText.EXPIRY_UNSET, half + 16, y, half);
-        y += Math.max(ownerHeight, expiryHeight) + 10;
+        contentRoot.child(new ScaledTextComponent(Component.literal(ClaimMenuText.status(v.status())), 1.5f, INK));
+        spacer(5);
+        contentRoot.child(paragraph(ClaimMenuText.coordinates(v) + "  /  " + currentDimension(), SECONDARY));
+        if (v.status() == ClaimMenuView.Status.UNKNOWN) return;
+
+        spacer(6);
+        FlowLayout facts = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
+        facts.gap(16);
+        facts.child(keyValue(ClaimMenuText.OWNER, owner(v)));
         if (v.status() != ClaimMenuView.Status.WILDERNESS) {
-            y = paragraph(ClaimMenuText.CREATED + ": " + date(v.createdAtEpochSecond()) + " (UTC)", y, SECONDARY);
+            facts.child(keyValue(ClaimMenuText.EXPIRY, ClaimMenuText.EXPIRY_UNSET));
+        }
+        contentRoot.child(facts);
+
+        if (v.status() != ClaimMenuView.Status.WILDERNESS) {
+            contentRoot.child(paragraph(ClaimMenuText.CREATED + ": " + date(v.createdAtEpochSecond()) + " (UTC)", SECONDARY));
         }
         if (v.status() == ClaimMenuView.Status.OTHER && !v.viewerScopes().isEmpty()) {
-            y = paragraph(ClaimMenuText.HUD_ACCESS_A + scopes(v.viewerScopes()), y + 8, INK);
+            contentRoot.child(paragraph(ClaimMenuText.HUD_ACCESS_A + scopes(v.viewerScopes()), INK));
         }
-        y += 14;
+
+        spacer(8);
         if (allowed(MenuAction.CLAIM)) {
-            button("claim", 0, y, Math.min(bodyWidth(), 154), ClaimMenuText.CLAIM, Tone.PRIMARY,
-                    () -> send(MenuAction.CLAIM, "", 0), () -> canSend(MenuAction.CLAIM));
-            y += 30;
-            y = commandHint(ClaimMenuText.HINT_CLAIM_CMD, y) + 8;
+            contentRoot.child(wrapButton("claim", Math.min(bodyWidth(), 154), ClaimMenuText.CLAIM, Tone.PRIMARY,
+                    () -> send(MenuAction.CLAIM, "", 0), () -> canSend(MenuAction.CLAIM)));
+            contentRoot.child(commandHint(ClaimMenuText.HINT_CLAIM_CMD));
         } else if (allowed(MenuAction.TRUST) || allowed(MenuAction.UNTRUST)) {
             int first = Math.min(154, (bodyWidth() - 8) / 2);
-            button("manage", 0, y, first, ClaimMenuText.MANAGE_ACCESS, Tone.PRIMARY,
-                    () -> select(Page.ACCESS), () -> !state.pending());
+            FlowLayout row = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
+            row.gap(8);
+            row.child(wrapButton("manage", first, ClaimMenuText.MANAGE_ACCESS, Tone.PRIMARY,
+                    () -> select(PanelPage.ACCESS), () -> !state.pending()));
             if (allowed(MenuAction.UNCLAIM)) {
-                button("unclaim", first + 8, y, bodyWidth() - first - 8, ClaimMenuText.UNCLAIM, Tone.DANGER,
-                        () -> openForm(Form.UNCLAIM, ""), () -> canSend(MenuAction.UNCLAIM));
+                row.child(wrapButton("unclaim", bodyWidth() - first - 8, ClaimMenuText.UNCLAIM, Tone.DANGER,
+                        () -> openForm(Form.UNCLAIM, ""), () -> canSend(MenuAction.UNCLAIM)));
             }
-            y += 30;
-            y = commandHint(ClaimMenuText.TRUST_COMMAND_HINT
-                    + (allowed(MenuAction.UNCLAIM) ? "  |  " + ClaimMenuText.HINT_UNCLAIM_CMD : ""), y);
-            y += 8;
+            contentRoot.child(row);
+            contentRoot.child(commandHint(ClaimMenuText.TRUST_COMMAND_HINT
+                    + (allowed(MenuAction.UNCLAIM) ? "  |  " + ClaimMenuText.HINT_UNCLAIM_CMD : "")));
         } else if (allowed(MenuAction.UNCLAIM) || allowed(MenuAction.REMOVE_ADMIN)) {
             boolean admin = allowed(MenuAction.REMOVE_ADMIN);
             MenuAction action = admin ? MenuAction.REMOVE_ADMIN : MenuAction.UNCLAIM;
-            button("remove", 0, y, Math.min(bodyWidth(), 180), admin ? ClaimMenuText.REMOVE_ADMIN : ClaimMenuText.UNCLAIM,
-                    Tone.DANGER, () -> openForm(admin ? Form.REMOVE_ADMIN : Form.UNCLAIM, ""), () -> canSend(action));
-            y += 30;
-            y = commandHint(admin ? ClaimMenuText.HINT_ADMIN_REMOVE_CMD : ClaimMenuText.HINT_UNCLAIM_CMD, y) + 8;
+            contentRoot.child(wrapButton("remove", Math.min(bodyWidth(), 180),
+                    admin ? ClaimMenuText.REMOVE_ADMIN : ClaimMenuText.UNCLAIM, Tone.DANGER,
+                    () -> openForm(admin ? Form.REMOVE_ADMIN : Form.UNCLAIM, ""), () -> canSend(action)));
+            contentRoot.child(commandHint(admin ? ClaimMenuText.HINT_ADMIN_REMOVE_CMD : ClaimMenuText.HINT_UNCLAIM_CMD));
         } else if (v.status() != ClaimMenuView.Status.UNKNOWN) {
-            y = paragraph(v.status() == ClaimMenuView.Status.ADMIN ? ClaimMenuText.HINT_ADMIN : ClaimMenuText.ACTION_DENIED, y, SECONDARY) + 8;
+            contentRoot.child(paragraph(v.status() == ClaimMenuView.Status.ADMIN
+                    ? ClaimMenuText.HINT_ADMIN : ClaimMenuText.ACTION_DENIED, SECONDARY));
         }
         if (v.status() != ClaimMenuView.Status.UNKNOWN) {
-            y = paragraph(ClaimMenuText.CLAIM_SLOT + ": " + ClaimMenuText.claimSlot(v.ownedClaimCount(), 1)
-                    + " " + ClaimMenuText.FREE_CHUNKS, y, SECONDARY);
+            contentRoot.child(paragraph(ClaimMenuText.CLAIM_SLOT + ": " + ClaimMenuText.claimSlot(v.ownedClaimCount(), 1)
+                    + " " + ClaimMenuText.FREE_CHUNKS, SECONDARY));
         }
-        return y;
     }
 
-    private int buildAccess() {
+    private void buildAccess() {
         ClaimMenuView v = view();
-        int y = heading(ClaimMenuText.TRUSTED, 0) + 10;
-        if (v.status() == ClaimMenuView.Status.UNKNOWN) return paragraph(ClaimMenuText.TRUSTED_WAITING, y, SECONDARY);
-        if (!v.canReadTrusted()) return paragraph(ClaimMenuText.TRUSTED_OWNER_ONLY, y, SECONDARY);
+        contentRoot.child(new ScaledTextComponent(Component.literal(ClaimMenuText.TRUSTED), 1.5f, INK));
+        spacer(5);
+        if (v.status() == ClaimMenuView.Status.UNKNOWN) {
+            contentRoot.child(paragraph(ClaimMenuText.TRUSTED_WAITING, SECONDARY));
+            return;
+        }
+        if (!v.canReadTrusted()) {
+            contentRoot.child(paragraph(ClaimMenuText.TRUSTED_OWNER_ONLY, SECONDARY));
+            return;
+        }
         if (allowed(MenuAction.TRUST)) {
-            button("add", 0, y, Math.min(bodyWidth(), 150), ClaimMenuText.ADD_PLAYER, Tone.PRIMARY,
-                    () -> openForm(Form.TRUST, ""), () -> canSend(MenuAction.TRUST));
-            y += 32;
-            y = commandHint(ClaimMenuText.TRUST_COMMAND_HINT, y) + 8;
+            contentRoot.child(wrapButton("add", Math.min(bodyWidth(), 150), ClaimMenuText.ADD_PLAYER, Tone.PRIMARY,
+                    () -> openForm(Form.TRUST, ""), () -> canSend(MenuAction.TRUST)));
+            contentRoot.child(commandHint(ClaimMenuText.TRUST_COMMAND_HINT));
         }
         if (allowed(MenuAction.UNTRUST) && !v.trusted().isEmpty()) {
-            y = commandHint(ClaimMenuText.HINT_UNTRUST_CMD, y) + 8;
+            contentRoot.child(commandHint(ClaimMenuText.HINT_UNTRUST_CMD));
         }
-        if (v.trusted().isEmpty()) return paragraph(ClaimMenuText.NO_TRUSTED, y, SECONDARY);
+        if (v.trusted().isEmpty()) {
+            contentRoot.child(paragraph(ClaimMenuText.NO_TRUSTED, SECONDARY));
+            return;
+        }
         int pageSize = layout.trustedPageSize();
         int pages = (v.trusted().size() + pageSize - 1) / pageSize;
         trustedPage = Math.min(trustedPage, pages - 1);
         int start = trustedPage * pageSize;
+        spacer(4);
         for (int i = start; i < Math.min(start + pageSize, v.trusted().size()); i++) {
             ClaimMenuView.TrustedEntry entry = v.trusted().get(i);
-            int actionWidth = 88;
-            int nameWidth = bodyWidth() - (allowed(MenuAction.UNTRUST) ? actionWidth + 8 : 0);
-            text(trim(entry.name(), nameWidth), 0, y + 2, INK, 1);
-            text(entry.online() ? ClaimMenuText.ONLINE : ClaimMenuText.OFFLINE, 0, y + 14, SECONDARY, 1);
+            FlowLayout row = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
+            row.gap(8);
+            FlowLayout identity = Containers.verticalFlow(Sizing.expand(), Sizing.content());
+            identity.gap(1);
+            identity.child(paragraph(entry.name(), INK));
+            identity.child(paragraph(entry.online() ? ClaimMenuText.ONLINE : ClaimMenuText.OFFLINE, SECONDARY));
+            identity.child(badges(entry.scopes()));
+            row.child(identity);
             if (allowed(MenuAction.UNTRUST)) {
-                var revoke = button("revoke-" + entry.playerId(), bodyWidth() - actionWidth, y, actionWidth,
-                        ClaimMenuText.REVOKE, Tone.NORMAL, () -> openForm(Form.UNTRUST, entry.playerId().toString()),
-                        () -> canSend(MenuAction.UNTRUST));
+                VanillaButton revoke = new VanillaButton("revoke-" + entry.playerId(), 0, 0, 88, BUTTON_HEIGHT,
+                        ClaimMenuText.REVOKE, Tone.NORMAL,
+                        () -> openForm(Form.UNTRUST, entry.playerId().toString()));
                 revoke.narration = Component.literal(ClaimMenuText.REVOKE + ": " + entry.name() + ". " + scopes(entry.scopes()));
                 revoke.setTooltip(Tooltip.create(Component.literal(entry.name() + "\n" + entry.playerId())));
+                addContent(revoke, () -> canSend(MenuAction.UNTRUST));
+                row.child(Components.wrapVanillaWidget(revoke));
             }
-            y = badges(entry.scopes(), y + 27) + 10;
+            contentRoot.child(row);
+            spacer(6);
         }
         if (pages > 1) {
             int buttonWidth = Math.min(100, (bodyWidth() - 56) / 2);
-            button("previous", 0, y, buttonWidth, ClaimMenuText.PREVIOUS, Tone.NORMAL,
-                    () -> changeTrustedPage(-1), () -> trustedPage > 0 && !state.pending());
-            button("next", bodyWidth() - buttonWidth, y, buttonWidth, ClaimMenuText.NEXT, Tone.NORMAL,
-                    () -> changeTrustedPage(1), () -> trustedPage + 1 < pages && !state.pending());
-            text((trustedPage + 1) + " / " + pages, buttonWidth + 8, y + 7, SECONDARY, 1);
-            y += 30;
+            FlowLayout nav = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
+            nav.gap(8);
+            nav.verticalAlignment(VerticalAlignment.CENTER);
+            nav.child(wrapButton("previous", buttonWidth, ClaimMenuText.PREVIOUS, Tone.NORMAL,
+                    () -> changeTrustedPage(-1), () -> trustedPage > 0 && !state.pending()));
+            nav.child(wrapButton("next", buttonWidth, ClaimMenuText.NEXT, Tone.NORMAL,
+                    () -> changeTrustedPage(1), () -> trustedPage + 1 < pages && !state.pending()));
+            LabelComponent counter = Components.label(Component.literal((trustedPage + 1) + " / " + pages));
+            counter.color(Color.ofArgb(SECONDARY));
+            counter.horizontalSizing(Sizing.expand());
+            counter.verticalTextAlignment(VerticalAlignment.CENTER);
+            nav.child(counter);
+            contentRoot.child(nav);
         }
-        return y;
     }
 
-    private int buildForm() {
+    private void buildForm() {
         Form form = state.form();
         if (form == Form.UNCLAIM || form == Form.REMOVE_ADMIN) {
-            int y = heading(form == Form.REMOVE_ADMIN ? ClaimMenuText.CONFIRM_ADMIN : ClaimMenuText.CONFIRM_UNCLAIM, 0);
-            y = paragraph(ClaimMenuText.coordinates(view()) + " / " + currentDimension(), y + 10, SECONDARY);
-            y = paragraph(ClaimMenuText.CONFIRM_DETAIL, y + 12, INK) + 14;
+            contentRoot.child(new ScaledTextComponent(Component.literal(form == Form.REMOVE_ADMIN
+                    ? ClaimMenuText.CONFIRM_ADMIN : ClaimMenuText.CONFIRM_UNCLAIM), 1.5f, INK));
+            spacer(6);
+            contentRoot.child(paragraph(ClaimMenuText.coordinates(view()) + " / " + currentDimension(), SECONDARY));
+            spacer(4);
+            contentRoot.child(paragraph(ClaimMenuText.CONFIRM_DETAIL, INK));
+            spacer(10);
             int half = (bodyWidth() - 8) / 2;
-            button("cancel", 0, y, half, ClaimMenuText.CANCEL, Tone.NORMAL, this::cancelForm, () -> !state.pending());
+            FlowLayout row = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
+            row.gap(8);
+            row.child(wrapButton("cancel", half, ClaimMenuText.CANCEL, Tone.NORMAL,
+                    this::cancelForm, () -> !state.pending()));
             MenuAction action = formAction();
-            button("confirm", half + 8, y, bodyWidth() - half - 8,
+            row.child(wrapButton("confirm", bodyWidth() - half - 8,
                     form == Form.REMOVE_ADMIN ? ClaimMenuText.REMOVE_ADMIN : ClaimMenuText.UNCLAIM,
-                    Tone.DANGER, () -> send(action, "", 0), () -> canSend(action));
-            return commandHint(form == Form.REMOVE_ADMIN ? ClaimMenuText.HINT_ADMIN_REMOVE_CMD : ClaimMenuText.HINT_UNCLAIM_CMD, y + 30);
+                    Tone.DANGER, () -> send(action, "", 0), () -> canSend(action)));
+            contentRoot.child(row);
+            contentRoot.child(commandHint(form == Form.REMOVE_ADMIN
+                    ? ClaimMenuText.HINT_ADMIN_REMOVE_CMD : ClaimMenuText.HINT_UNCLAIM_CMD));
+            return;
         }
+
         boolean trust = form == Form.TRUST;
-        int y = heading(trust ? ClaimMenuText.ADD_PLAYER : ClaimMenuText.REVOKE, 0) + 10;
+        contentRoot.child(new ScaledTextComponent(Component.literal(trust
+                ? ClaimMenuText.ADD_PLAYER : ClaimMenuText.REVOKE), 1.5f, INK));
+        spacer(5);
         if (trust) {
-            text(ClaimMenuText.USERNAME, 0, y, SECONDARY, 1);
-            y += 14;
-            UsernameBox field = new UsernameBox(layout.content().x(), layout.content().y() + y, bodyWidth());
+            contentRoot.child(paragraph(ClaimMenuText.USERNAME, SECONDARY));
+            UsernameBox field = new UsernameBox(0, 0, bodyWidth());
             field.setMaxLength(16);
             field.setFilter(value -> value.matches("[A-Za-z0-9_]*"));
             field.setValue(state.target());
             field.setResponder(value -> { state.target(value); syncWidgets(); });
-            addContent(field, y, () -> canSend(MenuAction.TRUST));
-            y += 32;
+            addContent(field, () -> canSend(MenuAction.TRUST));
+            contentRoot.child(Components.wrapVanillaWidget(field));
         } else {
             ClaimMenuView.TrustedEntry entry = selectedEntry();
-            y = paragraph(entry == null ? ClaimMenuText.TARGET_GONE : entry.name(), y, INK);
-            if (entry != null) y = badges(entry.scopes(), y + 6);
-            y += 10;
+            contentRoot.child(paragraph(entry == null ? ClaimMenuText.TARGET_GONE : entry.name(), INK));
+            if (entry != null) contentRoot.child(badges(entry.scopes()));
         }
-        y = paragraph(ClaimMenuText.SCOPE_HELP, y, SECONDARY) + 10;
-        int x = 0;
+        spacer(6);
+        contentRoot.child(paragraph(ClaimMenuText.SCOPE_HELP, SECONDARY));
+        spacer(6);
+        FlowLayout scopes = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
+        scopes.gap(6);
         for (TrustedPermission permission : TrustedPermission.values()) {
             int bit = 1 << permission.ordinal();
             String label = scopeChoice(permission);
             int buttonWidth = font.width("[x] " + permission.token()) + 14;
-            if (x + buttonWidth > bodyWidth() && x > 0) { x = 0; y += 28; }
-            int atY = y;
-            VanillaButton scope = button("scope-" + permission.token(), x, atY, buttonWidth, label, Tone.NORMAL,
-                    () -> { state.toggleScope(bit); refresh(false); }, () -> canSend(formAction()));
+            VanillaButton scope = new VanillaButton("scope-" + permission.token(), 0, 0, buttonWidth, BUTTON_HEIGHT,
+                    label, Tone.NORMAL, () -> { state.toggleScope(bit); refresh(false); });
             scope.narration = Component.literal(permission.token() + ": "
                     + ((state.scopeMask() & bit) != 0 ? ClaimMenuText.SELECTED : ClaimMenuText.NOT_SELECTED));
-            x += buttonWidth + 6;
+            addContent(scope, () -> canSend(formAction()));
+            scopes.child(Components.wrapVanillaWidget(scope));
         }
-        y += 34;
+        contentRoot.child(scopes);
+        spacer(6);
         if (trust) {
-            button("save", 0, y, Math.min(bodyWidth(), 160), ClaimMenuText.SAVE_TRUST, Tone.PRIMARY,
+            contentRoot.child(wrapButton("save", Math.min(bodyWidth(), 160), ClaimMenuText.SAVE_TRUST, Tone.PRIMARY,
                     () -> send(MenuAction.TRUST, state.target(), state.scopeMask()),
-                    () -> canSend(MenuAction.TRUST) && state.target().matches("[A-Za-z0-9_]{1,16}") && state.scopeMask() != 0);
-            y += 30;
+                    () -> canSend(MenuAction.TRUST) && state.target().matches("[A-Za-z0-9_]{1,16}") && state.scopeMask() != 0));
         } else {
-            button("revoke-selected", 0, y, Math.min(bodyWidth(), 174), ClaimMenuText.REVOKE_SELECTED, Tone.PRIMARY,
+            contentRoot.child(wrapButton("revoke-selected", Math.min(bodyWidth(), 174),
+                    ClaimMenuText.REVOKE_SELECTED, Tone.PRIMARY,
                     () -> send(MenuAction.UNTRUST, state.target(), state.scopeMask()),
-                    () -> canSend(MenuAction.UNTRUST) && selectedEntry() != null && state.scopeMask() != 0);
-            y += 28;
-            button("revoke-all", 0, y, Math.min(bodyWidth(), 174), ClaimMenuText.REVOKE_ALL, Tone.DANGER,
+                    () -> canSend(MenuAction.UNTRUST) && selectedEntry() != null && state.scopeMask() != 0));
+            contentRoot.child(wrapButton("revoke-all", Math.min(bodyWidth(), 174), ClaimMenuText.REVOKE_ALL, Tone.DANGER,
                     () -> send(MenuAction.UNTRUST, state.target(), 0),
-                    () -> canSend(MenuAction.UNTRUST) && selectedEntry() != null);
-            y += 28;
+                    () -> canSend(MenuAction.UNTRUST) && selectedEntry() != null));
         }
-        button("cancel", 0, y, 90, ClaimMenuText.CANCEL, Tone.NORMAL, this::cancelForm, () -> !state.pending());
-        return commandHint(trust ? ClaimMenuText.TRUST_COMMAND_HINT : ClaimMenuText.HINT_UNTRUST_CMD, y + 28);
+        contentRoot.child(wrapButton("cancel", 90, ClaimMenuText.CANCEL, Tone.NORMAL,
+                this::cancelForm, () -> !state.pending()));
+        contentRoot.child(commandHint(trust ? ClaimMenuText.TRUST_COMMAND_HINT : ClaimMenuText.HINT_UNTRUST_CMD));
     }
 
     private void send(MenuAction action, String target, int mask) {
@@ -364,7 +544,6 @@ final class ClaimMenuScreen extends Screen {
             feedbackFailure = true;
         }
         refresh(false);
-        revealFeedback();
         triggerImmediateNarration(false);
     }
 
@@ -385,11 +564,13 @@ final class ClaimMenuScreen extends Screen {
     // A result belongs to the screen it answered; moving to another view clears it so it is not read as new.
     private void cancelForm() { state.clearForm(); feedback = ""; refresh(true); }
 
-    private void select(Page next) {
+    private void select(PanelPage next) {
         if (state.pending()) return;
         state.clearForm();
+        panelPages.closeForm();
         if (next != page) feedback = "";
         page = next;
+        if (next.isPanel()) PanelClient.open(next);
         refresh(true);
     }
 
@@ -477,12 +658,22 @@ final class ClaimMenuScreen extends Screen {
         border(g, panel.x(), panel.y(), panel.width(), panel.height(), BORDER);
         g.fill(panel.x() + 1, panel.y() + 1, panel.right() - 1, panel.y() + 2, HIGHLIGHT);
         g.fill(panel.x() + 1, panel.y() + 1, panel.x() + 2, panel.bottom() - 1, HIGHLIGHT);
-        g.drawString(font, ClaimMenuText.TITLE, layout.navigation().x(), panel.y() + 19, INK, false);
-        drawSoon(g, layout.tab(2), ClaimMenuText.NAV_GUILD);
-        drawSoon(g, layout.tab(3), ClaimMenuText.NAV_QUEST);
+        g.drawString(font, ClaimMenuText.TITLE, layout.rail().x(), panel.y() + 19, INK, false);
+        if (page.isPanel()) {
+            if (!PanelClient.supported()) {
+                // An older server: say so instead of sending a payload it would close the connection over.
+                panelPages.message(g, font, layout, PanelText.UNSUPPORTED, DANGER);
+            } else {
+                panelPages.draw(g, font, layout, PanelClient.snapshot(page), mouseX, mouseY - offset);
+                if (panelPages.formOpen()) drawPanelFormBackdrop(g);
+            }
+        } else {
+            drawContent(g, mouseX, mouseY - offset, delta);
+        }
+        // Chrome last, so the rail and an open text field sit above whatever the page drew.
         for (AbstractWidget widget : chrome) widget.render(g, mouseX, mouseY - offset, delta);
         drawPortrait(g, mouseX, mouseY - offset);
-        drawContent(g, mouseX, mouseY - offset, delta);
+        drawStrip(g);
         String footer = layout.panel().width() >= 420
                 ? ClaimMenuText.FOOTER_WIDE : ClaimMenuText.FOOTER_COMPACT;
         g.drawString(font, trim(footer, layout.footer().width()), layout.footer().x(), layout.footer().y(), SECONDARY, false);
@@ -490,14 +681,36 @@ final class ClaimMenuScreen extends Screen {
         g.pose().popPose();
     }
 
-    private void drawSoon(GuiGraphics g, Rect r, String name) {
-        // Guild and Quest are module labels, not dead navigation widgets.
-        String label = name + " (" + ClaimMenuText.SOON + ")";
-        if (font.width(label) <= r.width()) {
-            g.drawString(font, label, r.x() + (r.width() - font.width(label)) / 2, r.y() + 8, SECONDARY, false);
-        } else {
-            g.drawString(font, name, r.x() + (r.width() - font.width(name)) / 2, r.y() + 2, SECONDARY, false);
-            g.drawString(font, ClaimMenuText.SOON, r.x() + (r.width() - font.width(ClaimMenuText.SOON)) / 2, r.y() + 13, SECONDARY, false);
+    /** The panel behind an open text field, with its label and the two keys that end it. */
+    private void drawPanelFormBackdrop(GuiGraphics g) {
+        Rect content = layout.content();
+        int width = Math.min(240, content.width() - 16);
+        int height = 20;
+        int x = content.x() + (content.width() - width) / 2;
+        int y = content.y() + content.height() / 2 - height / 2;
+        g.fill(content.x(), content.y(), content.right(), content.bottom(), 0xB0D0D1C9);
+        g.fill(x - 4, y - 20, x + width + 4, y + height + 16, PANEL);
+        border(g, x - 4, y - 20, width + 8, height + 36, BORDER);
+        g.drawString(font, trim(panelPages.formLabel(), width), x, y - 15, INK, false);
+        g.drawString(font, PanelText.FORM_HINT, x, y + height + 3, SECONDARY, false);
+    }
+
+    /**
+     * The fixed message strip. A result, a refusal and the sync state all land here, so nothing a player reads ever
+     * pushes the page they are looking at.
+     */
+    private void drawStrip(GuiGraphics g) {
+        Rect strip = layout.strip();
+        g.fill(strip.x(), strip.y(), strip.right(), strip.bottom(), INSET);
+        border(g, strip.x(), strip.y(), strip.width(), strip.height(), BORDER);
+        String message = !feedback.isEmpty() ? feedback : statusMessage();
+        int colour = !feedback.isEmpty() && feedbackFailure ? DANGER : INK;
+        if (message.isEmpty()) message = ClaimMenuText.FOOT_SELECT;
+        int y = strip.y() + 3;
+        for (FormattedCharSequence line : font.split(Component.literal(message), strip.width() - 8)) {
+            if (y + font.lineHeight > strip.bottom() - 1) break;
+            g.drawString(font, line, strip.x() + 4, y, colour, false);
+            y += font.lineHeight + 1;
         }
     }
 
@@ -507,8 +720,14 @@ final class ClaimMenuScreen extends Screen {
         g.fill(r.x(), r.y(), r.right(), r.bottom(), PORTRAIT);
         if (!modelFailed && minecraft.player != null) {
             try {
-                InventoryScreen.renderEntityInInventoryFollowsMouse(g, r.x() + 4, r.y() + 8, r.right() - 4, r.bottom() - 28,
-                        Math.min((int) ((r.height() - 40) * 0.5f), r.width() / 2), 0.0625f, mouseX, mouseY, minecraft.player);
+                // The card is short, so the model gets its own box above the name and a scale taken from that box.
+                // A scale derived from the whole card height was two pixels here, which is why the figure vanished.
+                int boxTop = r.y() + 2;
+                int boxBottom = r.bottom() - 15;
+                int boxHeight = Math.max(8, boxBottom - boxTop);
+                int scale = Math.max(6, Math.min(r.width() / 2, (int) (boxHeight * 0.43f)));
+                InventoryScreen.renderEntityInInventoryFollowsMouse(g, r.x() + 4, boxTop, r.right() - 4, boxBottom,
+                        scale, 0.0625f, mouseX, mouseY, minecraft.player);
             } catch (RuntimeException failure) {
                 modelFailed = true;
                 LoggerFactory.getLogger("nusacore").warn("Unable to render menu player portrait", failure);
@@ -530,15 +749,7 @@ final class ClaimMenuScreen extends Screen {
     private void drawContent(GuiGraphics g, int mouseX, int mouseY, float delta) {
         Rect r = layout.content();
         g.enableScissor(r.x(), r.y(), r.right(), r.bottom());
-        for (Plate p : plates) g.fill(r.x() + p.x, r.y() + p.y - scroll, r.x() + p.x + p.width, r.y() + p.y + p.height - scroll, INSET);
-        for (TextLine line : lines) {
-            g.pose().pushPose();
-            g.pose().translate(r.x() + line.x, r.y() + line.y - scroll, 0);
-            g.pose().scale(line.scale, line.scale, line.scale);
-            g.drawString(font, line.text, 0, 0, line.color, false);
-            g.pose().popPose();
-        }
-        for (ContentWidget item : contentWidgets) item.widget.render(g, mouseX, mouseY, delta);
+        if (content != null) content.render(g, mouseX, mouseY, delta);
         g.disableScissor();
         int limit = layout.scrollLimit(contentHeight);
         if (limit > 0) {
@@ -550,6 +761,17 @@ final class ClaimMenuScreen extends Screen {
     }
 
     @Override public boolean keyPressed(int key, int scancode, int modifiers) {
+        if (panelPages.formOpen()) {
+            if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) {
+                confirmPanelForm();
+                return true;
+            }
+            if (key == GLFW.GLFW_KEY_ESCAPE) {
+                panelPages.closeForm();
+                refresh(true);
+                return true;
+            }
+        }
         if (key == GLFW.GLFW_KEY_ESCAPE && state.form() != Form.NONE && !state.pending()) {
             cancelForm();
             return true;
@@ -580,14 +802,27 @@ final class ClaimMenuScreen extends Screen {
             if (children().contains(widget)) setFocused(widget);
             return true;
         }
-        if (layout.content().contains(mouseX, mouseY)) {
-            for (ContentWidget item : List.copyOf(contentWidgets)) if (item.widget.mouseClicked(mouseX, mouseY, button)) {
-                if (children().contains(item.widget)) {
-                    setFocused(item.widget);
-                    setDragging(true);
+        if (page.isPanel()) {
+            // A panel page draws itself, so its clicks are hit-tested against what was drawn, not recomputed.
+            return panelPages.click(mouseX, mouseY) || layout.panel().contains(mouseX, mouseY);
+        }
+        if (layout.content().contains(mouseX, mouseY) && content != null) {
+            if (!content.mouseClicked(mouseX, mouseY, button)) return false;
+            // owo forwards the click; the Screen still owns focus, so find the widget the click landed on.
+            double localX = mouseX - content.x();
+            double localY = mouseY - content.y();
+            for (ContentWidget item : contentWidgets) {
+                AbstractWidget widget = item.widget;
+                if (localX >= widget.getX() && localX < widget.getRight()
+                        && localY >= widget.getY() && localY < widget.getBottom()) {
+                    if (children().contains(widget)) {
+                        setFocused(widget);
+                        setDragging(widget instanceof EditBox);
+                    }
+                    break;
                 }
-                return true;
             }
+            return true;
         }
         return false;
     }
@@ -606,27 +841,29 @@ final class ClaimMenuScreen extends Screen {
     }
 
     private void revealFeedback() {
-        scroll = layout.scrollLimit(contentHeight);
-        syncWidgets();
+        // Feedback lives in the strip now, so there is nothing to scroll to. Kept as a no-op name for the call sites
+        // that still say "make the answer visible"; the strip is always visible.
     }
 
     private void reveal(AbstractWidget widget) {
         for (ContentWidget item : contentWidgets) if (item.widget == widget) {
-            scroll = layout.reveal(scroll, item.y - 2, item.y + item.widget.getHeight() + 2, contentHeight);
+            scroll = layout.reveal(scroll, widget.getY() - 2, widget.getY() + widget.getHeight() + 2, contentHeight);
             syncWidgets();
             break;
         }
     }
 
     private void syncWidgets() {
-        if (layout == null) return;
+        if (layout == null || content == null) return;
         for (AbstractWidget widget : chrome) if (widget instanceof VanillaButton b && !b.id.equals("close")) b.active = !state.pending();
         for (ContentWidget item : contentWidgets) {
-            item.widget.setY(layout.content().y() + item.y - scroll);
             item.widget.active = item.enabled.getAsBoolean();
-            item.widget.visible = item.widget.getBottom() > layout.content().y() && item.widget.getY() < layout.content().bottom();
             if (item.widget instanceof EditBox field) field.setEditable(item.widget.active);
         }
+        // The scroll offset moves the whole viewport rather than each widget, so a wrapped widget's own y stays the
+        // content coordinate that reveal and the scroll limit are expressed in.
+        content.moveAndResize(layout.content().x(), layout.content().y() - scroll,
+                layout.content().width(), layout.content().height());
     }
 
     private VanillaButton addChrome(String id, Rect rect, String label, Tone tone, Runnable action) {
@@ -635,14 +872,16 @@ final class ClaimMenuScreen extends Screen {
         return widget;
     }
 
-    private VanillaButton button(String id, int x, int y, int width, String label, Tone tone, Runnable action, BooleanSupplier enabled) {
-        VanillaButton widget = new VanillaButton(id, layout.content().x() + x, layout.content().y() + y, width, BUTTON_HEIGHT, label, tone, action);
-        addContent(widget, y, enabled);
-        return widget;
+    /** Builds a content button and mounts it in the tree; the wrapper reports its position back to the widget. */
+    private io.wispforest.owo.ui.core.Component wrapButton(String id, int width, String label, Tone tone,
+            Runnable action, BooleanSupplier enabled) {
+        VanillaButton widget = new VanillaButton(id, 0, 0, width, BUTTON_HEIGHT, label, tone, action);
+        addContent(widget, enabled);
+        return Components.wrapVanillaWidget(widget);
     }
 
-    private void addContent(AbstractWidget widget, int y, BooleanSupplier enabled) {
-        contentWidgets.add(new ContentWidget(addWidget(widget), y, enabled));
+    private void addContent(AbstractWidget widget, BooleanSupplier enabled) {
+        contentWidgets.add(new ContentWidget(widget, enabled));
     }
 
     private List<AbstractWidget> allWidgets() {
@@ -653,56 +892,51 @@ final class ClaimMenuScreen extends Screen {
 
     private static String focusId(GuiEventListener listener) {
         if (listener instanceof VanillaButton button) return button.id;
-        return listener instanceof UsernameBox ? "username" : "";
+        if (listener instanceof UsernameBox) return "username";
+        if (listener instanceof EditBox) return "panel-form";
+        return "";
     }
 
     private int bodyWidth() { return layout.content().width() - 8; }
 
-    private int heading(String value, int y) {
-        float scale = 1.5f;
-        for (FormattedCharSequence part : font.split(Component.literal(value), (int) (bodyWidth() / scale))) {
-            lines.add(new TextLine(part, 0, y, INK, scale));
-            y += (int) Math.ceil((font.lineHeight + 2) * scale);
-        }
-        return y;
+    private void spacer(int height) { contentRoot.child(Components.spacer(height)); }
+
+    private LabelComponent paragraph(String value, int color) {
+        LabelComponent label = Components.label(Component.literal(value));
+        label.color(Color.ofArgb(color));
+        label.horizontalSizing(Sizing.fill(100));
+        label.maxWidth(bodyWidth());
+        label.lineSpacing(3);
+        return label;
     }
 
-    private int paragraph(String value, int y, int color) {
-        return wrapped(value, 0, y, bodyWidth(), color);
+    private LabelComponent commandHint(String command) {
+        return paragraph(ClaimMenuText.COMMAND_HINT + command, SECONDARY);
     }
 
-    private int commandHint(String command, int y) {
-        return paragraph(ClaimMenuText.COMMAND_HINT + command, y, SECONDARY);
+    private FlowLayout keyValue(String key, String value) {
+        FlowLayout column = Containers.verticalFlow(Sizing.expand(), Sizing.content());
+        column.gap(1);
+        column.child(paragraph(key, SECONDARY));
+        column.child(paragraph(value, INK));
+        return column;
     }
 
-    private int wrapped(String value, int x, int y, int width, int color) {
-        for (FormattedCharSequence part : font.split(Component.literal(value), Math.max(1, width))) {
-            lines.add(new TextLine(part, x, y, color, 1));
-            y += font.lineHeight + 3;
-        }
-        return y;
-    }
-
-    private void text(String value, int x, int y, int color, float scale) {
-        lines.add(new TextLine(Component.literal(value).getVisualOrderText(), x, y, color, scale));
-    }
-
-    private int keyValue(String key, String value, int x, int y, int width) {
-        int bottom = wrapped(key, x, y, width, SECONDARY) + 3;
-        return wrapped(value, x, bottom, width, INK) - y;
-    }
-
-    private int badges(Set<TrustedPermission> permissions, int y) {
-        int x = 0;
+    private FlowLayout badges(Set<TrustedPermission> permissions) {
+        FlowLayout row = Containers.horizontalFlow(Sizing.fill(100), Sizing.content());
+        row.gap(4);
         for (TrustedPermission permission : TrustedPermission.values()) {
             if (!permissions.contains(permission)) continue;
-            int width = font.width(permission.token()) + 10;
-            if (x + width > bodyWidth() && x > 0) { x = 0; y += 17; }
-            plates.add(new Plate(x, y, width, 14));
-            text(permission.token(), x + 5, y + 3, INK, 1);
-            x += width + 4;
+            FlowLayout plate = Containers.horizontalFlow(Sizing.content(), Sizing.fixed(14));
+            plate.surface(HudSurfaces.INSET_BAR);
+            plate.padding(Insets.horizontal(5));
+            plate.verticalAlignment(VerticalAlignment.CENTER);
+            LabelComponent label = Components.label(Component.literal(permission.token()));
+            label.color(Color.ofArgb(INK));
+            plate.child(label);
+            row.child(plate);
         }
-        return y + 14;
+        return row;
     }
 
     private String scopeChoice(TrustedPermission permission) {

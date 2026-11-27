@@ -78,33 +78,35 @@ public final class TaxSchema {
      *
      * <p>The currency schema is applied first because paying an invoice writes the wallet and the ledger in the same
      * transaction as the invoice row. Both schemas are idempotent, so opening in either order is safe.
+     *
+     * <p>The version is read inside the write transaction, not before it. On a new world every economy module opens
+     * this file at once; a read outside the lock lets two of them both see version 0 and run the same
+     * {@code CREATE TABLE}, and the loser goes offline for the session.
      */
     public static void apply(Connection connection) throws SQLException {
         CurrencySchema.apply(connection);
-        try (Statement statement = connection.createStatement()) {
-            statement.execute("CREATE TABLE IF NOT EXISTS " + VERSIONS_TABLE
-                    + " (module TEXT PRIMARY KEY, version INTEGER NOT NULL)");
-        }
-        int version = readVersion(connection);
-        if (version > CURRENT_VERSION) {
-            throw new SQLException("tax database schema version " + version
-                    + " is newer than this build supports (" + CURRENT_VERSION + ")");
-        }
-        if (version == CURRENT_VERSION) {
-            return;
-        }
-
         boolean autoCommit = connection.getAutoCommit();
         connection.setAutoCommit(false);
         try {
-            for (int target = version + 1; target <= CURRENT_VERSION; target++) {
-                try (Statement statement = connection.createStatement()) {
-                    for (String sql : migration(target)) {
-                        statement.execute(sql);
+            try (Statement statement = connection.createStatement()) {
+                statement.execute("CREATE TABLE IF NOT EXISTS " + VERSIONS_TABLE
+                        + " (module TEXT PRIMARY KEY, version INTEGER NOT NULL)");
+            }
+            int version = readVersion(connection);
+            if (version > CURRENT_VERSION) {
+                throw new SQLException("tax database schema version " + version
+                        + " is newer than this build supports (" + CURRENT_VERSION + ")");
+            }
+            if (version < CURRENT_VERSION) {
+                for (int target = version + 1; target <= CURRENT_VERSION; target++) {
+                    try (Statement statement = connection.createStatement()) {
+                        for (String sql : migration(target)) {
+                            statement.execute(sql);
+                        }
                     }
                 }
+                writeVersion(connection, CURRENT_VERSION);
             }
-            writeVersion(connection, CURRENT_VERSION);
             connection.commit();
         } catch (SQLException failure) {
             connection.rollback();

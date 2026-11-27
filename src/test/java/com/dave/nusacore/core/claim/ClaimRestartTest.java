@@ -31,8 +31,8 @@ class ClaimRestartTest {
     private static final UUID OWNER = UUID.fromString("11111111-2222-3333-4444-555555555555");
     private static final UUID FRIEND = UUID.fromString("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
     private static final Instant CREATED = Instant.parse("2026-01-02T03:04:05.123456789Z");
-    private static final ClaimKey CLAIMED = new ClaimKey("minecraft:overworld", -3, 42);
-    private static final ClaimKey OTHER = new ClaimKey("minecraft:the_nether", -3, 42);
+    private static final ClaimKey CLAIMED = ClaimKey.fromChunk("minecraft:overworld", -3, 42);
+    private static final ClaimKey OTHER = ClaimKey.fromChunk("minecraft:the_nether", -3, 42);
     private static final String WORKER = "nusacore-claim-restart-test";
     private static final Clock CLOCK = Clock.fixed(CREATED, ZoneOffset.UTC);
 
@@ -65,7 +65,7 @@ class ClaimRestartTest {
     }
 
     @Test
-    void theOneChunkAllowanceStillHoldsAfterARestart() throws Exception {
+    void theAllowanceAndTheStoredClaimSurviveARestart() throws Exception {
         Path file = directory.resolve("cap.db");
 
         try (SqliteClaimRepository repository = SqliteClaimRepository.open(file, WORKER)) {
@@ -75,11 +75,12 @@ class ClaimRestartTest {
         try (SqliteClaimRepository reopened = SqliteClaimRepository.open(file, WORKER)) {
             ClaimCache cache = new ClaimCache();
             ClaimService service = loadedService(reopened, cache);
-            assertTrue(service.ownsAnyClaim(OWNER), "the restarted view knows the player already owns a chunk");
+            assertTrue(service.ownsAnyClaim(OWNER), "the restarted view knows the player already owns land");
+            assertEquals(256, service.claimedBlocks(OWNER), "the restarted view spends the same allowance");
 
-            assertEquals(Messages.CLAIM_ALREADY_OWNED, service.claimPlayer(OWNER, OTHER).join().messageKey(),
-                    "a second claim in another dimension is still refused after a restart");
-            assertEquals(1, cache.size());
+            // The allowance is an area budget, not one claim, so a second claim is allowed.
+            assertTrue(service.claimPlayer(OWNER, OTHER).join().ok());
+            assertEquals(2, cache.size());
         }
     }
 
@@ -114,11 +115,13 @@ class ClaimRestartTest {
                 .create(file).getConnection();
                 Statement statement = connection.createStatement();
                 ResultSet row = statement.executeQuery(
-                        "SELECT dimension, chunk_x, chunk_z, owner_kind, owner_uuid, expires_at FROM claims")) {
+                        "SELECT dimension, min_x, min_z, max_x, max_z, owner_kind, owner_uuid, expires_at FROM claims")) {
             assertTrue(row.next(), "exactly one claim row");
             assertEquals("minecraft:overworld", row.getString("dimension"));
-            assertEquals(-3, row.getInt("chunk_x"));
-            assertEquals(42, row.getInt("chunk_z"));
+            assertEquals(-48, row.getInt("min_x"));
+            assertEquals(672, row.getInt("min_z"));
+            assertEquals(-33, row.getInt("max_x"));
+            assertEquals(687, row.getInt("max_z"));
             assertEquals("player", row.getString("owner_kind"));
             assertEquals(OWNER.toString(), row.getString("owner_uuid"));
             assertNull(row.getString("expires_at"), "no currency or expiry policy exists in this slice");
@@ -152,14 +155,14 @@ class ClaimRestartTest {
         ClaimStore store = new ClaimStore(new EmptyRepository(), cache, Runnable::run);
         ClaimService service = new ClaimService(store, CLOCK);
 
-        assertEquals(Messages.CLAIM_READY_LOADING, service.chunkState(CLAIMED).messageKey(),
+        assertEquals(Messages.CLAIM_READY_LOADING, service.positionState(CLAIMED).messageKey(),
                 "before the load, a chunk is unknown, not unclaimed");
         assertTrue(store.load().join().ok());
-        assertEquals(Messages.CLAIM_OWNED_NONE, service.chunkState(CLAIMED).messageKey(),
+        assertEquals(Messages.CLAIM_OWNED_NONE, service.positionState(CLAIMED).messageKey(),
                 "after a successful load, an empty chunk really is unclaimed");
 
         store.markUnavailable();
-        assertEquals(Messages.CLAIM_READY_UNAVAILABLE, service.chunkState(CLAIMED).messageKey(),
+        assertEquals(Messages.CLAIM_READY_UNAVAILABLE, service.positionState(CLAIMED).messageKey(),
                 "a store that will never load never reports wilderness");
         assertFalse(service.ready());
     }

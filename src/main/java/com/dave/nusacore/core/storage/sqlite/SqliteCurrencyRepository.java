@@ -161,21 +161,33 @@ public final class SqliteCurrencyRepository implements CurrencyRepository {
     private StorageResult<CurrencyRepository.CurrencySnapshot> loadAllNow() throws SQLException {
         Map<UUID, Long> balances = new HashMap<>();
         List<String> unreadable = new ArrayList<>();
-        try (Connection connection = source.getConnection();
-                Statement statement = connection.createStatement();
-                ResultSet result = statement.executeQuery("SELECT player_uuid, balance FROM currency_wallets")) {
-            while (result.next()) {
-                try {
-                    UUID player = UUID.fromString(result.getString(1));
-                    long balance = result.getLong(2);
-                    if (balance < 0) throw new IllegalArgumentException("negative balance");
-                    balances.put(player, balance);
-                } catch (RuntimeException invalid) {
-                    unreadable.add("wallet row " + result.getString(1) + ": " + invalid.getMessage());
+        try (Connection connection = source.getConnection()) {
+            // Read the watermark before the wallets: any commit at or below it is already reflected below, so a
+            // buffered report from that commit can be skipped instead of rolling a wallet back.
+            long lastLedgerId = maxLedgerId(connection);
+            try (Statement statement = connection.createStatement();
+                    ResultSet result = statement.executeQuery("SELECT player_uuid, balance FROM currency_wallets")) {
+                while (result.next()) {
+                    try {
+                        UUID player = UUID.fromString(result.getString(1));
+                        long balance = result.getLong(2);
+                        if (balance < 0) throw new IllegalArgumentException("negative balance");
+                        balances.put(player, balance);
+                    } catch (RuntimeException invalid) {
+                        unreadable.add("wallet row " + result.getString(1) + ": " + invalid.getMessage());
+                    }
                 }
             }
+            return StorageResult.success(
+                    new CurrencyRepository.CurrencySnapshot(balances, unreadable, lastLedgerId));
         }
-        return StorageResult.success(new CurrencyRepository.CurrencySnapshot(balances, unreadable));
+    }
+
+    private static long maxLedgerId(Connection connection) throws SQLException {
+        try (Statement statement = connection.createStatement();
+                ResultSet result = statement.executeQuery("SELECT COALESCE(MAX(id), 0) FROM currency_transactions")) {
+            return result.next() ? result.getLong(1) : 0L;
+        }
     }
 
     private StorageResult<CurrencyMutationResult> applyNow(CurrencyMutation mutation) throws SQLException {
@@ -194,18 +206,18 @@ public final class SqliteCurrencyRepository implements CurrencyRepository {
                 } catch (ArithmeticException overflow) {
                     connection.rollback();
                     return StorageResult.success(new CurrencyMutationResult(CurrencyMutationResult.Status.OVERFLOW,
-                            mutation.operationId(), mutation.playerId(), mutation.delta(), before, before));
+                            mutation.operationId(), mutation.playerId(), mutation.delta(), before, before, 0L));
                 }
                 if (after < 0) {
                     connection.rollback();
                     return StorageResult.success(new CurrencyMutationResult(CurrencyMutationResult.Status.INSUFFICIENT_FUNDS,
-                            mutation.operationId(), mutation.playerId(), mutation.delta(), before, before));
+                            mutation.operationId(), mutation.playerId(), mutation.delta(), before, before, 0L));
                 }
                 upsertBalance(connection, mutation.playerId(), after);
-                insertTransaction(connection, mutation, before, after);
+                long ledgerId = insertTransaction(connection, mutation, before, after);
                 connection.commit();
                 return StorageResult.success(new CurrencyMutationResult(CurrencyMutationResult.Status.APPLIED,
-                        mutation.operationId(), mutation.playerId(), mutation.delta(), before, after));
+                        mutation.operationId(), mutation.playerId(), mutation.delta(), before, after, ledgerId));
             } catch (SQLException failure) {
                 connection.rollback();
                 throw failure;
@@ -229,7 +241,7 @@ public final class SqliteCurrencyRepository implements CurrencyRepository {
                 long after = result.getLong(7);
                 return new CurrencyMutationResult(same ? CurrencyMutationResult.Status.REPLAYED
                                 : CurrencyMutationResult.Status.IDEMPOTENCY_CONFLICT,
-                        mutation.operationId(), mutation.playerId(), mutation.delta(), before, after);
+                        mutation.operationId(), mutation.playerId(), mutation.delta(), before, after, 0L);
             }
         }
     }
@@ -254,7 +266,7 @@ public final class SqliteCurrencyRepository implements CurrencyRepository {
         }
     }
 
-    private static void insertTransaction(Connection connection, CurrencyMutation mutation, long before, long after)
+    private static long insertTransaction(Connection connection, CurrencyMutation mutation, long before, long after)
             throws SQLException {
         try (PreparedStatement statement = connection.prepareStatement(
                 "INSERT INTO currency_transactions(operation_id, player_uuid, delta, balance_before, balance_after,"
@@ -269,6 +281,8 @@ public final class SqliteCurrencyRepository implements CurrencyRepository {
             statement.setString(8, mutation.occurredAt().toString());
             statement.executeUpdate();
         }
+        // Read on the same connection and inside the same transaction, so it is this mutation's row and not another's.
+        return LedgerIds.lastInserted(connection);
     }
 
     private <T> CompletableFuture<StorageResult<T>> submit(SqlOperation<T> operation) {

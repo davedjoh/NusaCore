@@ -21,7 +21,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class ClaimCacheTest {
     private static final UUID OWNER = UUID.fromString("11111111-2222-3333-4444-555555555555");
     private static final Instant CREATED = Instant.parse("2026-01-02T03:04:05Z");
-    private static final ClaimKey KEY = new ClaimKey("minecraft:overworld", 1, 2);
+    private static final ClaimKey KEY = ClaimKey.fromChunk("minecraft:overworld", 1, 2);
 
     @Test
     void aFreshCacheHoldsNothingAndIsNotReady() {
@@ -43,14 +43,14 @@ class ClaimCacheTest {
         assertTrue(cache.ready());
         assertEquals(1, cache.size());
         assertEquals(claim, cache.get(KEY).orElseThrow());
-        assertEquals(claim, cache.get("minecraft:overworld", 1, 2).orElseThrow());
+        assertEquals(claim, cache.at("minecraft:overworld", 1 * 16, 2 * 16).orElseThrow());
     }
 
     @Test
     void aLoadReplacesTheWholeView() {
         ClaimCache cache = new ClaimCache();
         Claim first = Claim.created(KEY, ClaimOwner.player(OWNER), CREATED);
-        Claim second = Claim.created(new ClaimKey("minecraft:the_nether", 1, 2), ClaimOwner.ADMIN, CREATED);
+        Claim second = Claim.created(ClaimKey.fromChunk("minecraft:the_nether", 1, 2), ClaimOwner.ADMIN, CREATED);
 
         cache.loadAll(List.of(first, second));
         assertEquals(2, cache.size());
@@ -65,13 +65,13 @@ class ClaimCacheTest {
     @Test
     void dimensionsAreNotConflated() {
         ClaimCache cache = new ClaimCache();
-        Claim overworld = Claim.created(new ClaimKey("minecraft:overworld", 5, 6), ClaimOwner.ADMIN, CREATED);
-        Claim nether = Claim.created(new ClaimKey("minecraft:the_nether", 5, 6), ClaimOwner.ADMIN, CREATED);
+        Claim overworld = Claim.created(ClaimKey.fromChunk("minecraft:overworld", 5, 6), ClaimOwner.ADMIN, CREATED);
+        Claim nether = Claim.created(ClaimKey.fromChunk("minecraft:the_nether", 5, 6), ClaimOwner.ADMIN, CREATED);
 
         cache.loadAll(List.of(overworld, nether));
 
-        assertEquals(overworld, cache.get("minecraft:overworld", 5, 6).orElseThrow());
-        assertEquals(nether, cache.get("minecraft:the_nether", 5, 6).orElseThrow());
+        assertEquals(overworld, cache.at("minecraft:overworld", 5 * 16, 6 * 16).orElseThrow());
+        assertEquals(nether, cache.at("minecraft:the_nether", 5 * 16, 6 * 16).orElseThrow());
         assertEquals(2, cache.size());
     }
 

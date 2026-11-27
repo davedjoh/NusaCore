@@ -8,6 +8,15 @@ permissions that do not exist yet.
 It is written for a fresh LuckPerms install and can be applied from the server
 console. Re-running the blocks is safe.
 
+> **This page is the example scheme, not the live server's.** PROD-telcraft
+> already runs its own hierarchy — `owner`, `admin`, `mod`, `helper`, `youtube`,
+> `twitch`, `developer`, `builder`, `legend`, `hero`, `megavip`, `ultravip`,
+> `vipplus`, `vip`, `default` — and its `owner` group holds the `*` wildcard. The
+> grants actually applied there on 2026-11-24 are in
+> `deploy/nusacore-0.2.3-server/permissions-luckperms.txt`. Do not run the
+> `creategroup member/staff/...` block below on that server; it would add a
+> second, parallel hierarchy.
+
 Two things to know before you start:
 
 - NusaCore never assigns a LuckPerms group on join. The automatic first-join

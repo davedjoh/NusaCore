@@ -25,7 +25,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class ClaimMenuActionsTest {
     private static final UUID OWNER = UUID.fromString("11111111-2222-3333-4444-555555555555");
     private static final UUID FRIEND = UUID.fromString("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
-    private static final ClaimKey KEY = new ClaimKey("minecraft:overworld", -4, 8);
+    private static final ClaimKey KEY = ClaimKey.fromChunk("minecraft:overworld", -4, 8);
     private static final Instant CREATED = Instant.parse("2026-01-02T03:04:05Z");
     private final Queue<Runnable> serverTasks = new ConcurrentLinkedQueue<>();
     private final Thread serverThread = Thread.currentThread();
@@ -128,7 +128,7 @@ class ClaimMenuActionsTest {
         assertTrue(cache.get(KEY).isEmpty(), "activation is queued on the server thread");
         drain();
         assertTrue(result().success());
-        assertEquals(Messages.CLAIM_CREATED, result().messageKey());
+        assertEquals(Messages.CLAIM_CREATED_FREE, result().messageKey());
         assertEquals(ClaimOwner.player(OWNER), repository.stored.get(KEY).owner());
         assertEquals(ClaimMenuView.Status.OWN, snapshot().view().status());
         assertEquals(before.revision() + 1, snapshot().revision());
@@ -139,7 +139,7 @@ class ClaimMenuActionsTest {
     @Test void globalAllowanceIsNotResetByChangingDimensionAndUnclaimReleasesIt() {
         seed(own());
         grant(PermissionNodes.MENU_OPEN, PermissionNodes.CLAIM_CREATE, PermissionNodes.CLAIM_UNCLAIM);
-        player.key = new ClaimKey("minecraft:the_nether", -4, 8);
+        player.key = ClaimKey.fromChunk("minecraft:the_nether", -4, 8);
         handler.open(player);
         assertEquals(1, snapshot().view().ownedClaimCount());
         assertFalse(snapshot().view().allowedActions().contains(MenuAction.CLAIM));
@@ -151,6 +151,23 @@ class ClaimMenuActionsTest {
         assertTrue(result().success());
         assertEquals(Set.of(MenuAction.CLAIM), snapshot().view().allowedActions());
         assertEquals(0, snapshot().view().ownedClaimCount());
+    }
+
+    @Test void releaseIsRefusedWhileTheClaimHasArrears() {
+        seed(own());
+        grant(PermissionNodes.MENU_OPEN, PermissionNodes.CLAIM_UNCLAIM);
+        liveService = new ClaimService(store, Clock.fixed(CREATED, ZoneOffset.UTC), key -> true,
+                key -> OptionalLong.of(750));
+        handler.open(player);
+
+        assertEquals(Set.of(MenuAction.UNCLAIM), snapshot().view().allowedActions());
+        send(MenuAction.UNCLAIM, "", 0);
+
+        assertFalse(result().success());
+        assertEquals(Messages.CLAIM_UNCLAIM_ARREARS, result().messageKey());
+        assertEquals(List.of("750"), result().arguments());
+        assertEquals(0, repository.writes, "a refused release must not reach storage");
+        assertNotNull(cache.get(KEY).orElseThrow());
     }
 
     @Test void trustAndUuidUntrustUseServiceScopesWithoutNameLookupForRemoval() {
@@ -197,7 +214,7 @@ class ClaimMenuActionsTest {
         assertEquals(MenuActionResultPayload.STALE_MENU, result().messageKey());
         assertTrue(snapshot().revision() > request.revision());
         request = request(MenuAction.UNCLAIM, "", 0);
-        player.key = new ClaimKey(KEY.dimension(), 30, 8);
+        player.key = ClaimKey.fromChunk(KEY.dimension(), 30, 8);
         handler.receive(player, request, tick += 10);
         assertEquals(MenuActionResultPayload.STALE_MENU, result().messageKey());
         assertEquals(30, snapshot().chunkX());
@@ -367,7 +384,7 @@ class ClaimMenuActionsTest {
             handler.open(player);
             send(MenuAction.TRUST, "River", 7);
             switch (invalidation) {
-                case "movement" -> player.key = new ClaimKey(KEY.dimension(), 22, 8);
+                case "movement" -> player.key = ClaimKey.fromChunk(KEY.dimension(), 22, 8);
                 case "disconnect" -> { player.connected = false; handler.disconnect(player.id); }
                 case "stop" -> handler.stop();
                 case "storage" -> liveService = null;

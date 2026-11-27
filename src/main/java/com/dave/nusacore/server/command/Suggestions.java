@@ -6,6 +6,8 @@ import com.dave.nusacore.core.quest.QuestService;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
 
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.core.Registry;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 
@@ -89,6 +91,21 @@ public final class Suggestions {
             }
             return builder.buildFuture();
         };
+    }
+
+    /**
+     * Suggests every id in a registry.
+     *
+     * <p>A quest objective names one exact block or entity, so the accepted values are the registry's own ids. The list
+     * is read from the registry once per keystroke and never from storage, and it is the reason a player cannot type a
+     * plausible-looking id that silently matches nothing.
+     */
+    public static SuggestionProvider<CommandSourceStack> registryIds(Registry<?> registry) {
+        List<String> ids = new ArrayList<>();
+        for (ResourceLocation id : registry.keySet()) {
+            ids.add(id.toString());
+        }
+        return of(() -> ids);
     }
 
     /**

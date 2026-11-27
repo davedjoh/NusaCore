@@ -105,12 +105,16 @@ public final class PermissionNodes {
 
     /** Allows reading your own tax invoices and what you owe. */
     public static final String TAX_VIEW = "nusacore.tax.view";
-
     /** Allows paying your own tax invoices and changing your own autodebit setting. */
     public static final String TAX_PAY = "nusacore.tax.pay";
 
     /** Allows issuing due invoices on demand, for an administrator who does not want to wait for a cycle. */
     public static final String TAX_ADMIN = "nusacore.tax.admin";
+
+    /** Allows selling items to a shop keeper and opening the shop screen. */
+    public static final String SHOP_SELL = "nusacore.shop.sell";
+    /** Allows placing and removing shop keepers. Grants no sale of its own. */
+    public static final String SHOP_ADMIN = "nusacore.shop.admin";
 
     /** Skips the horse revival fee. For staff testing a horse without paying. */
     public static final String REVIVAL_EXEMPT = "nusacore.revival.exempt";

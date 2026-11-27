@@ -28,7 +28,7 @@ import java.util.List;
  */
 public final class QuestSchema {
     /** The version this build writes and expects. Bump it only together with a new migration below. */
-    public static final int CURRENT_VERSION = 1;
+    public static final int CURRENT_VERSION = 2;
 
     /** Module name recorded in {@code nusacore_schema}. */
     public static final String MODULE = "quest";
@@ -105,7 +105,10 @@ public final class QuestSchema {
                     )
                     """,
                     "CREATE INDEX quest_reward_items_pending ON quest_reward_items (player_uuid)"
-                            + " WHERE delivered_at IS NULL"));
+                            + " WHERE delivered_at IS NULL"),
+            // Version 2: a daily quest counts in the UTC day as its cycle, so one progress row per day.
+            List.of(
+                    "ALTER TABLE quests ADD COLUMN daily INTEGER NOT NULL DEFAULT 0 CHECK (daily IN (0, 1))"));
 
     private QuestSchema() {
     }
@@ -123,33 +126,35 @@ public final class QuestSchema {
      *
      * <p>The guild and currency schemas are applied first because a completion writes the wallet ledger and reads guild
      * membership. Every schema here is idempotent.
+     *
+     * <p>The version is read inside the write transaction, not before it. On a new world every economy module opens
+     * this file at once; a read outside the lock lets two of them both see version 0 and run the same
+     * {@code CREATE TABLE}, and the loser goes offline for the session.
      */
     public static void apply(Connection connection) throws SQLException {
         GuildSchema.apply(connection);
-        try (Statement statement = connection.createStatement()) {
-            statement.execute("CREATE TABLE IF NOT EXISTS " + VERSIONS_TABLE
-                    + " (module TEXT PRIMARY KEY, version INTEGER NOT NULL)");
-        }
-        int version = readVersion(connection);
-        if (version > CURRENT_VERSION) {
-            throw new SQLException("quest database schema version " + version
-                    + " is newer than this build supports (" + CURRENT_VERSION + ")");
-        }
-        if (version == CURRENT_VERSION) {
-            return;
-        }
-
         boolean autoCommit = connection.getAutoCommit();
         connection.setAutoCommit(false);
         try {
-            for (int target = version + 1; target <= CURRENT_VERSION; target++) {
-                try (Statement statement = connection.createStatement()) {
-                    for (String sql : migration(target)) {
-                        statement.execute(sql);
+            try (Statement statement = connection.createStatement()) {
+                statement.execute("CREATE TABLE IF NOT EXISTS " + VERSIONS_TABLE
+                        + " (module TEXT PRIMARY KEY, version INTEGER NOT NULL)");
+            }
+            int version = readVersion(connection);
+            if (version > CURRENT_VERSION) {
+                throw new SQLException("quest database schema version " + version
+                        + " is newer than this build supports (" + CURRENT_VERSION + ")");
+            }
+            if (version < CURRENT_VERSION) {
+                for (int target = version + 1; target <= CURRENT_VERSION; target++) {
+                    try (Statement statement = connection.createStatement()) {
+                        for (String sql : migration(target)) {
+                            statement.execute(sql);
+                        }
                     }
                 }
+                writeVersion(connection, CURRENT_VERSION);
             }
-            writeVersion(connection, CURRENT_VERSION);
             connection.commit();
         } catch (SQLException failure) {
             connection.rollback();

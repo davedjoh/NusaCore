@@ -214,22 +214,24 @@ class ClaimsSchemaTest {
             String expiresAt)
             throws SQLException {
         try (PreparedStatement insert = connection.prepareStatement(
-                "INSERT INTO claims (dimension, chunk_x, chunk_z, owner_kind, owner_uuid, flags, created_at, expires_at)"
-                        + " VALUES (?, ?, ?, ?, ?, '', ?, ?)")) {
+                "INSERT INTO claims (dimension, min_x, min_z, max_x, max_z, owner_kind, owner_uuid, flags,"
+                        + " created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, '', ?, ?)")) {
             insert.setString(1, dimension);
-            insert.setInt(2, chunkX);
-            insert.setInt(3, chunkZ);
-            insert.setString(4, ownerKind);
+            insert.setInt(2, chunkX * 16);
+            insert.setInt(3, chunkZ * 16);
+            insert.setInt(4, chunkX * 16 + 15);
+            insert.setInt(5, chunkZ * 16 + 15);
+            insert.setString(6, ownerKind);
             if (ownerUuid == null) {
-                insert.setNull(5, Types.VARCHAR);
-            } else {
-                insert.setString(5, ownerUuid);
-            }
-            insert.setString(6, CREATED);
-            if (expiresAt == null) {
                 insert.setNull(7, Types.VARCHAR);
             } else {
-                insert.setString(7, expiresAt);
+                insert.setString(7, ownerUuid);
+            }
+            insert.setString(8, CREATED);
+            if (expiresAt == null) {
+                insert.setNull(9, Types.VARCHAR);
+            } else {
+                insert.setString(9, expiresAt);
             }
             insert.executeUpdate();
         }

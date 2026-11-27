@@ -33,6 +33,16 @@ public final class Messages {
     public static final String SET_LOBBY_SUCCESS = "nusacore.command.setlobby.success";
 
     public static final String CLAIM_CREATED = "nusacore.claim.created";
+    public static final String CLAIM_CREATED_FREE = "nusacore.claim.created.free";
+    public static final String CLAIM_CREATED_PAID = "nusacore.claim.created.paid";
+    public static final String CLAIM_NEEDS_SCRIP = "nusacore.claim.needs_scrip";
+    public static final String CLAIM_NOT_CONFIGURED = "nusacore.claim.not_configured";
+    public static final String CLAIM_CREATE_BUSY = "nusacore.claim.create.busy";
+    public static final String CLAIM_ALLOWANCE = "nusacore.claim.allowance";
+    public static final String CLAIM_AREA_INVALID = "nusacore.claim.area.invalid";
+    public static final String CLAIM_WAND_CORNER = "nusacore.claim.wand.corner";
+    public static final String CLAIM_WAND_CANCELLED = "nusacore.claim.wand.cancelled";
+    public static final String CLAIM_ELSEWHERE = "nusacore.claim.elsewhere";
     public static final String CLAIM_ALREADY_OWNED = "nusacore.claim.already_owned";
     public static final String CLAIM_CHUNK_TAKEN = "nusacore.claim.chunk_taken";
     public static final String CLAIM_NOT_CLAIMED = "nusacore.claim.not_claimed";
@@ -59,6 +69,9 @@ public final class Messages {
     public static final String CLAIM_OWNED_NONE = "nusacore.claim.owned.unclaimed";
     public static final String CLAIM_INSPECT_OWN = "nusacore.claim.inspect.own";
     public static final String CLAIM_INSPECT_OTHER = "nusacore.claim.inspect.other";
+    public static final String CLAIM_INSPECT_SUSPENDED = "nusacore.claim.inspect.suspended";
+    public static final String CLAIM_SUSPENDED = "nusacore.claim.suspended";
+    public static final String CLAIM_UNCLAIM_ARREARS = "nusacore.claim.unclaim.arrears";
     public static final String CLAIM_BORDER_ON = "nusacore.claim.border.on";
     public static final String CLAIM_BORDER_OFF = "nusacore.claim.border.off";
 
@@ -111,7 +124,8 @@ public final class Messages {
     public static final String QUEST_DEFINED = "nusacore.quest.defined";
     public static final String QUEST_DELETED = "nusacore.quest.deleted";
     public static final String QUEST_PROGRESSED = "nusacore.quest.progressed";
-    public static final String QUEST_COMPLETED = "nusacore.quest.completed";
+    public static final String QUEST_COMPLETED_REWARD = "nusacore.quest.completed.reward";
+    public static final String QUEST_PROGRESS_ACTION = "nusacore.quest.progress.action";
     public static final String QUEST_ALREADY_REWARDED = "nusacore.quest.already_rewarded";
     public static final String QUEST_ALREADY_COMPLETE = "nusacore.quest.already_complete";
     public static final String QUEST_NOT_READY = "nusacore.quest.not_ready";
@@ -123,6 +137,7 @@ public final class Messages {
     public static final String QUEST_AMBIGUOUS = "nusacore.quest.ambiguous";
     public static final String QUEST_TITLE_INVALID = "nusacore.quest.title.invalid";
     public static final String QUEST_TARGET_INVALID = "nusacore.quest.target.invalid";
+    public static final String QUEST_SUBJECT_INVALID = "nusacore.quest.subject.invalid";
     public static final String QUEST_REWARD_INVALID = "nusacore.quest.reward.invalid";
     public static final String QUEST_GUILD_NEEDS_GP = "nusacore.quest.guild.needs_gp";
     public static final String QUEST_NO_GUILD = "nusacore.quest.no_guild";
@@ -134,9 +149,27 @@ public final class Messages {
     public static final String QUEST_LIST_EMPTY = "nusacore.quest.list.empty";
     public static final String QUEST_LIST_ENTRY = "nusacore.quest.list.entry";
     public static final String QUEST_INFO_HEADER = "nusacore.quest.info.header";
+    public static final String QUEST_INFO_OBJECTIVE = "nusacore.quest.info.objective";
     public static final String QUEST_INFO_PROGRESS = "nusacore.quest.info.progress";
     public static final String QUEST_INFO_REWARD = "nusacore.quest.info.reward";
+    public static final String QUEST_INFO_NO_GUILD = "nusacore.quest.info.no_guild";
     public static final String QUEST_INFO_POINTS = "nusacore.quest.info.points";
+
+    // --- Quest: fragments the views are built from ------------------------------------
+    public static final String QUEST_OBJECTIVE_BREAK_ANY = "nusacore.quest.objective.break.any";
+    public static final String QUEST_OBJECTIVE_BREAK = "nusacore.quest.objective.break";
+    public static final String QUEST_OBJECTIVE_KILL_ANY = "nusacore.quest.objective.kill.any";
+    public static final String QUEST_OBJECTIVE_KILL = "nusacore.quest.objective.kill";
+    public static final String QUEST_OBJECTIVE_ADMIN = "nusacore.quest.objective.admin";
+    public static final String QUEST_REWARD_PP = "nusacore.quest.reward.pp";
+    public static final String QUEST_REWARD_GP = "nusacore.quest.reward.gp";
+    public static final String QUEST_REWARD_SCRIP = "nusacore.quest.reward.scrip";
+    public static final String QUEST_REWARD_SCRIP_SHARED = "nusacore.quest.reward.scrip.shared";
+    public static final String QUEST_REWARD_ITEM = "nusacore.quest.reward.item";
+    public static final String QUEST_REWARD_ITEM_SHARED = "nusacore.quest.reward.item.shared";
+    public static final String QUEST_REWARD_ITEM_EACH = "nusacore.quest.reward.item.each";
+    public static final String QUEST_REWARD_NOTHING = "nusacore.quest.reward.nothing";
+    public static final String QUEST_REWARD_SEPARATOR = "nusacore.quest.reward.separator";
 
     // --- Tax: results ---------------------------------------------------------
     public static final String TAX_ISSUED = "nusacore.tax.issued";
@@ -162,6 +195,43 @@ public final class Messages {
     public static final String TAX_ENTRY = "nusacore.tax.entry";
     public static final String TAX_SUMMARY = "nusacore.tax.summary";
     public static final String TAX_SUSPENDED = "nusacore.tax.suspended";
+
+    // --- Shop ----------------------------------------------------------------
+    public static final String SHOP_SOLD = "nusacore.shop.sold";
+    public static final String SHOP_SOLD_BATCH = "nusacore.shop.sold.batch";
+    public static final String SHOP_SOLD_BATCH_PARTIAL = "nusacore.shop.sold.batch.partial";
+    public static final String SHOP_NOTHING_TO_SELL = "nusacore.shop.nothing_to_sell";
+    public static final String SHOP_TOO_SMALL = "nusacore.shop.too_small";
+    public static final String SHOP_ITEM_NOT_BUYABLE = "nusacore.shop.item_not_buyable";
+    public static final String SHOP_NOT_CONFIGURED = "nusacore.shop.not_configured";
+    public static final String SHOP_NOT_READY = "nusacore.shop.not_ready";
+    public static final String SHOP_STORAGE_ERROR = "nusacore.shop.storage.error";
+    public static final String SHOP_STORAGE_LOADING = "nusacore.shop.storage.loading";
+    public static final String SHOP_STORAGE_UNAVAILABLE = "nusacore.shop.storage.unavailable";
+    public static final String SHOP_SALE_UNKNOWN = "nusacore.shop.sale.unknown";
+    public static final String SHOP_LIMIT = "nusacore.shop.limit";
+    public static final String SHOP_PRICE_LINE = "nusacore.shop.price.line";
+    public static final String SHOP_PRICE_NONE = "nusacore.shop.price.none";
+    public static final String SHOP_NPC_SPAWNED = "nusacore.shop.npc.spawned";
+    public static final String SHOP_NPC_REMOVED = "nusacore.shop.npc.removed";
+    public static final String SHOP_NPC_NONE = "nusacore.shop.npc.none";
+    public static final String SHOP_USE_KEEPER = "nusacore.shop.use.keeper";
+    public static final String SHOP_CLIENT_REQUIRED = "nusacore.shop.client.required";
+    public static final String SHOP_MENU_TITLE = "nusacore.shop.menu.title";
+    public static final String SHOP_MENU_BALANCE = "nusacore.shop.menu.balance";
+    public static final String SHOP_MENU_NOT_CONFIGURED = "nusacore.shop.menu.not_configured";
+    public static final String SHOP_MENU_NOT_READY = "nusacore.shop.menu.not_ready";
+    public static final String SHOP_MENU_EMPTY = "nusacore.shop.menu.empty";
+    public static final String SHOP_MENU_HINT = "nusacore.shop.menu.hint";
+    public static final String SHOP_MENU_HELD = "nusacore.shop.menu.held";
+    public static final String SHOP_MENU_SELL = "nusacore.shop.menu.sell";
+    public static final String SHOP_MENU_SHOWING = "nusacore.shop.menu.showing";
+    public static final String SHOP_MENU_ALL_ITEMS = "nusacore.shop.menu.all_items";
+    public static final String SHOP_MENU_LOADING = "nusacore.shop.menu.loading";
+    public static final String SHOP_MENU_NOT_CONFIGURED_SHORT = "nusacore.shop.menu.not_configured.short";
+    public static final String SHOP_MENU_UNAVAILABLE = "nusacore.shop.menu.unavailable";
+    public static final String SHOP_MENU_PRICE = "nusacore.shop.menu.price";
+    public static final String SHOP_MENU_PRICE_PENALTY = "nusacore.shop.menu.price.penalty";
 
     // --- Revival --------------------------------------------------------------
     public static final String REVIVAL_NO_SCRIP = "nusacore.revival.no_scrip";
@@ -407,14 +477,19 @@ public final class Messages {
         return MessageText.component(CLAIM_OWNED_NONE);
     }
 
-    /** A quest list entry: title, target, and scope. */
-    public static Component questListEntry(String title, long target, String scope) {
-        return MessageText.component(QUEST_LIST_ENTRY, title, target, scope);
+    /** A quest list entry: title, objective, target, and scope. */
+    public static Component questListEntry(String title, String objective, long target, String scope) {
+        return MessageText.component(QUEST_LIST_ENTRY, title, objective, target, scope);
     }
 
     /** A quest's about page header. */
-    public static Component questInfoHeader(String title) {
-        return MessageText.component(QUEST_INFO_HEADER, title);
+    public static Component questInfoHeader(String title, String scope) {
+        return MessageText.component(QUEST_INFO_HEADER, title, scope);
+    }
+
+    /** A quest's objective line. */
+    public static Component questInfoObjective(String objective, long target) {
+        return MessageText.component(QUEST_INFO_OBJECTIVE, objective, target);
     }
 
     /** A quest's progress line. */
@@ -423,12 +498,97 @@ public final class Messages {
     }
 
     /** A quest's reward line. */
-    public static Component questInfoReward(long points, long scrip) {
-        return MessageText.component(QUEST_INFO_REWARD, points, scrip);
+    public static Component questInfoReward(String summary) {
+        return MessageText.component(QUEST_INFO_REWARD, summary);
+    }
+
+    /** A guild quest cannot count for a player who has no guild. */
+    public static Component questInfoNoGuild() {
+        return MessageText.component(QUEST_INFO_NO_GUILD);
+    }
+
+    /** A completed quest and what it paid. */
+    public static Component questCompleted(String title, String reward) {
+        return MessageText.component(QUEST_COMPLETED_REWARD, title, reward);
+    }
+
+    /** The transient progress line shown in the action bar. */
+    public static Component questProgress(String title, long progress, long target) {
+        return MessageText.component(QUEST_PROGRESS_ACTION, title, progress, target);
     }
 
     /** A player's personal points and their guild's points. */
     public static Component questInfoPoints(long playerPoints, long guildPoints) {
         return MessageText.component(QUEST_INFO_POINTS, playerPoints, guildPoints);
+    }
+
+    /** The objective fragment for a block-break quest with no subject. */
+    public static String questObjectiveBreakAny() {
+        return MessageText.resolve(QUEST_OBJECTIVE_BREAK_ANY);
+    }
+
+    /** The objective fragment for a block-break quest on one block. */
+    public static String questObjectiveBreak(String subject) {
+        return MessageText.resolve(QUEST_OBJECTIVE_BREAK, subject);
+    }
+
+    /** The objective fragment for an entity-kill quest with no subject. */
+    public static String questObjectiveKillAny() {
+        return MessageText.resolve(QUEST_OBJECTIVE_KILL_ANY);
+    }
+
+    /** The objective fragment for an entity-kill quest on one entity. */
+    public static String questObjectiveKill(String subject) {
+        return MessageText.resolve(QUEST_OBJECTIVE_KILL, subject);
+    }
+
+    /** The objective fragment for an administrator-counted quest. */
+    public static String questObjectiveAdmin() {
+        return MessageText.resolve(QUEST_OBJECTIVE_ADMIN);
+    }
+
+    /** One personal-point figure in a reward summary. */
+    public static String questRewardPp(long points) {
+        return MessageText.resolve(QUEST_REWARD_PP, points);
+    }
+
+    /** One guild-point figure in a reward summary. */
+    public static String questRewardGp(long points) {
+        return MessageText.resolve(QUEST_REWARD_GP, points);
+    }
+
+    /** One Scrip figure a personal quest pays. */
+    public static String questRewardScrip(long scrip) {
+        return MessageText.resolve(QUEST_REWARD_SCRIP, scrip);
+    }
+
+    /** One Scrip total a guild quest divides among eligible contributors. */
+    public static String questRewardScripShared(long scrip) {
+        return MessageText.resolve(QUEST_REWARD_SCRIP_SHARED, scrip);
+    }
+
+    /** One item entry a personal quest pays, or a guild quest gives in full to each contributor. */
+    public static String questRewardItem(long count, String itemId) {
+        return MessageText.resolve(QUEST_REWARD_ITEM, count, itemId);
+    }
+
+    /** One item entry a guild quest divides among eligible contributors. */
+    public static String questRewardItemShared(long count, String itemId) {
+        return MessageText.resolve(QUEST_REWARD_ITEM_SHARED, count, itemId);
+    }
+
+    /** One item entry a guild quest gives in full to every eligible contributor. */
+    public static String questRewardItemEach(long count, String itemId) {
+        return MessageText.resolve(QUEST_REWARD_ITEM_EACH, count, itemId);
+    }
+
+    /** A reward summary for a quest that pays nothing, which validation refuses to store. */
+    public static String questRewardNothing() {
+        return MessageText.resolve(QUEST_REWARD_NOTHING);
+    }
+
+    /** The separator between two parts of a reward summary. */
+    public static String questRewardSeparator() {
+        return MessageText.resolve(QUEST_REWARD_SEPARATOR);
     }
 }

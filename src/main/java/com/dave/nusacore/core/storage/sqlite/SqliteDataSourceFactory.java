@@ -4,6 +4,9 @@ import org.sqlite.SQLiteConfig;
 import org.sqlite.SQLiteDataSource;
 
 import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.Objects;
 
 /**
@@ -42,6 +45,29 @@ public final class SqliteDataSourceFactory {
 
         SQLiteDataSource source = new SQLiteDataSource(config);
         source.setUrl("jdbc:sqlite:" + databaseFile.toAbsolutePath());
+        warmUp(databaseFile, source);
         return source;
+    }
+
+    /**
+     * Opens and closes one connection so the file exists and is in WAL mode before the caller's own connection.
+     *
+     * <p>The first connection to a fresh file switches it to WAL, which takes an exclusive lock. Five economy modules
+     * open this file on five threads when a world starts, and on a brand-new world the four that arrive while that
+     * switch is in progress fail with {@code SQLITE_BUSY} — before any busy handler can help — and their module stays
+     * offline for the session. Doing the switch here, under one process-wide lock, means the callers only ever open a
+     * file that is already in WAL mode.
+     */
+    private static void warmUp(Path databaseFile, SQLiteDataSource source) {
+        synchronized (EconomyDatabase.MIGRATION_LOCK) {
+            try (Connection connection = source.getConnection()) {
+                // A statement is enough to force the connection setup and the pragmas to run.
+                try (Statement statement = connection.createStatement()) {
+                    statement.execute("SELECT 1");
+                }
+            } catch (SQLException failure) {
+                throw new IllegalStateException("cannot open economy database " + databaseFile, failure);
+            }
+        }
     }
 }

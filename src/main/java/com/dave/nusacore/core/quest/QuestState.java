@@ -51,7 +51,7 @@ public final class QuestState {
         }
         Map<OwnerKey, QuestProgress> byOwner = new HashMap<>();
         for (QuestProgress entry : progress) {
-            byOwner.put(new OwnerKey(entry.questId(), entry.ownerId()), entry);
+            byOwner.put(new OwnerKey(entry.questId(), entry.ownerId(), entry.cycle()), entry);
         }
         return new QuestState(byId, byOwner, playerPoints, guildPoints, contributions);
     }
@@ -73,9 +73,15 @@ public final class QuestState {
         return Optional.ofNullable(definitions.get(Objects.requireNonNull(id, "id")));
     }
 
-    /** The progress of one owner on one quest. */
+    /** The progress of one owner on one quest in one cycle. */
+    public QuestProgress progress(UUID questId, UUID ownerId, int cycle) {
+        return progress.getOrDefault(new OwnerKey(questId, ownerId, cycle),
+                QuestProgress.empty(questId, ownerId, cycle));
+    }
+
+    /** The progress of one owner on a quest that has no daily reset. */
     public QuestProgress progress(UUID questId, UUID ownerId) {
-        return progress.getOrDefault(new OwnerKey(questId, ownerId), QuestProgress.empty(questId, ownerId));
+        return progress(questId, ownerId, 1);
     }
 
     /** A player's PP. */
@@ -138,7 +144,7 @@ public final class QuestState {
     /** This state with one owner's progress replaced. */
     public QuestState withProgress(QuestProgress entry) {
         Map<OwnerKey, QuestProgress> next = new HashMap<>(progress);
-        next.put(new OwnerKey(entry.questId(), entry.ownerId()), entry);
+        next.put(new OwnerKey(entry.questId(), entry.ownerId(), entry.cycle()), entry);
         return new QuestState(definitions, next, playerPoints, guildPoints, contributions);
     }
 
@@ -163,11 +169,12 @@ public final class QuestState {
         return new QuestState(definitions, progress, playerPoints, guildPoints, next);
     }
 
-    /** The key that identifies one owner's progress on one quest. */
-    public record OwnerKey(UUID questId, UUID ownerId) {
+    /** The key that identifies one owner's progress on one quest in one cycle. */
+    public record OwnerKey(UUID questId, UUID ownerId, int cycle) {
         public OwnerKey {
             Objects.requireNonNull(questId, "questId");
             Objects.requireNonNull(ownerId, "ownerId");
+            if (cycle < 1) throw new IllegalArgumentException("cycle must be at least 1");
         }
     }
 

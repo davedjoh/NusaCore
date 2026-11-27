@@ -16,10 +16,16 @@ public interface CurrencyRepository extends AutoCloseable {
     @Override
     void close();
 
-    record CurrencySnapshot(Map<UUID, Long> balances, List<String> unreadableRows) {
+    record CurrencySnapshot(Map<UUID, Long> balances, List<String> unreadableRows, long lastLedgerId) {
         public CurrencySnapshot {
             balances = Map.copyOf(balances);
             unreadableRows = List.copyOf(unreadableRows);
+            if (lastLedgerId < 0) throw new IllegalArgumentException("negative ledger id");
+        }
+
+        /** A snapshot from a store that keeps no ledger, so no commit can be known to be already included. */
+        public CurrencySnapshot(Map<UUID, Long> balances, List<String> unreadableRows) {
+            this(balances, unreadableRows, 0L);
         }
 
         public boolean complete() { return unreadableRows.isEmpty(); }

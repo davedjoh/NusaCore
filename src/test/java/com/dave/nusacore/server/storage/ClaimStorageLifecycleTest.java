@@ -74,7 +74,7 @@ class ClaimStorageLifecycleTest {
         assertTrue(opened.ready(), "readiness must flip after the initialisation and the load succeed");
         assertTrue(ClaimStorageLifecycle.ready(), "the gameplay gate must open after the load succeeds");
         assertEquals(1, opened.cache().size());
-        assertTrue(opened.cache().get(new ClaimKey("minecraft:overworld", 0, 0)).isPresent());
+        assertTrue(opened.cache().get(ClaimKey.fromChunk("minecraft:overworld", 0, 0)).isPresent());
         assertSame(gated.loadResult, opened.result());
 
         serverThread.runAll();
@@ -215,7 +215,7 @@ class ClaimStorageLifecycleTest {
         private final CountDownLatch loadFinished = new CountDownLatch(1);
         private final AtomicBoolean initialised = new AtomicBoolean();
         private final Claim claim = Claim.created(
-                new ClaimKey("minecraft:overworld", 0, 0), ClaimOwner.player(OWNER), CREATED);
+                ClaimKey.fromChunk("minecraft:overworld", 0, 0), ClaimOwner.player(OWNER), CREATED);
         private final StorageResult<ClaimSnapshot> loadResult =
                 StorageResult.success(new ClaimSnapshot(List.of(claim), List.of()));
 
@@ -307,7 +307,7 @@ class ClaimStorageLifecycleTest {
         private final CompletableFuture<StorageResult<Path>> openFuture = CompletableFuture.completedFuture(
                 StorageResult.failure(StorageFailure.FAILURE, "disk gone"));
         private final Claim claim = Claim.created(
-                new ClaimKey("minecraft:overworld", 0, 0), ClaimOwner.player(OWNER), CREATED);
+                ClaimKey.fromChunk("minecraft:overworld", 0, 0), ClaimOwner.player(OWNER), CREATED);
 
         private CompletableFuture<StorageResult<Path>> openFuture() {
             return openFuture;

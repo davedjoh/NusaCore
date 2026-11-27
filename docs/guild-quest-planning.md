@@ -595,6 +595,59 @@ Istilah berikut dipakai dalam diskusi. PP, GP, dan uang belum dikunci sebagai ko
 - Arah gagal-aman: tanpa angka di config, roster tidak terbaca, atau pemain memegang `nusacore.horse.exempt`, aksi lolos. Log startup menyebut mana yang terjadi.
 - Terbuka: kuda milik pemain offline yang dibiakkan orang lain (owner tidak ada untuk diberi tahu), serta stable atau mekanisme kuda bersama.
 
+### GQ-074: Parameter harga bulk
+
+- Tanggal: 2026-11-23. Status: Disepakati pengguna. Melengkapi GQ-064 dan GQ-070; belum ada implementasi.
+- Keputusan: ambang bulk **16 unit** item yang sama per pemain. Di atas ambang itu harga untuk penjual tersebut turun **2% per unit**. Harga tidak pernah turun di bawah **40%** harga normal. Pemulihan **1% per jam** waktu nyata, dihitung sejak penjualan bulk terakhir item itu.
+- Alasan: 16 unit adalah jumlah satu stack setengah; di bawah itu penjualan masih terasa "manual". Turun 2% per unit berarti stack penuh (64) jatuh ke ~52% harga normal, dan dua stack menyentuh lantai 40% - cukup terasa tanpa membuat menjual sama sekali tidak berguna.
+- Pemulihan 1%/jam berarti penurunan penuh dari lantai kembali normal dalam sekitar 30 jam nyata. Itu membuat penjualan besar tetap punya biaya, tanpa menghukum pemain permanen (GQ-070).
+- Cakupan: hanya penjual itu, hanya item itu (GQ-064). Pemain lain di pasar yang sama tidak terpengaruh, dan item lain tidak ikut turun.
+- Masuk config: `bulkThreshold`, `bulkDropPercentPerUnit`, `bulkFloorPercent`, `bulkRecoveryPercentPerHour`.
+- Terbuka: apakah pemulihan dihitung dari penjualan terakhir atau berjalan terus walau pemain tidak menjual lagi (usulan: terus berjalan dari penjualan terakhir).
+
+### GQ-075: Angka ekonomi yang dipakai server
+
+- Tanggal: 2026-11-23. Status: Disepakati pengguna, satu paket.
+- Semua angka di bawah masuk config masing-masing dan tetap tanpa default di kode; yang berubah hanya nilai yang dipakai server ini.
+- Pajak aset: inti (0-100 m) **1000**, sabuk (1 km sampai frontier) **200**, frontier **5000**, batas frontier **3 km**, siklus 30 hari, grace 3 hari (GQ-051, GQ-058, GQ-059). Batas 3 km dipilih dari dua opsi GQ-065 supaya peta punya ruang tinggal lebih luas sebelum zona mahal.
+- Pajak clan: **300** per siklus 30 hari, dibayar owner saja (GQ-063, GQ-069).
+- Guild: buat **2500** sekali bayar, ganti nama **500**, ganti deskripsi **250**, refund bubar **50%** dari harga yang benar-benar dibayar, kapasitas anggota **20** (GQ-014, GQ-017, GQ-024, GQ-025).
+- Kuda: biaya revival **150** per revival (GQ-072), cap **2** kuda (GQ-073).
+- Acuan skala yang dipakai saat memilih angka: 1 Scrip kira-kira 1 menit bermain normal, sekitar 300 Scrip per jam dari quest dan menjual barang. Pajak aset inti kira-kira 3 jam kerja per 30 hari, sabuk kira-kira 30 menit, frontier kira-kira 14 jam.
+- Catatan: `nusacore-transport.json` (lisensi transportasi) sudah tidak dibaca kode mana pun sejak GQ-072 menggantikan GQ-071. File itu sisa dan boleh dihapus dari direktori server.
+
+### GQ-076: Auction punya aturan anti-spam, parameternya ditunda
+
+- Tanggal: 2026-11-23. Status: Disepakati pengguna (arahnya); angka belum.
+- Keputusan: Auction **akan** punya pembatas supaya orang tidak sembarangan membanjiri pasar. Karena auction ditunda (GQ-060 tetap tanpa biaya), pembatas ini dicatat dan baru dirancang saat lane auction dikerjakan.
+- Dasar: Pengguna: "bisa kita tambahkan tuh biar orang ga sembarangan, catat aja dulu sampai auction siap untuk di develop."
+- Bentuk yang mungkin, belum dipilih: batas jumlah listing aktif per pemain, batas per item, durasi listing, jeda antar listing. Tidak ada biaya listing (GQ-060), jadi pembatasnya bersifat kuantitatif, bukan finansial.
+- Terbuka: semua angka dan bentuknya; juga apakah batasnya per pemain atau per akun/guild.
+
+### GQ-077: Transfer Scrip lewat command, dan juga tersedia di GUI
+
+- Tanggal: 2026-11-23. Status: Disepakati pengguna (bentuknya); detail belum.
+- Keputusan: Pemain dapat mengirim Scrip ke pemain lain lewat command, dan aksi yang sama juga ada di GUI. Ini prasyarat market, jadi dikerjakan sebagai slice tersendiri sebelum auction.
+- Dasar: Pengguna: "lewat command udah cukup sih, tpi tambahin aja di GUI juga."
+- Batasan yang sudah berlaku: GQ-061 melarang pajak per transaksi, jadi transfer memindahkan saldo tanpa potongan. Setiap transfer harus tercatat di ledger dengan alasan sendiri, dan saldo tidak boleh menjadi negatif.
+- Terbuka: sintaks command dan nama node permission; batas nominal atau cooldown; apakah penerima harus online; konfirmasi atau pembatalan; perilaku bila pengirim dan penerima adalah orang yang sama; dan tampilan riwayat transfer.
+
+### GQ-078: Item listing yang kedaluwarsa atau tidak terjual kembali ke penjual
+
+- Tanggal: 2026-11-23. Status: Disepakati pengguna.
+- Keputusan: Barang yang tidak laku atau sudah kedaluwarsa dikembalikan kepada penjual. Ini menjawab bagian "penanganan item yang tidak terjual atau kedaluwarsa" yang masih terbuka di GQ-060.
+- Dasar: Pengguna: "kalau barang sudah kadaluwarsa akan balik ke seller."
+- Terbuka: bentuk pengembaliannya - langsung ke inventory, ke kotak/klaim penjual, atau sebagai item yang menunggu diambil lewat GUI - serta apa yang terjadi bila inventory penuh atau penjual tidak pernah login lagi. Penjual offline bukan kasus khusus: listing memang asinkron.
+
+### GQ-079: Pembulatan harga toko dihitung per penjualan, bukan per unit
+
+- Tanggal: 2026-11-25. Status: Disepakati pengguna. Mengoreksi implementasi GQ-074, bukan aturannya.
+- Keputusan: total satu penjualan dihitung sebagai jumlah persentase tiap unit, lalu dibagi 100 **sekali** di akhir. Tidak ada batas jumlah penjualan, tidak ada cap harian. Penjualan yang totalnya membulat ke 0 ditolak (`SHOP_TOO_SMALL`) supaya barang tidak diambil gratis.
+- Dasar: Pengguna: "jangan adakan batasan, turunkan saja harga nya", setelah memilih opsi "ubah cara hitung: bulatkan total, bukan per unit".
+- Alasan: kode lama membulatkan tiap unit ke minimal 1 Scrip. Untuk item 1 Scrip, itu mengubah lantai 40% menjadi lantai 100%: satu stack gandum tetap 64 Scrip berapa pun yang dibuang, dan farming mengalahkan mining tanpa batas. GQ-074 sebenarnya sudah benar; implementasinya yang tidak setia.
+- Efek: stack item 1 Scrip 64 → 43, dua stack 128 → 69, item 2 Scrip 80 → 87, item 25 Scrip 1090 → 1097. Perubahan hanya menyentuh harga rendah, karena di harga tinggi lantai per unit tidak pernah aktif.
+- Masih terbuka: ambang 16 unit berlaku **per penjualan**, jadi menjual 16 berkali-kali tidak pernah kena penalti. Menutupnya butuh Scrip pecahan, penghitung unit dengan jendela waktu, atau level harga yang membuat putaran itu tidak menarik — belum dipilih.
+
 ## Rekomendasi teknis yang belum disepakati
 
 ### Satu engine, dua scope
@@ -630,7 +683,7 @@ Rekomendasi saat ini: PP, GP dan uang adalah tiga saldo berbeda tanpa konversi i
 
 ## Keputusan terbuka berikutnya
 
-1. Nilai harga pembelian guild dan keseimbangannya terhadap reward quest dalam Scrip; nama Scrip dan wallet integer sudah ditetapkan.
+1. ~~Nilai harga pembelian guild dan keseimbangannya terhadap reward quest dalam Scrip~~ — diselesaikan GQ-075 (2500 sekali bayar, rename 500, deskripsi 250, refund 50%, cap 20); nama Scrip dan wallet integer sudah ditetapkan.
 2. Formula refund disband dan penerima refund.
 3. Biaya title versus description, frekuensi perubahan dan konfirmasi pembayaran.
 4. GQ-029/GQ-030 menetapkan penerima bonus dan total Scrip tetap yang dibagi proporsional. GQ-031 mengunci item pool dinamis berbatas, GQ-032 mengunci pembagian item, dan GQ-033 mengunci minimum kontribusi per quest. Masih terbuka: nilai formula, bentuk ambang, bobot objective, pembulatan/sisa budget, tie-breaker/seed, kondisi tanpa penerima, dan hak bonus saat leave/kick/offline.
@@ -650,6 +703,7 @@ Rekomendasi saat ini: PP, GP dan uang adalah tiga saldo berbeda tanpa konversi i
 18. GQ-053 menetapkan tax guild menunggak tidak men-suspend guild, GQ-054 menetapkan pokok saja tanpa late fee, dan GQ-055 menetapkan debt ikut guild saat transfer ownership serta Owner baru menanggung. Masih perlu batas debt, urutan pelunasan, autodebit setelah transfer, perlakuan disband, perlakuan waktu server mati, dan akumulasi invoice selama overdue.
 20. GQ-071 digantikan GQ-072 (2026-11-23): transport dibebankan sebagai biaya revival kuda, bukan lisensi sekali bayar. Alasannya mod kuda yang terpasang sudah memiliki seluruh siklus hidup kuda, sehingga lisensi adalah sistem kepemilikan kedua tanpa tuas penegakan.
 21. GQ-073 (2026-11-23): cap kuda per pemain, dihitung dari roster mod kuda, bukan tabel sendiri. Kuda mati dan anak kuda ikut dihitung; taming ditolak sebelum flag tamed ditulis, breeding ditolak sebelum foal ada. Terbuka: kuda milik pemain offline yang dibiakkan orang lain.
+22. GQ-074 dan GQ-075 (2026-11-23): parameter harga bulk disepakati (ambang 16 unit, turun 2% per unit, lantai 40%, pulih 1% per jam, hanya untuk penjual dan item itu). Satu paket angka ekonomi juga disepakati: pajak aset 1000/200/5000 dengan frontier 3 km, pajak clan 300, guild 2500/500/250 dengan refund 50% dan cap 20, revival 150, cap kuda 2. `nusacore-transport.json` sudah mati sejak GQ-072.
 
 19. GQ-060 sampai GQ-070 (2026-11-23) mengubah lingkup tax dan ekonomi: auction tanpa biaya (GQ-060), tax hanya aset/perusahaan/clan/transportasi (GQ-061), tax perusahaan ditunda (GQ-062), tax clan hanya ke owner (GQ-063), harga jual bulk turun per pemain per item dan pulih perlahan (GQ-064, GQ-070), tax aset berpola cincin dari lobby/maincity dengan sabuk murah 1-2.5 km dan frontier mahal di atas 2.5 km (GQ-065, GQ-068), tax clan sebagai biaya berulang di atas harga pembuatan (GQ-069), tax transportasi harga tetap (GQ-066), dan Easy NPC sebagai usulan basis NPC (GQ-067). Masih terbuka: nilai harga dasar/minimum/frontier dan batas 2 atau 3 km (masuk config), bentuk interpolasi, metrik jarak dan lintas dimensi, perilaku saat `/setlobby` dipindah, nominal dan siklus tax clan, serta laju pemulihan harga bulk.
 

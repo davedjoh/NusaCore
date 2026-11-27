@@ -116,9 +116,10 @@ public final class TaxCommands {
             TaxInvoice invoice = invoices.get(index);
             TaxStatus status = invoice.statusAt(now);
             int number = index + 1;
+            // Only this payer's own invoices decide whether this payer is told a claim is suspended.
+            if (status == TaxStatus.OVERDUE) suspended = true;
             source.sendSuccess(() -> TaxText.entry(number, invoice, status), false);
         }
-        suspended = !service.suspendedClaimKeys(now).isEmpty();
         long arrears = service.arrearsOf(player, now);
         boolean anySuspended = suspended;
         source.sendSuccess(() -> TaxText.summary(arrears, anySuspended), false);

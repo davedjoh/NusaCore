@@ -33,7 +33,8 @@ interface ClaimStorageOpener {
     static ClaimStorageOpener sqlite() {
         return (database, workerThreadName, delivery) -> {
             SqliteClaimRepository repository = SqliteClaimRepository.openAsync(database, workerThreadName);
-            return new ClaimStorageSession(database, repository, repository.openFuture(), delivery);
+            return new ClaimStorageSession(database, repository, repository.openFuture(), delivery,
+                    ClaimStorageLifecycle.pendingClaimConfig);
         };
     }
 }

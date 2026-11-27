@@ -9,6 +9,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -156,6 +157,29 @@ public final class TaxService {
         Objects.requireNonNull(payer, "payer");
         Objects.requireNonNull(now, "now");
         return ready() ? state.arrearsOf(payer, now) : 0L;
+    }
+
+    /**
+     * What one claim still owes at {@code now}, from the cache only.
+     *
+     * <p>Empty means the tax view cannot answer, so a caller can tell "nothing owed" from "not loaded". The claim
+     * release guard needs that distinction: zero permits release, a positive amount refuses it, and an empty answer
+     * leaves claim management independent of the economy being up.
+     */
+    public OptionalLong arrearsForClaim(ClaimKey key, Instant now) {
+        Objects.requireNonNull(key, "key");
+        Objects.requireNonNull(now, "now");
+        if (!ready()) {
+            return OptionalLong.empty();
+        }
+        String objectKey = TaxRules.objectKey(key.dimension(), key.chunkX(), key.chunkZ());
+        long total = 0;
+        for (TaxInvoice invoice : state.invoicesFor(TaxKind.ASSET, objectKey)) {
+            if (TaxRules.status(invoice, now).arrears()) {
+                total = Math.addExact(total, invoice.outstanding());
+            }
+        }
+        return OptionalLong.of(total);
     }
 
     /** The claims suspended right now. Protection reads this. */

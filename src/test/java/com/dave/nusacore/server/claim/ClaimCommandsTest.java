@@ -35,6 +35,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -54,7 +55,7 @@ class ClaimCommandsTest {
     private static final UUID OTHER = UUID.fromString("99999999-8888-7777-6666-555555555555");
     private static final UUID FRIEND = UUID.fromString("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
     private static final Instant CREATED = Instant.parse("2026-01-02T03:04:05Z");
-    private static final ClaimKey KEY = new ClaimKey("minecraft:overworld", 4, -9);
+    private static final ClaimKey KEY = ClaimKey.fromChunk("minecraft:overworld", 4, -9);
 
     /** Answers only NusaCore claim nodes, so this test cannot mask the no-provider fallback of other packages. */
     private static final AtomicReference<Set<String>> GRANTED = new AtomicReference<>(Set.of());
@@ -71,7 +72,7 @@ class ClaimCommandsTest {
     private final FakeRepository repository = new FakeRepository();
     private final ClaimCache cache = new ClaimCache();
     private final ClaimStore store = new ClaimStore(repository, cache, Runnable::run);
-    private final ClaimService service = new ClaimService(
+    private ClaimService service = new ClaimService(
             store, Clock.fixed(CREATED, ZoneOffset.UTC));
     /** The chunk the fake command source stands in, so a test can move to another chunk or dimension. */
     private ClaimKey actorKey = KEY;
@@ -128,33 +129,33 @@ class ClaimCommandsTest {
         int result = execute("claim", source);
 
         assertEquals(1, result);
-        assertEquals(List.of(text(Messages.CLAIM_CREATED)), source.messages,
+        assertEquals(List.of(text(Messages.CLAIM_CREATED_FREE, 256L)), source.messages,
                 "one success line and no failure line");
         assertEquals(ClaimOwner.player(OWNER), cache.get(KEY).orElseThrow().owner());
         assertNotNull(repository.stored.get(KEY), "the claim is durable, not cache-only");
     }
 
     @Test
-    void aSecondClaimIsRefusedByTheGlobalOneChunkRule() throws Exception {
+    void aSecondClaimIsAllowedWhileTheFreeAllowanceLasts() throws Exception {
         commands.register(dispatcher);
         loadEmpty();
         grant(PermissionNodes.CLAIM_CREATE);
         execute("claim", new RecordingSource());
 
-        // Another chunk, and then another dimension: both are refused by the same global allowance.
-        actorKey = new ClaimKey("minecraft:overworld", 40, -9);
+        // Another chunk, and then another dimension: the allowance is an area budget, so both are free.
+        actorKey = ClaimKey.fromChunk("minecraft:overworld", 40, -9);
         RecordingSource sameDimension = new RecordingSource();
         assertEquals(1, execute("claim", sameDimension),
                 "the request is dispatched; the outcome arrives as a message");
-        assertEquals(List.of(text(Messages.CLAIM_ALREADY_OWNED)), sameDimension.messages);
+        assertEquals(List.of(text(Messages.CLAIM_CREATED_FREE, 256L)), sameDimension.messages);
 
-        actorKey = new ClaimKey("minecraft:the_nether", 40, -9);
+        actorKey = ClaimKey.fromChunk("minecraft:the_nether", 40, -9);
         RecordingSource otherDimension = new RecordingSource();
         assertEquals(1, execute("claim", otherDimension));
-        assertEquals(List.of(text(Messages.CLAIM_ALREADY_OWNED)), otherDimension.messages,
-                "one free chunk is global, not one per dimension");
+        assertEquals(List.of(text(Messages.CLAIM_CREATED_FREE, 256L)), otherDimension.messages,
+                "one allowance is shared, not one per dimension");
 
-        assertEquals(1, cache.size(), "no second claim was created anywhere");
+        assertEquals(3, cache.size(), "three separate claims, all inside one free allowance");
     }
 
     @Test
@@ -336,6 +337,27 @@ class ClaimCommandsTest {
         RecordingSource admin = new RecordingSource();
         assertEquals(1, execute("claim info", admin));
         assertEquals(List.of(text(Messages.CLAIM_OWNED_ADMIN)), admin.messages);
+    }
+
+    @Test
+    void infoNamesASuspensionAndUnclaimRefusesArrears() throws Exception {
+        commands.register(dispatcher);
+        seed(Claim.created(KEY, ClaimOwner.player(OWNER), CREATED));
+        grant(PermissionNodes.CLAIM_CREATE, PermissionNodes.CLAIM_UNCLAIM);
+        service = new ClaimService(store, Clock.fixed(CREATED, ZoneOffset.UTC), key -> true,
+                key -> OptionalLong.of(750));
+
+        RecordingSource info = new RecordingSource();
+        assertEquals(1, execute("claim info", info));
+        assertEquals(List.of(
+                        text(Messages.CLAIM_OWNED, OWNER.toString()),
+                        text(Messages.CLAIM_SUSPENDED)),
+                info.messages, "the suspension is a second line, not a replacement for the ownership line");
+
+        RecordingSource release = new RecordingSource();
+        assertEquals(1, execute("unclaim", release));
+        assertEquals(List.of(text(Messages.CLAIM_UNCLAIM_ARREARS, 750L)), release.messages);
+        assertNotNull(cache.get(KEY).orElseThrow(), "the claim must survive a refused release");
     }
 
     @Test

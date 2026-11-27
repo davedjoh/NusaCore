@@ -34,7 +34,13 @@ public final class SuspensionRuntime {
 
     /** True when this claim is suspended. */
     public static boolean isSuspended(ClaimKey key) {
-        return key != null && suspended.contains(key);
+        if (key == null) return false;
+        // The suspension set is rebuilt from tax invoice keys, which are chunk-based. Comparing by overlap means a
+        // rectangle claim is suspended when any invoice on its land is overdue, whatever its exact bounds.
+        for (ClaimKey suspendedKey : suspended) {
+            if (suspendedKey.overlaps(key)) return true;
+        }
+        return false;
     }
 
     /** The current set, for diagnostics and tests. */

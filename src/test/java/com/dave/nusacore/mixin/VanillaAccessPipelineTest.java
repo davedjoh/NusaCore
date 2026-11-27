@@ -115,7 +115,7 @@ public class VanillaAccessPipelineTest {
 
     @BeforeEach void load() {
         ClaimCache cache = new ClaimCache();
-        cache.loadAll(List.of(Claim.created(new ClaimKey("minecraft:overworld", -1, 0),
+        cache.loadAll(List.of(Claim.created(ClaimKey.fromChunk("minecraft:overworld", -1, 0),
                 ClaimOwner.player(OWNER), Instant.EPOCH)
                 .withTrust(USE, Set.of(TrustedPermission.USE))
                 .withTrust(CONTAINERS, Set.of(TrustedPermission.CONTAINERS))
@@ -187,8 +187,8 @@ public class VanillaAccessPipelineTest {
 
     @Test void owningOneEdgeDoesNotGrantPlacementOrBreakInTheAdjacentClaim() {
         ClaimCache cache = new ClaimCache();
-        cache.loadAll(List.of(Claim.created(new ClaimKey("minecraft:overworld", -1, 0),
-                ClaimOwner.player(OWNER), Instant.EPOCH), Claim.created(new ClaimKey("minecraft:overworld", 0, 0),
+        cache.loadAll(List.of(Claim.created(ClaimKey.fromChunk("minecraft:overworld", -1, 0),
+                ClaimOwner.player(OWNER), Instant.EPOCH), Claim.created(ClaimKey.fromChunk("minecraft:overworld", 0, 0),
                 ClaimOwner.ADMIN, Instant.EPOCH)));
         ProtectionRuntime.install(new ClaimProtection(cache, cache::ready, player -> false));
         for (InteractionHand hand : InteractionHand.values()) {

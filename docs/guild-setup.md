@@ -11,13 +11,16 @@ Create `config/nusacore-guild.json` in the server directory:
 
 ```json
 {
-  "creationPrice": 500,
-  "renamePrice": 100,
-  "descriptionPrice": 50,
+  "creationPrice": 2500,
+  "renamePrice": 500,
+  "descriptionPrice": 250,
   "disbandRefundPercent": 50,
   "memberCap": 20
 }
 ```
+
+These are the values this server agreed to in GQ-075. They are not defaults: a server without the file refuses
+`/guild create` and names the missing key, and a server may use any other numbers.
 
 | Key | Meaning | Decision |
 |---|---|---|

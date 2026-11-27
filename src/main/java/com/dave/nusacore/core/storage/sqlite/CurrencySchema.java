@@ -44,22 +44,27 @@ public final class CurrencySchema {
     }
 
     public static void apply(Connection connection) throws SQLException {
-        int version = readVersion(connection);
-        if (version > CURRENT_VERSION) {
-            throw new SQLException("currency database schema version " + version
-                    + " is newer than this build supports (" + CURRENT_VERSION + ")");
-        }
-        if (version == CURRENT_VERSION) return;
+        // The transaction is opened before the version is read, not after. On an empty database every module opens
+        // the same file at once, and a read outside the lock lets two of them both see version 0 and then both run
+        // the same CREATE TABLE. BEGIN IMMEDIATE takes the write lock, so the second reader waits and sees the
+        // first one's committed version.
         boolean autoCommit = connection.getAutoCommit();
         connection.setAutoCommit(false);
         try {
-            for (int target = version + 1; target <= CURRENT_VERSION; target++) {
-                try (Statement statement = connection.createStatement()) {
-                    for (String sql : migration(target)) statement.execute(sql);
-                }
+            int version = readVersion(connection);
+            if (version > CURRENT_VERSION) {
+                throw new SQLException("currency database schema version " + version
+                        + " is newer than this build supports (" + CURRENT_VERSION + ")");
             }
-            try (Statement statement = connection.createStatement()) {
-                statement.execute("PRAGMA user_version = " + CURRENT_VERSION);
+            if (version < CURRENT_VERSION) {
+                for (int target = version + 1; target <= CURRENT_VERSION; target++) {
+                    try (Statement statement = connection.createStatement()) {
+                        for (String sql : migration(target)) statement.execute(sql);
+                    }
+                }
+                try (Statement statement = connection.createStatement()) {
+                    statement.execute("PRAGMA user_version = " + CURRENT_VERSION);
+                }
             }
             connection.commit();
         } catch (SQLException failure) {

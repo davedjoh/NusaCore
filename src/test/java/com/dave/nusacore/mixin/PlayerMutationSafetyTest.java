@@ -65,7 +65,7 @@ class PlayerMutationSafetyTest {
 
     @BeforeEach void load() {
         ClaimCache cache = new ClaimCache();
-        Claim claim = Claim.created(new ClaimKey("minecraft:overworld", -1, 0), ClaimOwner.player(OWNER), Instant.EPOCH)
+        Claim claim = Claim.created(ClaimKey.fromChunk("minecraft:overworld", -1, 0), ClaimOwner.player(OWNER), Instant.EPOCH)
                 .withTrust(USE, Set.of(TrustedPermission.USE))
                 .withTrust(CONTAINERS, Set.of(TrustedPermission.CONTAINERS))
                 .withTrust(BUILD, Set.of(TrustedPermission.BUILD));

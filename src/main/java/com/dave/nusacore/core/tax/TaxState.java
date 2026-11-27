@@ -178,7 +178,7 @@ public final class TaxState {
         }
     }
 
-    /** Parses {@code dimension@chunkX,chunkZ}, or returns {@code null} when it is not that shape. */
+    /** Parses {@code dimension@chunkX,chunkZ} into the rectangle of that chunk, or {@code null} when it is not that shape. */
     static ClaimKey parseClaimKey(String objectKey) {
         if (objectKey == null) {
             return null;
@@ -196,7 +196,7 @@ public final class TaxState {
         try {
             int chunkX = Integer.parseInt(coordinates.substring(0, comma).trim());
             int chunkZ = Integer.parseInt(coordinates.substring(comma + 1).trim());
-            return new ClaimKey(dimension, chunkX, chunkZ);
+            return ClaimKey.fromChunk(dimension, chunkX, chunkZ);
         } catch (IllegalArgumentException invalid) {
             return null;
         }

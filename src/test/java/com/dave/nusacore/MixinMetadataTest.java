@@ -35,13 +35,15 @@ import static org.junit.jupiter.api.Assertions.*;
  * jar really carries both configs, that every configured mixin class is present, that every mixin class in the jar is
  * configured in exactly one config, and that each one declares a target.
  *
- * <p>There are two configs with deliberately opposite strictness:
+ * <p>There are three configs with deliberately opposite strictness:
  * <ul>
  *   <li>{@code nusacore.mixins.json} targets Minecraft itself. It is {@code required} with {@code defaultRequire 1}, so
  *       a renamed Minecraft method stops the server instead of quietly dropping protection.</li>
  *   <li>{@code nusacore.icys.mixins.json} targets a third-party mod that is only suggested, not required. It is
  *       {@code required false} with {@code defaultRequire 0}, so an update to that mod costs the fee and never the
  *       server.</li>
+ *   <li>{@code nusacore.fishing.mixins.json} targets Fishing Real for the same reason: the ordering patch it carries is
+ *       worth having when that mod is installed and worthless when it is not.</li>
  * </ul>
  *
  * <p>They do not prove the injections apply at runtime; that needs a launched game. The README records it as an open
@@ -50,6 +52,8 @@ import static org.junit.jupiter.api.Assertions.*;
 class MixinMetadataTest {
     private static final String CONFIG = "nusacore.mixins.json";
     private static final String OPTIONAL_CONFIG = "nusacore.icys.mixins.json";
+    private static final String FISHING_CONFIG = "nusacore.fishing.mixins.json";
+    private static final List<String> OPTIONAL_CONFIGS = List.of(OPTIONAL_CONFIG, FISHING_CONFIG);
     private static final String MIXIN_PACKAGE = "com/dave/nusacore/mixin/";
 
     /** Every config the jar declares, mapped to whether it is strict. */
@@ -72,7 +76,7 @@ class MixinMetadataTest {
     void theJarDeclaresBothConfigsAndEachHasTheRightStrictness() throws Exception {
         try (ZipFile jar = new ZipFile(System.getProperty("nusacore.devjar"))) {
             Map<String, Boolean> declared = declaredConfigs(jar);
-            assertEquals(Set.of(CONFIG, OPTIONAL_CONFIG), declared.keySet());
+            assertEquals(Set.of(CONFIG, OPTIONAL_CONFIG, FISHING_CONFIG), declared.keySet());
 
             JsonObject required = readJson(jar, CONFIG);
             assertTrue(required.get("required").getAsBoolean(),
@@ -82,12 +86,14 @@ class MixinMetadataTest {
             assertEquals(1, required.getAsJsonObject("injectors").get("defaultRequire").getAsInt(),
                     "every Minecraft injection must be required, so a renamed target fails loudly");
 
-            JsonObject optional = readJson(jar, OPTIONAL_CONFIG);
-            assertFalse(optional.get("required").getAsBoolean(),
-                    "an absent third-party mod must not stop the server");
-            assertEquals(0, optional.getAsJsonObject("injectors").get("defaultRequire").getAsInt(),
-                    "a changed third-party method must cost the feature, not the game");
-            assertEquals("com.dave.nusacore.mixin", optional.get("package").getAsString());
+            for (String name : OPTIONAL_CONFIGS) {
+                JsonObject optional = readJson(jar, name);
+                assertFalse(optional.get("required").getAsBoolean(),
+                        "an absent third-party mod must not stop the server: " + name);
+                assertEquals(0, optional.getAsJsonObject("injectors").get("defaultRequire").getAsInt(),
+                        "a changed third-party method must cost the feature, not the game: " + name);
+                assertEquals("com.dave.nusacore.mixin", optional.get("package").getAsString());
+            }
         }
     }
 
@@ -96,9 +102,12 @@ class MixinMetadataTest {
         try (ZipFile jar = new ZipFile(System.getProperty("nusacore.devjar"))) {
             Set<String> configured = new TreeSet<>();
             configured.addAll(strings(readJson(jar, CONFIG).getAsJsonArray("mixins")));
-            List<String> optional = strings(readJson(jar, OPTIONAL_CONFIG).getAsJsonArray("mixins"));
-            for (String mixin : optional) {
-                assertTrue(configured.add(mixin), "mixin " + mixin + " is listed in both configs");
+            for (String name : OPTIONAL_CONFIGS) {
+                List<String> optional = strings(readJson(jar, name).getAsJsonArray("mixins"));
+                assertFalse(optional.isEmpty(), () -> name + " lists no mixins");
+                for (String mixin : optional) {
+                    assertTrue(configured.add(mixin), "mixin " + mixin + " is listed in two configs");
+                }
             }
 
             Set<String> packaged = new TreeSet<>();
@@ -133,7 +142,10 @@ class MixinMetadataTest {
                 }
             }
 
-            List<String> optional = strings(readJson(jar, OPTIONAL_CONFIG).getAsJsonArray("mixins"));
+            List<String> optional = new ArrayList<>();
+            for (String name : OPTIONAL_CONFIGS) {
+                optional.addAll(strings(readJson(jar, name).getAsJsonArray("mixins")));
+            }
             for (String mixin : optional) {
                 List<String> declared = targetsOf(jar, MIXIN_PACKAGE + mixin + ".class");
                 assertFalse(declared.isEmpty(),

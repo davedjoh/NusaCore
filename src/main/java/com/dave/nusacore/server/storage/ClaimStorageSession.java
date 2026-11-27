@@ -1,15 +1,19 @@
 package com.dave.nusacore.server.storage;
 
 import com.dave.nusacore.core.cache.ClaimCache;
+import com.dave.nusacore.core.claim.ClaimConfig;
 import com.dave.nusacore.core.claim.ClaimService;
 import com.dave.nusacore.core.claim.ClaimStore;
 import com.dave.nusacore.core.storage.ClaimRepository;
 import com.dave.nusacore.core.storage.StorageResult;
 import com.dave.nusacore.core.storage.sqlite.SqliteClaimRepository;
+import com.dave.nusacore.server.protection.SuspensionRuntime;
+import com.dave.nusacore.server.claim.CurrencyClaimBilling;
 
 import java.nio.file.Path;
 import java.time.Clock;
 import java.util.Objects;
+import java.util.OptionalLong;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -38,14 +42,28 @@ final class ClaimStorageSession {
 
     ClaimStorageSession(Path database, ClaimRepository repository, CompletableFuture<StorageResult<Path>> openFuture,
             Executor delivery) {
+        this(database, repository, openFuture, delivery, ClaimConfig.unconfigured());
+    }
+
+    ClaimStorageSession(Path database, ClaimRepository repository, CompletableFuture<StorageResult<Path>> openFuture,
+            Executor delivery, ClaimConfig claimConfig) {
         this.database = Objects.requireNonNull(database, "database");
         this.repository = Objects.requireNonNull(repository, "repository");
         this.openFuture = Objects.requireNonNull(openFuture, "openFuture");
         this.delivery = Objects.requireNonNull(delivery, "delivery");
+        Objects.requireNonNull(claimConfig, "claimConfig");
         // Cache activation and command replies go to the caller's executor, normally the server thread, never to the
         // storage worker.
         this.store = new ClaimStore(repository, cache, delivery);
-        this.service = new ClaimService(store, Clock.systemUTC());
+        this.service = new ClaimService(store, Clock.systemUTC(), SuspensionRuntime::isSuspended,
+                // Resolved per request, so a claim command never holds a tax session from an earlier server start.
+                key -> TaxStorageLifecycle.service()
+                        .map(tax -> tax.arrearsForClaim(key, tax.now()))
+                        .orElseGet(OptionalLong::empty),
+                claimConfig.allowance().orElse(null),
+                // Resolved per request for the same reason the tax view is: a purchase must use the wallet of the
+                // server that is running now.
+                new CurrencyClaimBilling(() -> CurrencyStorageLifecycle.service().orElse(null)));
         // Starting the load only queues it on the storage worker; this constructor does not wait for it.
         this.load = store.load().whenComplete((loaded, loadFailure) -> {
             this.result = loaded;

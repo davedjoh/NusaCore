@@ -27,7 +27,7 @@ import java.util.List;
  */
 public final class ClaimsSchema {
     /** The version this build writes and expects. Bump it only together with a new migration below. */
-    public static final int CURRENT_VERSION = 1;
+    public static final int CURRENT_VERSION = 2;
 
     /** Table holding one row per claim. */
     public static final String CLAIMS_TABLE = "claims";
@@ -70,6 +70,36 @@ public final class ClaimsSchema {
                         permissions TEXT    NOT NULL DEFAULT '',
                         PRIMARY KEY (claim_id, player_uuid)
                     )
+                    """),
+            List.of(
+                    "DROP INDEX claims_key",
+                    "ALTER TABLE claims RENAME COLUMN chunk_x TO min_x",
+                    "ALTER TABLE claims RENAME COLUMN chunk_z TO min_z",
+                    "ALTER TABLE claims ADD COLUMN max_x INTEGER NOT NULL DEFAULT 0",
+                    "ALTER TABLE claims ADD COLUMN max_z INTEGER NOT NULL DEFAULT 0",
+                    "CREATE TEMP TABLE claim_v1_validation (valid INTEGER NOT NULL CHECK (valid = 1))",
+                    "INSERT INTO claim_v1_validation SELECT CASE WHEN typeof(min_x) = 'integer' AND typeof(min_z) = 'integer' AND min_x BETWEEN -134217728 AND 134217727 AND min_z BETWEEN -134217728 AND 134217727 THEN 1 ELSE 0 END FROM claims",
+                    "DROP TABLE claim_v1_validation",
+                    "UPDATE claims SET min_x = min_x * 16, min_z = min_z * 16, max_x = min_x * 16 + 15, max_z = min_z * 16 + 15",
+                    "CREATE UNIQUE INDEX claims_key ON claims (dimension, min_x, min_z, max_x, max_z)",
+                    "CREATE INDEX claims_bounds ON claims (dimension, min_x, max_x, min_z, max_z)",
+                    """
+                    CREATE TRIGGER claims_no_overlap_insert BEFORE INSERT ON claims BEGIN
+                        SELECT RAISE(ABORT, 'invalid claim bounds') WHERE NEW.min_x > NEW.max_x OR NEW.min_z > NEW.max_z
+                            OR NEW.max_x - NEW.min_x >= 256 OR NEW.max_z - NEW.min_z >= 256;
+                        SELECT RAISE(ABORT, 'overlapping claim') WHERE EXISTS (
+                            SELECT 1 FROM claims WHERE dimension = NEW.dimension AND min_x <= NEW.max_x
+                                AND max_x >= NEW.min_x AND min_z <= NEW.max_z AND max_z >= NEW.min_z);
+                    END
+                    """,
+                    """
+                    CREATE TRIGGER claims_no_overlap_update BEFORE UPDATE ON claims BEGIN
+                        SELECT RAISE(ABORT, 'invalid claim bounds') WHERE NEW.min_x > NEW.max_x OR NEW.min_z > NEW.max_z
+                            OR NEW.max_x - NEW.min_x >= 256 OR NEW.max_z - NEW.min_z >= 256;
+                        SELECT RAISE(ABORT, 'overlapping claim') WHERE EXISTS (
+                            SELECT 1 FROM claims WHERE id != NEW.id AND dimension = NEW.dimension AND min_x <= NEW.max_x
+                                AND max_x >= NEW.min_x AND min_z <= NEW.max_z AND max_z >= NEW.min_z);
+                    END
                     """));
 
     private ClaimsSchema() {

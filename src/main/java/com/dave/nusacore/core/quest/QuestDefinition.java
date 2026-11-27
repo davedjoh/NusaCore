@@ -37,6 +37,7 @@ public record QuestDefinition(
         QuestReward reward,
         long minContribution,
         boolean active,
+        boolean daily,
         Instant createdAt) {
 
     /** Longest title accepted, short enough for one chat line. */
@@ -76,20 +77,32 @@ public record QuestDefinition(
     /** A new active personal quest. */
     public static QuestDefinition personal(UUID id, String title, QuestObjective objective, long target,
             QuestReward reward, Instant createdAt) {
-        return new QuestDefinition(id, QuestScope.PERSONAL, title, objective, target, reward, 0, true, createdAt);
+        return new QuestDefinition(id, QuestScope.PERSONAL, title, objective, target, reward, 0, true, false,
+                createdAt);
     }
 
     /** A new active guild quest. */
     public static QuestDefinition guild(UUID id, String title, QuestObjective objective, long target,
             QuestReward reward, long minContribution, Instant createdAt) {
         return new QuestDefinition(id, QuestScope.GUILD, title, objective, target, reward, minContribution, true,
-                createdAt);
+                false, createdAt);
     }
 
     /** This definition with a different active flag. */
     public QuestDefinition withActive(boolean nextActive) {
-        return new QuestDefinition(id, scope, title, objective, target, reward, minContribution, nextActive,
+        return new QuestDefinition(id, scope, title, objective, target, reward, minContribution, nextActive, daily,
                 createdAt);
+    }
+
+    /**
+     * The progress cycle this quest counts in.
+     *
+     * <p>A daily quest uses the UTC day number, so its progress row is a different row tomorrow and yesterday's count
+     * cannot leak into today. Every other quest keeps cycle 1, which is the row it has always used.
+     */
+    public int cycleAt(Instant now) {
+        Objects.requireNonNull(now, "now");
+        return daily ? (int) Math.floorDiv(now.getEpochSecond(), 86_400L) : 1;
     }
 
     /** True when the quest counts guild progress. */

@@ -2,5 +2,8 @@
   "key.nusacore.sidebar": "Tampilkan sidebar NusaCore",
   "key.nusacore.menu": "Buka menu NusaCore",
   "key.categories.nusacore.main": "NusaCore",
-  "menu.nusacore.narration.navigation": "Tab atau Shift Tab untuk memilih. Enter atau Spasi untuk mengaktifkan. Page Up dan Page Down untuk menggulir. Escape untuk membatalkan formulir atau menutup menu."
+  "menu.nusacore.narration.navigation": "Tab atau Shift Tab untuk memilih. Enter atau Spasi untuk mengaktifkan. Page Up dan Page Down untuk menggulir. Escape untuk membatalkan formulir atau menutup menu.",
+  "item.nusacore.claim_wand": "Tongkat Klaim",
+  "item.nusacore.claim_wand.hint": "Klik kanan blok untuk titik 1, lalu blok lain untuk titik 2.",
+  "item.nusacore.claim_wand.cancel": "Shift + klik kanan untuk batal. Hancur setelah klaim jadi."
 }

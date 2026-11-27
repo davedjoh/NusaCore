@@ -148,6 +148,7 @@ class ScripCommandsTest {
     private static final class FakeRepository implements CurrencyRepository {
         final List<CurrencyMutation> mutations = new ArrayList<>();
         long balance;
+        long ledgerId;
         @Override public CompletableFuture<StorageResult<CurrencySnapshot>> loadAll() {
             return CompletableFuture.completedFuture(StorageResult.success(
                     new CurrencySnapshot(balance == 0 ? Map.of() : Map.of(TARGET, balance), List.of())));
@@ -160,11 +161,12 @@ class ScripCommandsTest {
             } catch (ArithmeticException overflow) {
                 return CompletableFuture.completedFuture(StorageResult.success(new CurrencyMutationResult(
                         CurrencyMutationResult.Status.OVERFLOW, mutation.operationId(), mutation.playerId(),
-                        mutation.delta(), before, before)));
+                        mutation.delta(), before, before, 0L)));
             }
+            ledgerId++;
             return CompletableFuture.completedFuture(StorageResult.success(new CurrencyMutationResult(
                     CurrencyMutationResult.Status.APPLIED, mutation.operationId(), mutation.playerId(),
-                    mutation.delta(), before, balance)));
+                    mutation.delta(), before, balance, ledgerId)));
         }
         @Override public void close() { }
     }

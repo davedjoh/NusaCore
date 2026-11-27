@@ -28,7 +28,9 @@ class BootstrapMetadataTest {
             assertEquals(System.getProperty("nusacore.version"), metadata.get("version").getAsString());
             assertEquals("*", metadata.get("environment").getAsString());
             var entrypoints = metadata.getAsJsonObject("entrypoints");
-            assertEquals(2, entrypoints.size());
+            assertEquals(3, entrypoints.size());
+            assertEquals("com.dave.nusacore.NusaCoreCommon", entrypoints.getAsJsonArray("main").get(0).getAsString(),
+                    "the common entrypoint registers items on both sides");
             assertEquals("com.dave.nusacore.NusaCore", entrypoints.getAsJsonArray("server").get(0).getAsString());
             assertEquals("com.dave.nusacore.client.NusaCoreClient", entrypoints.getAsJsonArray("client").get(0).getAsString());
             assertTrue(DedicatedServerModInitializer.class.isAssignableFrom(NusaCore.class));
@@ -48,9 +50,11 @@ class BootstrapMetadataTest {
                     .map(com.google.gson.JsonElement::getAsJsonObject)
                     .map(entry -> entry.get("config").getAsString())
                     .toList();
-            assertEquals(List.of("nusacore.icys.mixins.json"), optionalMixins,
+            assertEquals(List.of("nusacore.icys.mixins.json", "nusacore.fishing.mixins.json"), optionalMixins,
                     "a third-party integration is declared as an optional config, not a required one");
             assertNotNull(jar.getEntry("nusacore.icys.mixins.json"), "the optional mixin config is packaged");
+            assertNotNull(jar.getEntry("nusacore.fishing.mixins.json"),
+                    "the Fishing Real ordering patch is packaged as an optional config");
             assertFalse(metadata.getAsJsonObject("depends").has("voxy"));
             assertFalse(metadata.getAsJsonObject("depends").has("voxyserver"));
             var nested = metadata.getAsJsonArray("jars");

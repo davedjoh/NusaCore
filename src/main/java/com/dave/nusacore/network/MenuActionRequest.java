@@ -74,7 +74,7 @@ public record MenuActionRequest(int protocolVersion, long menuId, long revision,
         }
     }
 
-    public ClaimKey key() { return new ClaimKey(dimension, chunkX, chunkZ); }
+    public ClaimKey key() { return ClaimKey.fromChunk(dimension, chunkX, chunkZ); }
 
     @Override public Type<MenuActionRequest> type() { return TYPE; }
 }

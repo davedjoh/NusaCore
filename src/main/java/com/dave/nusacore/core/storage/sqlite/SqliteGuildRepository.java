@@ -1,5 +1,7 @@
 package com.dave.nusacore.core.storage.sqlite;
 
+import com.dave.nusacore.core.currency.CurrencyBalanceSink;
+import com.dave.nusacore.core.currency.CurrencyBalanceSink.CommittedBalance;
 import com.dave.nusacore.core.currency.CurrencyReason;
 import com.dave.nusacore.core.guild.Guild;
 import com.dave.nusacore.core.guild.GuildConfig;
@@ -59,20 +61,30 @@ public final class SqliteGuildRepository implements GuildRepository {
     private final AtomicBoolean ready = new AtomicBoolean();
     private final Object shutdownLock = new Object();
     private final Set<Pending<?>> pending = ConcurrentHashMap.newKeySet();
+    private final CurrencyBalanceSink currencyBalances;
     private volatile SQLiteDataSource source;
     private final CompletableFuture<StorageResult<Path>> openFuture = new CompletableFuture<>();
 
-    private SqliteGuildRepository(GuildConfig config, Clock clock, ExecutorService executor) {
+    private SqliteGuildRepository(GuildConfig config, Clock clock, ExecutorService executor,
+            CurrencyBalanceSink currencyBalances) {
         this.config = Objects.requireNonNull(config, "config");
         this.clock = Objects.requireNonNull(clock, "clock");
         this.executor = Objects.requireNonNull(executor, "executor");
+        this.currencyBalances = Objects.requireNonNull(currencyBalances, "currencyBalances");
     }
 
     /** Opens the database on a dedicated worker thread and waits for the schema. */
     public static SqliteGuildRepository open(Path database, GuildConfig config, Clock clock, String threadName)
             throws SQLException {
+        return open(database, config, clock, threadName, CurrencyBalanceSink.NONE);
+    }
+
+    /** Opens the database on a dedicated worker thread, reporting each committed wallet leg to {@code currencyBalances}. */
+    public static SqliteGuildRepository open(Path database, GuildConfig config, Clock clock, String threadName,
+            CurrencyBalanceSink currencyBalances) throws SQLException {
         Objects.requireNonNull(database, "database");
-        SqliteGuildRepository repository = new SqliteGuildRepository(config, clock, newSingleWorker(threadName));
+        SqliteGuildRepository repository = new SqliteGuildRepository(config, clock, newSingleWorker(threadName),
+                currencyBalances);
         try {
             repository.prepare(database);
         } catch (SQLException | RuntimeException failure) {
@@ -86,8 +98,13 @@ public final class SqliteGuildRepository implements GuildRepository {
     /** Opens the database on a caller-supplied worker, for tests and for the server session. */
     public static SqliteGuildRepository open(Path database, GuildConfig config, Clock clock, ExecutorService executor)
             throws SQLException {
+        return open(database, config, clock, executor, CurrencyBalanceSink.NONE);
+    }
+
+    public static SqliteGuildRepository open(Path database, GuildConfig config, Clock clock, ExecutorService executor,
+            CurrencyBalanceSink currencyBalances) throws SQLException {
         Objects.requireNonNull(database, "database");
-        SqliteGuildRepository repository = new SqliteGuildRepository(config, clock, executor);
+        SqliteGuildRepository repository = new SqliteGuildRepository(config, clock, executor, currencyBalances);
         try {
             repository.prepare(database);
         } catch (SQLException | RuntimeException failure) {
@@ -101,9 +118,14 @@ public final class SqliteGuildRepository implements GuildRepository {
     /** Opens the database without blocking the caller. */
     public static SqliteGuildRepository openAsync(Path database, GuildConfig config, Clock clock,
             String threadName) {
+        return openAsync(database, config, clock, threadName, CurrencyBalanceSink.NONE);
+    }
+
+    public static SqliteGuildRepository openAsync(Path database, GuildConfig config, Clock clock, String threadName,
+            CurrencyBalanceSink currencyBalances) {
         Objects.requireNonNull(database, "database");
         SqliteGuildRepository repository =
-                new SqliteGuildRepository(config, clock, newSingleWorker(threadName));
+                new SqliteGuildRepository(config, clock, newSingleWorker(threadName), currencyBalances);
         repository.submit(() -> {
             try {
                 repository.prepare(database);
@@ -301,11 +323,12 @@ public final class SqliteGuildRepository implements GuildRepository {
                     connection.rollback();
                     return StorageResult.success(new GuildApplyResult(decision.result(), state));
                 }
+                List<CommittedBalance> legs = new ArrayList<>();
 
                 switch (decision.write()) {
                     case GuildRequest.Create create -> {
                         if (!debit(connection, create.actor(), decision.amount(), create.operationId(),
-                                CurrencyReason.GUILD_PURCHASE, create.guildId().toString(), now)) {
+                                CurrencyReason.GUILD_PURCHASE, create.guildId().toString(), now, legs)) {
                             connection.rollback();
                             return StorageResult.success(new GuildApplyResult(
                                     GuildResult.of(GuildResult.Status.INSUFFICIENT_FUNDS, decision.amount()), state));
@@ -317,7 +340,7 @@ public final class SqliteGuildRepository implements GuildRepository {
                     }
                     case GuildRequest.Rename rename -> {
                         if (!debit(connection, rename.actor(), decision.amount(), rename.operationId(),
-                                CurrencyReason.GUILD_CHANGE, decision.guild().id().toString(), now)) {
+                                CurrencyReason.GUILD_CHANGE, decision.guild().id().toString(), now, legs)) {
                             connection.rollback();
                             return StorageResult.success(new GuildApplyResult(
                                     GuildResult.of(GuildResult.Status.INSUFFICIENT_FUNDS, decision.amount()), state));
@@ -332,7 +355,7 @@ public final class SqliteGuildRepository implements GuildRepository {
                     }
                     case GuildRequest.Describe describe -> {
                         if (!debit(connection, describe.actor(), decision.amount(), describe.operationId(),
-                                CurrencyReason.GUILD_CHANGE, decision.guild().id().toString(), now)) {
+                                CurrencyReason.GUILD_CHANGE, decision.guild().id().toString(), now, legs)) {
                             connection.rollback();
                             return StorageResult.success(new GuildApplyResult(
                                     GuildResult.of(GuildResult.Status.INSUFFICIENT_FUNDS, decision.amount()), state));
@@ -346,7 +369,7 @@ public final class SqliteGuildRepository implements GuildRepository {
                     }
                     case GuildRequest.Disband disband -> {
                         credit(connection, decision.guild().ownerId(), decision.amount(), disband.operationId(),
-                                CurrencyReason.GUILD_REFUND, decision.guild().id().toString(), now);
+                                CurrencyReason.GUILD_REFUND, decision.guild().id().toString(), now, legs);
                         try (PreparedStatement statement = connection.prepareStatement(
                                 "DELETE FROM guilds WHERE id = ?")) {
                             statement.setString(1, decision.guild().id().toString());
@@ -371,6 +394,7 @@ public final class SqliteGuildRepository implements GuildRepository {
 
                 Loaded after = readState(connection);
                 connection.commit();
+                for (CommittedBalance leg : legs) currencyBalances.committed(leg);
                 return StorageResult.success(new GuildApplyResult(decision.result(), after.state()));
             } catch (SQLException | RuntimeException failure) {
                 connection.rollback();
@@ -479,7 +503,7 @@ public final class SqliteGuildRepository implements GuildRepository {
     }
 
     private static boolean debit(Connection connection, UUID player, long amount, UUID operationId,
-            CurrencyReason reason, String reference, Instant now) throws SQLException {
+            CurrencyReason reason, String reference, Instant now, List<CommittedBalance> legs) throws SQLException {
         if (amount == 0) {
             return true;
         }
@@ -489,19 +513,21 @@ public final class SqliteGuildRepository implements GuildRepository {
         }
         long after = before - amount;
         writeWallet(connection, player, after);
-        writeLedger(connection, operationId, player, -amount, before, after, reason, reference, now);
+        long ledgerId = writeLedger(connection, operationId, player, -amount, before, after, reason, reference, now);
+        legs.add(new CommittedBalance(player, after, ledgerId));
         return true;
     }
 
     private static void credit(Connection connection, UUID player, long amount, UUID operationId,
-            CurrencyReason reason, String reference, Instant now) throws SQLException {
+            CurrencyReason reason, String reference, Instant now, List<CommittedBalance> legs) throws SQLException {
         if (amount == 0) {
             return;
         }
         long before = wallet(connection, player);
         long after = Math.addExact(before, amount);
         writeWallet(connection, player, after);
-        writeLedger(connection, operationId, player, amount, before, after, reason, reference, now);
+        long ledgerId = writeLedger(connection, operationId, player, amount, before, after, reason, reference, now);
+        legs.add(new CommittedBalance(player, after, ledgerId));
     }
 
     private static long wallet(Connection connection, UUID player) throws SQLException {
@@ -524,7 +550,7 @@ public final class SqliteGuildRepository implements GuildRepository {
         }
     }
 
-    private static void writeLedger(Connection connection, UUID operationId, UUID player, long delta, long before,
+    private static long writeLedger(Connection connection, UUID operationId, UUID player, long delta, long before,
             long after, CurrencyReason reason, String reference, Instant now) throws SQLException {
         try (PreparedStatement statement = connection.prepareStatement(
                 "INSERT INTO currency_transactions (operation_id, player_uuid, delta, balance_before, balance_after,"
@@ -539,6 +565,7 @@ public final class SqliteGuildRepository implements GuildRepository {
             statement.setString(8, now.toString());
             statement.executeUpdate();
         }
+        return LedgerIds.lastInserted(connection);
     }
 
     // ---------------------------------------------------------------------------------------------------------

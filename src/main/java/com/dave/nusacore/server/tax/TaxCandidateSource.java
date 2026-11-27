@@ -16,6 +16,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -25,11 +26,14 @@ import java.util.List;
  * decides inside its own transaction which of them has come due. This class is the adapter, and it is the only place
  * that knows how a claim turns into a billable object.
  *
- * <p>Two policy choices live here because no decision covers them yet, and both are stated rather than assumed:
+ * <p>Two policy choices live here, and both are stated rather than assumed:
  * <ul>
- *   <li>Only Overworld claims are billed. Distance from the lobby is meaningless in the Nether and the End, where
- *       one block is eight or one, so a ring drawn in those dimensions would price something other than the walk.
- *       Those claims are exempt until a decision says otherwise.</li>
+ *   <li>Every player claim is billed, in every dimension. The distance ring prices the walk from the lobby, which
+ *       only exists in the Overworld, so a Nether or End claim is billed at the belt floor rather than at a distance
+ *       that would price something other than the walk. Charging nothing would make those dimensions a tax-free
+ *       loophole; charging the core or frontier price would invent a walk that does not exist. The belt is the
+ *       cheapest configured ring, so this is the smallest correct charge and needs no new price. GQ-065 leaves
+ *       cross-dimension billing open, so this is a chosen default, not a settled decision.</li>
  *   <li>An administrator claim is never billed, because it has no player payer and GQ-043 makes the owner pay.</li>
  * </ul>
  *
@@ -37,8 +41,8 @@ import java.util.List;
  * ignored: a base at y=-40 and one at y=200 in the same chunk are the same walk from the city.
  */
 public final class TaxCandidateSource {
-    /** The dimension asset tax applies to. */
-    public static final String BILLED_DIMENSION = "minecraft:overworld";
+    /** The dimension whose claims are priced by the distance ring. */
+    public static final String RING_DIMENSION = "minecraft:overworld";
 
     private TaxCandidateSource() {
     }
@@ -68,21 +72,32 @@ public final class TaxCandidateSource {
         if (store == null || !store.ready()) {
             return;
         }
-        for (Claim claim : store.cachedClaims()) {
+        objects.addAll(billableClaims(store.cachedClaims(), anchor));
+    }
+
+    /**
+     * The claims in {@code claims} that tax can bill, with their pricing.
+     *
+     * <p>Package-private and free of server state so a test can prove every dimension is included and only the
+     * Overworld is distance-priced.
+     */
+    static List<TaxableObject> billableClaims(Collection<Claim> claims, BlockPos anchor) {
+        List<TaxableObject> objects = new ArrayList<>();
+        for (Claim claim : claims) {
             if (!(claim.owner() instanceof ClaimOwner.Player owner)) {
                 continue;
             }
             ClaimKey key = claim.key();
-            if (!BILLED_DIMENSION.equals(key.dimension())) {
-                continue;
-            }
+            boolean ringPriced = RING_DIMENSION.equals(key.dimension());
             objects.add(new TaxableObject(
                     TaxKind.ASSET,
                     TaxRules.objectKey(key.dimension(), key.chunkX(), key.chunkZ()),
                     owner.uuid(),
                     claim.createdAt(),
-                    distance(anchor, key)));
+                    ringPriced ? distance(anchor, key) : 0L,
+                    ringPriced ? TaxableObject.Pricing.RING : TaxableObject.Pricing.BELT));
         }
+        return objects;
     }
 
     private static void collectGuilds(List<TaxableObject> objects) {

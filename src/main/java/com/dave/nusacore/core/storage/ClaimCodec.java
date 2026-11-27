@@ -64,13 +64,25 @@ public final class ClaimCodec {
     /** The claims table columns other than the row id. Trusted players live in their own table. */
     public record Row(
             String dimension,
-            int chunkX,
-            int chunkZ,
+            int minX,
+            int minZ,
+            int maxX,
+            int maxZ,
             String ownerKind,
             String ownerUuid,
             String flags,
             String createdAt,
             String expiresAt) {
+
+        /** The chunk containing the minimum corner, for log lines that still describe a claim by one chunk. */
+        public int chunkX() {
+            return Math.floorDiv(minX, 16);
+        }
+
+        /** The chunk containing the minimum corner, for log lines that still describe a claim by one chunk. */
+        public int chunkZ() {
+            return Math.floorDiv(minZ, 16);
+        }
     }
 
     /** One trusted-player row: the player and the permissions granted to them. */
@@ -108,8 +120,10 @@ public final class ClaimCodec {
         String ownerUuid = playerOwned ? ((ClaimOwner.Player) owner).uuid().toString() : null;
         return new Row(
                 claim.key().dimension(),
-                claim.key().chunkX(),
-                claim.key().chunkZ(),
+                claim.key().minX(),
+                claim.key().minZ(),
+                claim.key().maxX(),
+                claim.key().maxZ(),
                 playerOwned ? OWNER_PLAYER : OWNER_ADMIN,
                 ownerUuid,
                 claim.flags().serialize(),
@@ -146,7 +160,7 @@ public final class ClaimCodec {
         }
         ClaimKey key;
         try {
-            key = new ClaimKey(row.dimension(), row.chunkX(), row.chunkZ());
+            key = new ClaimKey(row.dimension(), row.minX(), row.minZ(), row.maxX(), row.maxZ());
         } catch (RuntimeException invalidKey) {
             return new Decoded.Invalid("invalid claim key: " + invalidKey.getMessage());
         }

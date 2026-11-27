@@ -1,11 +1,13 @@
 package com.dave.nusacore.server.storage;
 
+import com.dave.nusacore.core.claim.ClaimConfig;
 import com.dave.nusacore.core.claim.ClaimProtection;
 import com.dave.nusacore.core.claim.ClaimService;
 import com.dave.nusacore.core.claim.ClaimStore;
 import com.dave.nusacore.core.permission.PermissionNodes;
 import com.dave.nusacore.core.storage.ClaimRepository;
 import com.dave.nusacore.core.storage.StorageResult;
+import com.dave.nusacore.server.claim.ClaimConfigLoader;
 import com.dave.nusacore.server.protection.ProtectionRuntime;
 import com.dave.nusacore.server.protection.SuspensionRuntime;
 
@@ -67,6 +69,14 @@ public final class ClaimStorageLifecycle {
      * not wait on the disk, and nothing in the mod replaces it.
      */
     static volatile ClaimStorageOpener opener = ClaimStorageOpener.sqlite();
+
+    /**
+     * The price file loaded for the next start.
+     *
+     * <p>Read by the SQLite opener when it builds the session, so a session always carries the price that was loaded
+     * for its own server start rather than a value a later start left behind.
+     */
+    static volatile ClaimConfig pendingClaimConfig = ClaimConfig.unconfigured();
 
     /** The running session, or {@code null} before a server starts and after it stops. */
     private static volatile ClaimStorageSession session;
@@ -218,7 +228,7 @@ public final class ClaimStorageLifecycle {
      * open needs runs on the storage worker, and the load reports through the server thread.
      */
     private static void onServerStarting(MinecraftServer server) {
-        start(databasePath(server), server::execute);
+        start(databasePath(server), server::execute, ClaimConfigLoader.load(server));
     }
 
     /**
@@ -234,9 +244,21 @@ public final class ClaimStorageLifecycle {
      * to avoid.
      */
     static ClaimStorageSession start(Path database, Executor serverThread) {
+        return start(database, serverThread, ClaimConfig.unconfigured());
+    }
+
+    /**
+     * The start path with the claim price supplied.
+     *
+     * <p>The price is passed in rather than read here because it comes from the server directory, and this class is
+     * also started by tests that have no server.
+     */
+    static ClaimStorageSession start(Path database, Executor serverThread, ClaimConfig config) {
         Objects.requireNonNull(database, "database");
         Objects.requireNonNull(serverThread, "serverThread");
+        Objects.requireNonNull(config, "config");
         closeLeakedSession();
+        pendingClaimConfig = config;
         ClaimStorageSession opened = openWith(opener, database, WORKER_THREAD_NAME, serverThread);
         session = opened;
         if (opened != null) {

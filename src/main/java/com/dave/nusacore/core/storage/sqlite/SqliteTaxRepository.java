@@ -1,5 +1,7 @@
 package com.dave.nusacore.core.storage.sqlite;
 
+import com.dave.nusacore.core.currency.CurrencyBalanceSink;
+import com.dave.nusacore.core.currency.CurrencyBalanceSink.CommittedBalance;
 import com.dave.nusacore.core.currency.CurrencyReason;
 import com.dave.nusacore.core.storage.StorageFailure;
 import com.dave.nusacore.core.storage.StorageResult;
@@ -61,18 +63,27 @@ public final class SqliteTaxRepository implements TaxRepository {
     private final AtomicBoolean ready = new AtomicBoolean();
     private final Object shutdownLock = new Object();
     private final Set<Pending<?>> pending = ConcurrentHashMap.newKeySet();
+    private final CurrencyBalanceSink currencyBalances;
     private volatile SQLiteDataSource source;
     private final CompletableFuture<StorageResult<Path>> openFuture = new CompletableFuture<>();
 
-    private SqliteTaxRepository(Clock clock, ExecutorService executor) {
+    private SqliteTaxRepository(Clock clock, ExecutorService executor, CurrencyBalanceSink currencyBalances) {
         this.clock = Objects.requireNonNull(clock, "clock");
         this.executor = Objects.requireNonNull(executor, "executor");
+        this.currencyBalances = Objects.requireNonNull(currencyBalances, "currencyBalances");
     }
 
     /** Opens the database on a dedicated worker thread and waits for the schema. */
     public static SqliteTaxRepository open(Path database, Clock clock, String threadName) throws SQLException {
+        return open(database, clock, threadName, CurrencyBalanceSink.NONE);
+    }
+
+    /** Opens the database on a dedicated worker thread, reporting each committed wallet leg to {@code currencyBalances}. */
+    public static SqliteTaxRepository open(Path database, Clock clock, String threadName,
+            CurrencyBalanceSink currencyBalances) throws SQLException {
         Objects.requireNonNull(database, "database");
-        SqliteTaxRepository repository = new SqliteTaxRepository(clock, newSingleWorker(threadName));
+        SqliteTaxRepository repository = new SqliteTaxRepository(clock, newSingleWorker(threadName),
+                currencyBalances);
         try {
             repository.prepare(database);
         } catch (SQLException | RuntimeException failure) {
@@ -86,8 +97,13 @@ public final class SqliteTaxRepository implements TaxRepository {
     /** Opens the database on a caller-supplied worker, for tests and for the server session. */
     public static SqliteTaxRepository open(Path database, Clock clock, ExecutorService executor)
             throws SQLException {
+        return open(database, clock, executor, CurrencyBalanceSink.NONE);
+    }
+
+    public static SqliteTaxRepository open(Path database, Clock clock, ExecutorService executor,
+            CurrencyBalanceSink currencyBalances) throws SQLException {
         Objects.requireNonNull(database, "database");
-        SqliteTaxRepository repository = new SqliteTaxRepository(clock, executor);
+        SqliteTaxRepository repository = new SqliteTaxRepository(clock, executor, currencyBalances);
         try {
             repository.prepare(database);
         } catch (SQLException | RuntimeException failure) {
@@ -100,8 +116,14 @@ public final class SqliteTaxRepository implements TaxRepository {
 
     /** Opens the database without blocking the caller. */
     public static SqliteTaxRepository openAsync(Path database, Clock clock, String threadName) {
+        return openAsync(database, clock, threadName, CurrencyBalanceSink.NONE);
+    }
+
+    public static SqliteTaxRepository openAsync(Path database, Clock clock, String threadName,
+            CurrencyBalanceSink currencyBalances) {
         Objects.requireNonNull(database, "database");
-        SqliteTaxRepository repository = new SqliteTaxRepository(clock, newSingleWorker(threadName));
+        SqliteTaxRepository repository = new SqliteTaxRepository(clock, newSingleWorker(threadName),
+                currencyBalances);
         repository.submit(() -> {
             try {
                 repository.prepare(database);
@@ -271,17 +293,19 @@ public final class SqliteTaxRepository implements TaxRepository {
                 }
                 TaxState state = loaded.state();
                 Instant now = clock.instant();
+                List<CommittedBalance> debits = new ArrayList<>();
 
                 Decision decision = switch (request) {
                     case TaxRequest.IssueDue issue ->
                             issueNow(connection, state, candidates, policy, issue.now());
-                    case TaxRequest.Pay pay -> payNow(connection, state, pay);
+                    case TaxRequest.Pay pay -> payNow(connection, state, pay, debits);
                     case TaxRequest.SetAutodebit setting -> setAutodebitNow(connection, setting);
-                    case TaxRequest.RunAutodebit run -> autodebitNow(connection, state, run.now());
+                    case TaxRequest.RunAutodebit run -> autodebitNow(connection, state, run.now(), debits);
                 };
 
                 Loaded after = readState(connection);
                 connection.commit();
+                for (CommittedBalance debit : debits) currencyBalances.committed(debit);
                 return StorageResult.success(new TaxApplyResult(decision.result(), after.state(), decision.issued()));
             } catch (SQLException | RuntimeException failure) {
                 connection.rollback();
@@ -311,7 +335,9 @@ public final class SqliteTaxRepository implements TaxRepository {
                 continue;
             }
             long principal = candidate.kind() == TaxKind.ASSET
-                    ? policy.assetPriceAt(candidate.distanceBlocks())
+                    ? candidate.pricing() == TaxableObject.Pricing.BELT
+                            ? policy.beltPrice()
+                            : policy.assetPriceAt(candidate.distanceBlocks())
                     : policy.clanPrice();
             if (principal <= 0) {
                 continue;
@@ -336,7 +362,8 @@ public final class SqliteTaxRepository implements TaxRepository {
                 issued), issued);
     }
 
-    private static Decision payNow(Connection connection, TaxState state, TaxRequest.Pay pay) throws SQLException {
+    private static Decision payNow(Connection connection, TaxState state, TaxRequest.Pay pay,
+            List<CommittedBalance> debits) throws SQLException {
         TaxInvoice invoice = state.invoice(pay.invoiceId()).orElse(null);
         if (invoice == null) {
             return Decision.of(TaxResult.of(TaxResult.Status.UNKNOWN_INVOICE));
@@ -355,7 +382,7 @@ public final class SqliteTaxRepository implements TaxRepository {
             return Decision.of(TaxResult.invoice(TaxResult.Status.ALREADY_PAID, invoice, 0L));
         }
         if (!debit(connection, invoice.payer(), amount, pay.operationId(), reasonFor(invoice.kind()),
-                invoice.id().toString(), Instant.now())) {
+                invoice.id().toString(), Instant.now(), debits)) {
             return Decision.of(TaxResult.invoice(TaxResult.Status.INSUFFICIENT_FUNDS, invoice,
                     invoice.outstanding()));
         }
@@ -393,7 +420,8 @@ public final class SqliteTaxRepository implements TaxRepository {
      * insufficient funds leave the invoice unpaid rather than creating a negative balance. A skipped invoice is not an
      * error, so the answer counts what was paid.
      */
-    private static Decision autodebitNow(Connection connection, TaxState state, Instant now) throws SQLException {
+    private static Decision autodebitNow(Connection connection, TaxState state, Instant now,
+            List<CommittedBalance> debits) throws SQLException {
         int paid = 0;
         for (TaxInvoice invoice : state.invoices()) {
             if (invoice.settled() || !state.autodebit(invoice.payer(), invoice.kind())) {
@@ -408,7 +436,7 @@ public final class SqliteTaxRepository implements TaxRepository {
                 continue;
             }
             if (!debit(connection, invoice.payer(), amount, operationId, reasonFor(invoice.kind()),
-                    invoice.id().toString(), now)) {
+                    invoice.id().toString(), now, debits)) {
                 continue;
             }
             writePaid(connection, invoice.withPayment(amount));
@@ -463,7 +491,7 @@ public final class SqliteTaxRepository implements TaxRepository {
     }
 
     private static boolean debit(Connection connection, UUID player, long amount, UUID operationId,
-            CurrencyReason reason, String reference, Instant now) throws SQLException {
+            CurrencyReason reason, String reference, Instant now, List<CommittedBalance> debits) throws SQLException {
         if (amount == 0) {
             return true;
         }
@@ -473,7 +501,8 @@ public final class SqliteTaxRepository implements TaxRepository {
         }
         long after = before - amount;
         writeWallet(connection, player, after);
-        writeLedger(connection, operationId, player, -amount, before, after, reason, reference, now);
+        long ledgerId = writeLedger(connection, operationId, player, -amount, before, after, reason, reference, now);
+        debits.add(new CommittedBalance(player, after, ledgerId));
         return true;
     }
 
@@ -497,7 +526,7 @@ public final class SqliteTaxRepository implements TaxRepository {
         }
     }
 
-    private static void writeLedger(Connection connection, UUID operationId, UUID player, long delta, long before,
+    private static long writeLedger(Connection connection, UUID operationId, UUID player, long delta, long before,
             long after, CurrencyReason reason, String reference, Instant now) throws SQLException {
         try (PreparedStatement statement = connection.prepareStatement(
                 "INSERT INTO currency_transactions (operation_id, player_uuid, delta, balance_before, balance_after,"
@@ -512,6 +541,7 @@ public final class SqliteTaxRepository implements TaxRepository {
             statement.setString(8, now.toString());
             statement.executeUpdate();
         }
+        return LedgerIds.lastInserted(connection);
     }
 
     // ---------------------------------------------------------------------------------------------------------

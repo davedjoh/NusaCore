@@ -15,7 +15,7 @@ class ClaimModelTest {
     private static final UUID OWNER = UUID.fromString("11111111-2222-3333-4444-555555555555");
     private static final UUID FRIEND = UUID.fromString("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
     private static final Instant CREATED = Instant.parse("2026-01-02T03:04:05.123456Z");
-    private static final ClaimKey KEY = new ClaimKey("minecraft:overworld", 3, -7);
+    private static final ClaimKey KEY = ClaimKey.fromChunk("minecraft:overworld", 3, -7);
 
     @Test
     void aNewClaimHasNoExpiryAndNoTrust() {

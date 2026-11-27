@@ -86,7 +86,7 @@ public final class SqliteClaimRepository implements ClaimRepository {
     static final long CLOSE_TIMEOUT_SECONDS = 10;
 
     private static final String CLAIM_COLUMNS =
-            "dimension, chunk_x, chunk_z, owner_kind, owner_uuid, flags, created_at, expires_at";
+            "dimension, min_x, min_z, max_x, max_z, owner_kind, owner_uuid, flags, created_at, expires_at";
 
     /** The connection factory, created on the worker during initialisation so the caller does no setup. */
     private volatile SQLiteDataSource source;
@@ -482,7 +482,8 @@ public final class SqliteClaimRepository implements ClaimRepository {
             List<IdRow> rows = new ArrayList<>();
             try (Statement statement = connection.createStatement();
                     ResultSet result = statement.executeQuery(
-                            "SELECT id, " + CLAIM_COLUMNS + " FROM claims ORDER BY dimension, chunk_x, chunk_z")) {
+                            "SELECT id, " + CLAIM_COLUMNS
+                                    + " FROM claims ORDER BY dimension, min_x, min_z, max_x, max_z")) {
                 while (result.next()) {
                     rows.add(new IdRow(result.getLong("id"), readRow(result)));
                 }
@@ -543,7 +544,8 @@ public final class SqliteClaimRepository implements ClaimRepository {
                 // ON DELETE CASCADE removes the trusted rows; foreign keys are enabled for every connection.
                 int removed;
                 try (PreparedStatement statement = connection.prepareStatement(
-                        "DELETE FROM claims WHERE dimension = ? AND chunk_x = ? AND chunk_z = ?")) {
+                        "DELETE FROM claims WHERE dimension = ? AND min_x = ? AND min_z = ? AND max_x = ?"
+                                + " AND max_z = ?")) {
                     bindKey(statement, key);
                     removed = statement.executeUpdate();
                 }
@@ -562,7 +564,8 @@ public final class SqliteClaimRepository implements ClaimRepository {
 
     private static Long findId(Connection connection, ClaimKey key) throws SQLException {
         try (PreparedStatement statement = connection.prepareStatement(
-                "SELECT id FROM claims WHERE dimension = ? AND chunk_x = ? AND chunk_z = ?")) {
+                "SELECT id FROM claims WHERE dimension = ? AND min_x = ? AND min_z = ? AND max_x = ?"
+                        + " AND max_z = ?")) {
             bindKey(statement, key);
             try (ResultSet result = statement.executeQuery()) {
                 return result.next() ? result.getLong(1) : null;
@@ -572,7 +575,7 @@ public final class SqliteClaimRepository implements ClaimRepository {
 
     private static long insertClaim(Connection connection, ClaimCodec.Row row) throws SQLException {
         try (PreparedStatement statement = connection.prepareStatement(
-                "INSERT INTO claims (" + CLAIM_COLUMNS + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO claims (" + CLAIM_COLUMNS + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 Statement.RETURN_GENERATED_KEYS)) {
             bindRow(statement, row);
             statement.executeUpdate();
@@ -587,10 +590,10 @@ public final class SqliteClaimRepository implements ClaimRepository {
 
     private static long updateClaim(Connection connection, long id, ClaimCodec.Row row) throws SQLException {
         try (PreparedStatement statement = connection.prepareStatement(
-                "UPDATE claims SET dimension = ?, chunk_x = ?, chunk_z = ?, owner_kind = ?, owner_uuid = ?,"
-                        + " flags = ?, created_at = ?, expires_at = ? WHERE id = ?")) {
+                "UPDATE claims SET dimension = ?, min_x = ?, min_z = ?, max_x = ?, max_z = ?, owner_kind = ?,"
+                        + " owner_uuid = ?, flags = ?, created_at = ?, expires_at = ? WHERE id = ?")) {
             bindRow(statement, row);
-            statement.setLong(9, id);
+            statement.setLong(11, id);
             statement.executeUpdate();
         }
         return id;
@@ -649,8 +652,10 @@ public final class SqliteClaimRepository implements ClaimRepository {
     private static ClaimCodec.Row readRow(ResultSet result) throws SQLException {
         return new ClaimCodec.Row(
                 result.getString("dimension"),
-                result.getInt("chunk_x"),
-                result.getInt("chunk_z"),
+                result.getInt("min_x"),
+                result.getInt("min_z"),
+                result.getInt("max_x"),
+                result.getInt("max_z"),
                 result.getString("owner_kind"),
                 result.getString("owner_uuid"),
                 result.getString("flags"),
@@ -660,19 +665,23 @@ public final class SqliteClaimRepository implements ClaimRepository {
 
     private static void bindRow(PreparedStatement statement, ClaimCodec.Row row) throws SQLException {
         statement.setString(1, row.dimension());
-        statement.setInt(2, row.chunkX());
-        statement.setInt(3, row.chunkZ());
-        statement.setString(4, row.ownerKind());
-        statement.setString(5, row.ownerUuid());
-        statement.setString(6, row.flags());
-        statement.setString(7, row.createdAt());
-        statement.setString(8, row.expiresAt());
+        statement.setInt(2, row.minX());
+        statement.setInt(3, row.minZ());
+        statement.setInt(4, row.maxX());
+        statement.setInt(5, row.maxZ());
+        statement.setString(6, row.ownerKind());
+        statement.setString(7, row.ownerUuid());
+        statement.setString(8, row.flags());
+        statement.setString(9, row.createdAt());
+        statement.setString(10, row.expiresAt());
     }
 
     private static void bindKey(PreparedStatement statement, ClaimKey key) throws SQLException {
         statement.setString(1, key.dimension());
-        statement.setInt(2, key.chunkX());
-        statement.setInt(3, key.chunkZ());
+        statement.setInt(2, key.minX());
+        statement.setInt(3, key.minZ());
+        statement.setInt(4, key.maxX());
+        statement.setInt(5, key.maxZ());
     }
 
     /**

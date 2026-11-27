@@ -1,5 +1,7 @@
 package com.dave.nusacore.core.storage.sqlite;
 
+import com.dave.nusacore.core.currency.CurrencyBalanceSink;
+import com.dave.nusacore.core.currency.CurrencyBalanceSink.CommittedBalance;
 import com.dave.nusacore.core.currency.CurrencyReason;
 import com.dave.nusacore.core.quest.QuestDefinition;
 import com.dave.nusacore.core.quest.QuestItemReward;
@@ -66,18 +68,27 @@ public final class SqliteQuestRepository implements QuestRepository {
     private final AtomicBoolean ready = new AtomicBoolean();
     private final Object shutdownLock = new Object();
     private final Set<Pending<?>> pending = ConcurrentHashMap.newKeySet();
+    private final CurrencyBalanceSink currencyBalances;
     private volatile SQLiteDataSource source;
     private final CompletableFuture<StorageResult<Path>> openFuture = new CompletableFuture<>();
 
-    private SqliteQuestRepository(Clock clock, ExecutorService executor) {
+    private SqliteQuestRepository(Clock clock, ExecutorService executor, CurrencyBalanceSink currencyBalances) {
         this.clock = Objects.requireNonNull(clock, "clock");
         this.executor = Objects.requireNonNull(executor, "executor");
+        this.currencyBalances = Objects.requireNonNull(currencyBalances, "currencyBalances");
     }
 
     /** Opens the database on a dedicated worker thread and waits for the schema. */
     public static SqliteQuestRepository open(Path database, Clock clock, String threadName) throws SQLException {
+        return open(database, clock, threadName, CurrencyBalanceSink.NONE);
+    }
+
+    /** Opens the database on a dedicated worker thread, reporting each committed wallet leg to {@code currencyBalances}. */
+    public static SqliteQuestRepository open(Path database, Clock clock, String threadName,
+            CurrencyBalanceSink currencyBalances) throws SQLException {
         Objects.requireNonNull(database, "database");
-        SqliteQuestRepository repository = new SqliteQuestRepository(clock, newSingleWorker(threadName));
+        SqliteQuestRepository repository = new SqliteQuestRepository(clock, newSingleWorker(threadName),
+                currencyBalances);
         try {
             repository.prepare(database);
         } catch (SQLException | RuntimeException failure) {
@@ -91,8 +102,13 @@ public final class SqliteQuestRepository implements QuestRepository {
     /** Opens the database on a caller-supplied worker, for tests and for the server session. */
     public static SqliteQuestRepository open(Path database, Clock clock, ExecutorService executor)
             throws SQLException {
+        return open(database, clock, executor, CurrencyBalanceSink.NONE);
+    }
+
+    public static SqliteQuestRepository open(Path database, Clock clock, ExecutorService executor,
+            CurrencyBalanceSink currencyBalances) throws SQLException {
         Objects.requireNonNull(database, "database");
-        SqliteQuestRepository repository = new SqliteQuestRepository(clock, executor);
+        SqliteQuestRepository repository = new SqliteQuestRepository(clock, executor, currencyBalances);
         try {
             repository.prepare(database);
         } catch (SQLException | RuntimeException failure) {
@@ -105,8 +121,14 @@ public final class SqliteQuestRepository implements QuestRepository {
 
     /** Opens the database without blocking the caller. */
     public static SqliteQuestRepository openAsync(Path database, Clock clock, String threadName) {
+        return openAsync(database, clock, threadName, CurrencyBalanceSink.NONE);
+    }
+
+    public static SqliteQuestRepository openAsync(Path database, Clock clock, String threadName,
+            CurrencyBalanceSink currencyBalances) {
         Objects.requireNonNull(database, "database");
-        SqliteQuestRepository repository = new SqliteQuestRepository(clock, newSingleWorker(threadName));
+        SqliteQuestRepository repository = new SqliteQuestRepository(clock, newSingleWorker(threadName),
+                currencyBalances);
         repository.submit(() -> {
             try {
                 repository.prepare(database);
@@ -228,8 +250,8 @@ public final class SqliteQuestRepository implements QuestRepository {
         try (Statement statement = connection.createStatement();
                 ResultSet rows = statement.executeQuery(
                         "SELECT id, scope, title, objective_kind, objective_subject, target, reward_points,"
-                                + " reward_scrip, reward_items, share_items, min_contribution, active, created_at"
-                                + " FROM quests")) {
+                                + " reward_scrip, reward_items, share_items, min_contribution, active, daily,"
+                                + " created_at FROM quests")) {
             while (rows.next()) {
                 String id = rows.getString(1);
                 try {
@@ -243,7 +265,8 @@ public final class SqliteQuestRepository implements QuestRepository {
                                     QuestItemCodec.decode(rows.getString(9)), rows.getInt(10) != 0),
                             rows.getLong(11),
                             rows.getInt(12) != 0,
-                            Instant.parse(rows.getString(13))));
+                            rows.getInt(13) != 0,
+                            Instant.parse(rows.getString(14))));
                 } catch (RuntimeException invalid) {
                     unreadable.add("quest row " + id + ": " + invalid.getMessage());
                 }
@@ -381,16 +404,18 @@ public final class SqliteQuestRepository implements QuestRepository {
                 QuestState state = loaded.state();
                 Instant now = clock.instant();
                 List<UUID> recipients = new ArrayList<>();
+                List<CommittedBalance> credits = new ArrayList<>();
 
                 QuestResult result = switch (request) {
                     case QuestRequest.Create create -> createNow(connection, state, create, now);
                     case QuestRequest.Delete delete -> deleteNow(connection, state, delete);
-                    case QuestRequest.Signal signal -> signalNow(connection, state, signal, now, recipients);
-                    case QuestRequest.Grant grant -> grantNow(connection, state, grant, now, recipients);
+                    case QuestRequest.Signal signal -> signalNow(connection, state, signal, now, recipients, credits);
+                    case QuestRequest.Grant grant -> grantNow(connection, state, grant, now, recipients, credits);
                 };
 
                 Loaded after = readState(connection);
                 connection.commit();
+                for (CommittedBalance credit : credits) currencyBalances.committed(credit);
                 return StorageResult.success(new QuestApplyResult(result, after.state(), recipients));
             } catch (SQLException | RuntimeException failure) {
                 connection.rollback();
@@ -409,14 +434,15 @@ public final class SqliteQuestRepository implements QuestRepository {
         }
         try (PreparedStatement statement = connection.prepareStatement(
                 "INSERT INTO quests (id, scope, title, objective_kind, objective_subject, target, reward_points,"
-                        + " reward_scrip, reward_items, share_items, min_contribution, active, created_at)"
-                        + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                        + " reward_scrip, reward_items, share_items, min_contribution, active, daily, created_at)"
+                        + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
                         + " ON CONFLICT(id) DO UPDATE SET scope = excluded.scope, title = excluded.title,"
                         + " objective_kind = excluded.objective_kind,"
                         + " objective_subject = excluded.objective_subject, target = excluded.target,"
                         + " reward_points = excluded.reward_points, reward_scrip = excluded.reward_scrip,"
                         + " reward_items = excluded.reward_items, share_items = excluded.share_items,"
-                        + " min_contribution = excluded.min_contribution, active = excluded.active")) {
+                        + " min_contribution = excluded.min_contribution, active = excluded.active,"
+                        + " daily = excluded.daily")) {
             statement.setString(1, definition.id().toString());
             statement.setString(2, definition.scope().name());
             statement.setString(3, definition.title());
@@ -429,7 +455,8 @@ public final class SqliteQuestRepository implements QuestRepository {
             statement.setInt(10, definition.reward().shareItems() ? 1 : 0);
             statement.setLong(11, definition.minContribution());
             statement.setInt(12, definition.active() ? 1 : 0);
-            statement.setString(13, definition.createdAt().toString());
+            statement.setInt(13, definition.daily() ? 1 : 0);
+            statement.setString(14, definition.createdAt().toString());
             statement.executeUpdate();
         }
         return QuestResult.quest(QuestResult.Status.DEFINED, definition);
@@ -448,13 +475,14 @@ public final class SqliteQuestRepository implements QuestRepository {
     }
 
     private QuestResult signalNow(Connection connection, QuestState state, QuestRequest.Signal signal, Instant now,
-            List<UUID> recipients) throws SQLException {
+            List<UUID> recipients, List<CommittedBalance> credits) throws SQLException {
         List<QuestDefinition> matches = state.matching(signal.kind(), signal.subject());
         if (matches.isEmpty()) {
             return QuestResult.of(QuestResult.Status.NO_MATCH);
         }
         UUID guildId = guildOf(connection, signal.playerId());
         QuestResult last = QuestResult.of(QuestResult.Status.NO_MATCH);
+        QuestResult completed = null;
         for (QuestDefinition definition : matches) {
             UUID ownerId;
             if (definition.guildScope()) {
@@ -467,13 +495,18 @@ public final class SqliteQuestRepository implements QuestRepository {
                 ownerId = signal.playerId();
             }
             last = advanceAndMaybeReward(connection, definition, ownerId, signal.playerId(), signal.amount(), now,
-                    recipients);
+                    recipients, credits);
+            if (last.status() == QuestResult.Status.COMPLETED && completed == null) {
+                // GQ-010 lets one activity advance a personal and a guild quest. The caller reports one answer, so a
+                // completion must not be hidden by a later quest that merely progressed.
+                completed = last;
+            }
         }
-        return last;
+        return completed != null ? completed : last;
     }
 
     private QuestResult grantNow(Connection connection, QuestState state, QuestRequest.Grant grant, Instant now,
-            List<UUID> recipients) throws SQLException {
+            List<UUID> recipients, List<CommittedBalance> credits) throws SQLException {
         QuestDefinition definition = state.definition(grant.questId()).orElse(null);
         if (definition == null) {
             return QuestResult.of(QuestResult.Status.UNKNOWN_QUEST);
@@ -489,12 +522,14 @@ public final class SqliteQuestRepository implements QuestRepository {
             ownerId = grant.playerId();
         }
         return advanceAndMaybeReward(connection, definition, ownerId, grant.playerId(), grant.amount(), now,
-                recipients);
+                recipients, credits);
     }
 
     private QuestResult advanceAndMaybeReward(Connection connection, QuestDefinition definition, UUID ownerId,
-            UUID contributor, long amount, Instant now, List<UUID> recipients) throws SQLException {
-        QuestProgress current = readProgress(connection, definition.id(), ownerId, 1);
+            UUID contributor, long amount, Instant now, List<UUID> recipients, List<CommittedBalance> credits)
+            throws SQLException {
+        int cycle = definition.cycleAt(now);
+        QuestProgress current = readProgress(connection, definition.id(), ownerId, cycle);
         if (current.rewarded()) {
             return QuestResult.quest(QuestResult.Status.ALREADY_REWARDED, definition);
         }
@@ -507,7 +542,7 @@ public final class SqliteQuestRepository implements QuestRepository {
             addContribution(connection, definition.id(), ownerId, contributor, amount);
         }
         if (advance.completedNow()) {
-            payReward(connection, definition, ownerId, now, recipients);
+            payReward(connection, definition, ownerId, cycle, now, recipients, credits);
             return QuestResult.quest(QuestResult.Status.COMPLETED, definition, definition.target());
         }
         return QuestResult.quest(QuestResult.Status.PROGRESSED, definition, advance.progress().progress());
@@ -517,14 +552,13 @@ public final class SqliteQuestRepository implements QuestRepository {
     // Reward, inside the same transaction
     // ---------------------------------------------------------------------------------------------------------
 
-    private static void payReward(Connection connection, QuestDefinition definition, UUID ownerId, Instant now,
-            List<UUID> recipients) throws SQLException {
-        QuestProgress current = readProgress(connection, definition.id(), ownerId, 1);
+    private static void payReward(Connection connection, QuestDefinition definition, UUID ownerId, int cycle,
+            Instant now, List<UUID> recipients, List<CommittedBalance> credits) throws SQLException {
+        QuestProgress current = readProgress(connection, definition.id(), ownerId, cycle);
         if (current.rewarded()) {
             return;
         }
         QuestReward reward = definition.reward();
-        int cycle = current.cycle();
 
         if (definition.guildScope()) {
             Map<UUID, Long> contributions = readContributions(connection, definition.id(), ownerId);
@@ -536,7 +570,7 @@ public final class SqliteQuestRepository implements QuestRepository {
             for (Map.Entry<UUID, Long> share : QuestRules.scripShares(definition, contributions).entrySet()) {
                 creditScrip(connection, share.getKey(), share.getValue(),
                         QuestRules.rewardOperationId(definition.id(), share.getKey(), cycle),
-                        definition.id(), now);
+                        definition.id(), now, credits);
             }
 
             for (Map.Entry<UUID, Map<String, Long>> allocation
@@ -552,7 +586,7 @@ public final class SqliteQuestRepository implements QuestRepository {
                 addPlayerPoints(connection, ownerId, reward.points());
             }
             creditScrip(connection, ownerId, reward.scrip(),
-                    QuestRules.rewardOperationId(definition.id(), ownerId, cycle), definition.id(), now);
+                    QuestRules.rewardOperationId(definition.id(), ownerId, cycle), definition.id(), now, credits);
             for (QuestItemReward item : reward.items()) {
                 insertPendingItem(connection, definition.id(), ownerId, item.itemId(), item.count(), now);
             }
@@ -707,7 +741,7 @@ public final class SqliteQuestRepository implements QuestRepository {
     // ---------------------------------------------------------------------------------------------------------
 
     private static void creditScrip(Connection connection, UUID player, long amount, UUID operationId, UUID questId,
-            Instant now) throws SQLException {
+            Instant now, List<CommittedBalance> credits) throws SQLException {
         if (amount == 0) {
             return;
         }
@@ -717,8 +751,9 @@ public final class SqliteQuestRepository implements QuestRepository {
         long before = wallet(connection, player);
         long after = Math.addExact(before, amount);
         writeWallet(connection, player, after);
-        writeLedger(connection, operationId, player, amount, before, after, CurrencyReason.QUEST_REWARD,
+        long ledgerId = writeLedger(connection, operationId, player, amount, before, after, CurrencyReason.QUEST_REWARD,
                 questId.toString(), now);
+        credits.add(new CommittedBalance(player, after, ledgerId));
     }
 
     private static boolean ledgerHas(Connection connection, UUID operationId) throws SQLException {
@@ -751,7 +786,7 @@ public final class SqliteQuestRepository implements QuestRepository {
         }
     }
 
-    private static void writeLedger(Connection connection, UUID operationId, UUID player, long delta, long before,
+    private static long writeLedger(Connection connection, UUID operationId, UUID player, long delta, long before,
             long after, CurrencyReason reason, String reference, Instant now) throws SQLException {
         try (PreparedStatement statement = connection.prepareStatement(
                 "INSERT INTO currency_transactions (operation_id, player_uuid, delta, balance_before, balance_after,"
@@ -766,6 +801,7 @@ public final class SqliteQuestRepository implements QuestRepository {
             statement.setString(8, now.toString());
             statement.executeUpdate();
         }
+        return LedgerIds.lastInserted(connection);
     }
 
     // ---------------------------------------------------------------------------------------------------------

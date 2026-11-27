@@ -26,7 +26,7 @@ class ClaimCodecTest {
     private static final UUID FRIEND = UUID.fromString("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
     private static final UUID OTHER = UUID.fromString("ffffffff-ffff-ffff-ffff-ffffffffffff");
     private static final Instant CREATED = Instant.parse("2026-01-02T03:04:05.123456789Z");
-    private static final ClaimKey KEY = new ClaimKey("minecraft:overworld", 3, -7);
+    private static final ClaimKey KEY = ClaimKey.fromChunk("minecraft:overworld", 3, -7);
 
     @Test
     void aPlayerClaimRoundTripsThroughItsColumns() {
@@ -52,8 +52,8 @@ class ClaimCodecTest {
 
     @Test
     void theDimensionIsStoredSeparatelyFromTheChunkCoordinates() {
-        Claim overworld = Claim.created(new ClaimKey("minecraft:overworld", 4, 9), ClaimOwner.ADMIN, CREATED);
-        Claim nether = Claim.created(new ClaimKey("minecraft:the_nether", 4, 9), ClaimOwner.ADMIN, CREATED);
+        Claim overworld = Claim.created(ClaimKey.fromChunk("minecraft:overworld", 4, 9), ClaimOwner.ADMIN, CREATED);
+        Claim nether = Claim.created(ClaimKey.fromChunk("minecraft:the_nether", 4, 9), ClaimOwner.ADMIN, CREATED);
 
         ClaimCodec.Row first = ClaimCodec.encode(overworld);
         ClaimCodec.Row second = ClaimCodec.encode(nether);
@@ -170,16 +170,11 @@ class ClaimCodecTest {
 
     @Test
     void aStoredOwnerThatDoesNotMatchItsKindIsReportedAsInvalid() {
-        ClaimCodec.Row noUuid = new ClaimCodec.Row(
-                "minecraft:overworld", 0, 0, "player", null, "", CREATED_TEXT, null);
-        ClaimCodec.Row badUuid = new ClaimCodec.Row(
-                "minecraft:overworld", 0, 0, "player", "not-a-uuid", "", CREATED_TEXT, null);
-        ClaimCodec.Row uppercaseUuid = new ClaimCodec.Row(
-                "minecraft:overworld", 0, 0, "player", FRIEND.toString().toUpperCase(), "", CREATED_TEXT, null);
-        ClaimCodec.Row adminWithUuid = new ClaimCodec.Row(
-                "minecraft:overworld", 0, 0, "admin", OWNER.toString(), "", CREATED_TEXT, null);
-        ClaimCodec.Row unknownKind = new ClaimCodec.Row(
-                "minecraft:overworld", 0, 0, "guild", null, "", CREATED_TEXT, null);
+        ClaimCodec.Row noUuid = new ClaimCodec.Row("minecraft:overworld", 0, 0, 15, 15, "player", null, "", CREATED_TEXT, null);
+        ClaimCodec.Row badUuid = new ClaimCodec.Row("minecraft:overworld", 0, 0, 15, 15, "player", "not-a-uuid", "", CREATED_TEXT, null);
+        ClaimCodec.Row uppercaseUuid = new ClaimCodec.Row("minecraft:overworld", 0, 0, 15, 15, "player", FRIEND.toString().toUpperCase(), "", CREATED_TEXT, null);
+        ClaimCodec.Row adminWithUuid = new ClaimCodec.Row("minecraft:overworld", 0, 0, 15, 15, "admin", OWNER.toString(), "", CREATED_TEXT, null);
+        ClaimCodec.Row unknownKind = new ClaimCodec.Row("minecraft:overworld", 0, 0, 15, 15, "guild", null, "", CREATED_TEXT, null);
 
         assertInvalidWithOwnedField(noUuid, "owner", List.of());
         assertInvalidWithOwnedField(badUuid, "owner", List.of());
@@ -190,10 +185,9 @@ class ClaimCodecTest {
 
     @Test
     void aStoredKeyThatIsNotANamespacedIdentifierIsReportedAsInvalid() {
-        ClaimCodec.Row packedOnly = new ClaimCodec.Row(
-                "overworld", 0, 0, "admin", null, "", CREATED_TEXT, null);
+        ClaimCodec.Row packedOnly = new ClaimCodec.Row("overworld", 0, 0, 15, 15, "admin", null, "", CREATED_TEXT, null);
         ClaimCodec.Row emptyDimension = new ClaimCodec.Row(
-                "", 0, 0, "admin", null, "", CREATED_TEXT, null);
+                "", 0, 0, 15, 15, "admin", null, "", CREATED_TEXT, null);
 
         assertInvalidWithOwnedField(packedOnly, "claim key", List.of());
         assertInvalidWithOwnedField(emptyDimension, "claim key", List.of());
@@ -201,12 +195,10 @@ class ClaimCodecTest {
 
     @Test
     void anUnreadableFlagOrTrustedRowIsReportedAsInvalid() {
-        ClaimCodec.Row flagged = new ClaimCodec.Row(
-                "minecraft:overworld", 0, 0, "admin", null, "Not A Flag", CREATED_TEXT, null);
+        ClaimCodec.Row flagged = new ClaimCodec.Row("minecraft:overworld", 0, 0, 15, 15, "admin", null, "Not A Flag", CREATED_TEXT, null);
         assertInvalidWithOwnedField(flagged, "flags", List.of());
 
-        ClaimCodec.Row repeatedFlag = new ClaimCodec.Row(
-                "minecraft:overworld", 0, 0, "admin", null, "a,a", CREATED_TEXT, null);
+        ClaimCodec.Row repeatedFlag = new ClaimCodec.Row("minecraft:overworld", 0, 0, 15, 15, "admin", null, "a,a", CREATED_TEXT, null);
         assertInvalidWithOwnedField(repeatedFlag, "flags", List.of());
 
         ClaimCodec.Row plain = row(CREATED_TEXT, null);
@@ -234,8 +226,7 @@ class ClaimCodecTest {
     private static final String CREATED_TEXT = "2026-01-02T03:04:05.123456789Z";
 
     private static ClaimCodec.Row row(String createdAt, String expiresAt) {
-        return new ClaimCodec.Row(
-                "minecraft:overworld", 0, 0, "admin", null, "", createdAt, expiresAt);
+        return new ClaimCodec.Row("minecraft:overworld", 0, 0, 15, 15, "admin", null, "", createdAt, expiresAt);
     }
 
     private static Claim decodeValid(ClaimCodec.Row row, List<ClaimCodec.TrustedRow> trusted) {

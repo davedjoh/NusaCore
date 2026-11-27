@@ -96,14 +96,15 @@ public final class ClaimBorderRuntime {
         String dimension = ClaimKeys.dimensionOf(level);
         ClaimKey here = ClaimKeys.at(player);
         double y = player.getY() + 1.0;
+        java.util.Set<ClaimKey> drawn = new java.util.HashSet<>();
         for (int dx = -RADIUS_CHUNKS; dx <= RADIUS_CHUNKS; dx++) {
             for (int dz = -RADIUS_CHUNKS; dz <= RADIUS_CHUNKS; dz++) {
-                int chunkX = here.chunkX() + dx;
-                int chunkZ = here.chunkZ() + dz;
-                Claim claim = store.findCached(new ClaimKey(dimension, chunkX, chunkZ)).orElse(null);
-                if (claim == null) continue;
+                ClaimKey probe = ClaimKey.fromChunk(dimension, here.chunkX() + dx, here.chunkZ() + dz);
+                Claim claim = store.findCached(probe).orElse(null);
+                // A rectangle can cover several chunks, so each claim is drawn once rather than once per chunk.
+                if (claim == null || !drawn.add(claim.key())) continue;
                 SimpleParticleType particle = particleFor(claim, player.getUUID());
-                for (ClaimBorderGeometry.Point p : ClaimBorderGeometry.perimeter(chunkX, chunkZ, y, STEP)) {
+                for (ClaimBorderGeometry.Point p : ClaimBorderGeometry.perimeter(claim.key(), y, STEP)) {
                     level.sendParticles(player, particle, false, p.x(), p.y(), p.z(), 1, 0.0, 0.0, 0.0, 0.0);
                 }
             }

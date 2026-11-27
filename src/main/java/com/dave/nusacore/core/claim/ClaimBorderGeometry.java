@@ -47,4 +47,33 @@ public final class ClaimBorderGeometry {
         }
         return points;
     }
+
+    /**
+     * The outline of one claim rectangle at height {@code y}.
+     *
+     * <p>The edges sit on block boundaries, so two claims that share a border draw the same line rather than one
+     * inside the other. A side shorter than {@code step} still gets both of its corners, which is what keeps a small
+     * plot visible instead of vanishing between samples.
+     */
+    public static List<Point> perimeter(ClaimKey key, double y, int step) {
+        if (step < 1) {
+            throw new IllegalArgumentException("step must be at least 1: " + step);
+        }
+        double minX = key.minX();
+        double minZ = key.minZ();
+        double maxX = key.maxX() + 1.0;
+        double maxZ = key.maxZ() + 1.0;
+        List<Point> points = new ArrayList<>();
+        for (double x = minX; x < maxX; x += step) {
+            points.add(new Point(x, y, minZ));
+            points.add(new Point(x, y, maxZ));
+        }
+        points.add(new Point(maxX, y, minZ));
+        points.add(new Point(maxX, y, maxZ));
+        for (double z = minZ + step; z < maxZ; z += step) {
+            points.add(new Point(minX, y, z));
+            points.add(new Point(maxX, y, z));
+        }
+        return points;
+    }
 }

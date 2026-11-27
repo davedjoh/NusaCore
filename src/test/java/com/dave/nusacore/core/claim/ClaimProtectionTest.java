@@ -217,7 +217,7 @@ class ClaimProtectionTest {
 
     @Test
     void aPistonInOneClaimCannotPushIntoAnother() {
-        loadWith(playerClaim(), Claim.created(new ClaimKey(OVERWORLD, 1, 0), ClaimOwner.ADMIN, CREATED));
+        loadWith(playerClaim(), Claim.created(ClaimKey.fromChunk(OVERWORLD, 1, 0), ClaimOwner.ADMIN, CREATED));
 
         // The block leaves the owner's claim and would land in the other claim.
         assertFalse(protection.canPistonMove(OVERWORLD, INSIDE, Direction.EAST,
@@ -245,7 +245,7 @@ class ClaimProtectionTest {
 
     @Test
     void fluidMayNotFlowBetweenTwoDifferentClaims() {
-        loadWith(playerClaim(), Claim.created(new ClaimKey(OVERWORLD, 1, 0), ClaimOwner.ADMIN, CREATED));
+        loadWith(playerClaim(), Claim.created(ClaimKey.fromChunk(OVERWORLD, 1, 0), ClaimOwner.ADMIN, CREATED));
 
         assertFalse(protection.canFluidFlow(OVERWORLD, INSIDE_FAR, new BlockPos(16, 70, 15)),
                 "water from one claim may not enter another");
@@ -313,7 +313,7 @@ class ClaimProtectionTest {
 
     @Test
     void anAdministratorClaimRefusesFireFromEveryoneButBypass() {
-        loadWith(Claim.created(new ClaimKey(OVERWORLD, 0, 0), ClaimOwner.ADMIN, CREATED));
+        loadWith(Claim.created(ClaimKey.fromChunk(OVERWORLD, 0, 0), ClaimOwner.ADMIN, CREATED));
 
         assertFalse(protection.canIgnite(null, false, OVERWORLD, INSIDE));
         assertFalse(protection.canIgnite(OWNER, false, OVERWORLD, INSIDE),
@@ -352,7 +352,7 @@ class ClaimProtectionTest {
 
     @Test
     void aDispenserCannotFireBetweenTwoDifferentClaims() {
-        loadWith(playerClaim(), Claim.created(new ClaimKey(OVERWORLD, 1, 0), ClaimOwner.ADMIN, CREATED));
+        loadWith(playerClaim(), Claim.created(ClaimKey.fromChunk(OVERWORLD, 1, 0), ClaimOwner.ADMIN, CREATED));
 
         assertFalse(protection.canDispenseAt(OVERWORLD, INSIDE_FAR, new BlockPos(16, 70, 15)));
     }
@@ -385,7 +385,7 @@ class ClaimProtectionTest {
 
     @Test
     void anAdministratorClaimProtectsEveryoneIncludingPlayers() {
-        loadWith(Claim.created(new ClaimKey(OVERWORLD, 0, 0), ClaimOwner.ADMIN, CREATED));
+        loadWith(Claim.created(ClaimKey.fromChunk(OVERWORLD, 0, 0), ClaimOwner.ADMIN, CREATED));
 
         assertFalse(protection.canAccess(STRANGER, false, OVERWORLD, INSIDE, ProtectionAction.BUILD));
         assertFalse(protection.canAccess(OWNER, false, OVERWORLD, INSIDE, ProtectionAction.BUILD),
@@ -428,7 +428,7 @@ class ClaimProtectionTest {
         suspendedCache.loadAll(List.of(playerClaim()));
         ClaimProtection suspended = new ClaimProtection(
                 suspendedCache, suspendedCache::ready, player -> player.getUUID().equals(BYPASS),
-                key -> key.equals(new ClaimKey(OVERWORLD, 0, 0)));
+                key -> key.equals(ClaimKey.fromChunk(OVERWORLD, 0, 0)));
 
         for (ProtectionAction action : ProtectionAction.values()) {
             assertFalse(suspended.canAccess(OWNER, false, OVERWORLD, INSIDE, action),
@@ -455,7 +455,7 @@ class ClaimProtectionTest {
     }
 
     private static Claim playerClaim() {
-        return Claim.created(new ClaimKey(OVERWORLD, 0, 0), ClaimOwner.player(OWNER), CREATED)
+        return Claim.created(ClaimKey.fromChunk(OVERWORLD, 0, 0), ClaimOwner.player(OWNER), CREATED)
                 .withTrust(TRUSTED_BUILD, Set.of(TrustedPermission.BUILD))
                 .withTrust(TRUSTED_CONTAINERS, Set.of(TrustedPermission.CONTAINERS))
                 .withTrust(TRUSTED_USE, Set.of(TrustedPermission.USE));

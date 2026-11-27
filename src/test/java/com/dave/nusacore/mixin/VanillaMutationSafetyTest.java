@@ -337,9 +337,9 @@ class VanillaMutationSafetyTest {
 
     private void loadClaims() {
         cache.loadAll(List.of(
-                Claim.created(new ClaimKey("minecraft:overworld", 0, 0),
+                Claim.created(ClaimKey.fromChunk("minecraft:overworld", 0, 0),
                         new ClaimOwner.Player(UUID.fromString("11111111-2222-3333-4444-555555555555")), Instant.EPOCH),
-                Claim.created(new ClaimKey("minecraft:overworld", 10, 4),
+                Claim.created(ClaimKey.fromChunk("minecraft:overworld", 10, 4),
                         new ClaimOwner.Player(UUID.fromString("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")), Instant.EPOCH)));
         ProtectionRuntime.install(protection);
     }

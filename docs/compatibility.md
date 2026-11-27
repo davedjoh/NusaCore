@@ -25,7 +25,7 @@ Follow the [two-player checklist](../README.md#manual-release-checklist-two-play
 
 The slice closes the two vectors the earlier build documented as residual â€” falling blocks landing inside a claim, and mob block breaking that bypasses block events â€” and attributes every block write made during a player's item use to that player, which catches the second half of a bed, a bucket's pickup and placement, and any future item that writes more than one block.
 
-32 mixins are configured. Each one is listed in [`nusacore.mixins.json`](../src/main/resources/nusacore.mixins.json) and named in the README's protection table.
+35 mixins are configured in [`nusacore.mixins.json`](../src/main/resources/nusacore.mixins.json); the optional `HorseManagementMixin` in `nusacore.icys.mixins.json` and `FishingRealConvertMixin` in `nusacore.fishing.mixins.json` add one each when their mod is installed.
 
 The 1.21.1 API forced these changes from the 1.21.11 original, each found by a compile or by `javap` on the real classes rather than assumed:
 
@@ -55,6 +55,19 @@ The protection-hook decision also changed shape while porting, because the old o
 What this does **not** establish: that each goal runs its guarded call in a live game. The tests execute the hook bodies and the vanilla interaction pipeline, not a running server's transformed tick methods. The manual checklist's mob items still need a live world.
 
 A dedicated `runServer` boot on 1.21.1 reached `Done (4.924s)!`, opened the claim database, loaded the cache, and logged `Mixing â€¦ from nusacore.mixins.json into â€¦` for **29 of the 32** mixins. The three that do not appear are `PistonStructureResolverMixin`, `ServerExplosionMixin` and `HarvestFarmlandMixin`: their target classes are not loaded during a startup that no player joins and no villager exists in. That is the same limitation the earlier slice recorded for the first two. Log: `build/port-verify/runserver-mobs.log` and `run/logs/debug.log`.
+
+## Fishing Real and Stardew Fishing: which mod decides the catch
+
+Fishing Real and Stardew Fishing both hook `FishingHook.retrieve`, and Fishing Real's hook runs first. It converts the rolled loot into a live entity a few instructions after `LootTable.getRandomItems`; Stardew Fishing intercepts the same method later to open its minigame. Left alone, the fish is already swimming when the bar appears, so the minigame decides nothing and winning or losing produces the same fish.
+
+`FishingHookRetrieveMixin` (strict config, `require = 0`) marks the stretch of `retrieve` in which the loot is rolled. `FishingRealConvertMixin` (optional config) asks `core/compat/FishingRealCompat` whether to return `null` from `FishingReal.convertItemStack` for a stack in `stardew_fishing:starts_minigame` while that stretch is open. Returning `null` is Fishing Real's own "nothing to convert" answer, so the fish stays in the loot list Stardew Fishing reads, and the conversion Stardew Fishing performs itself after a won minigame runs outside the stretch and still produces a real entity.
+
+The stretch is a time window because a Mixin injection cannot wrap a method in `try/finally`; a window that is never closed expires after two seconds instead of disabling the patch for the rest of the run. Two consequences are worth recording:
+
+- Only items in `stardew_fishing:starts_minigame` are deferred. A fish from a mod with no Fishing Real mapping still comes out as an item, and a treasure-chest roll still comes out as items, exactly as before.
+- A player who runs `/stardew_fishing toggle_minigame` receives fish as items, because the deferred reward never reaches a minigame. No player on the server is in that state; re-enabling the minigame restores the entity.
+
+What this does **not** establish: that the ordering is right in a live game. `FishingRealCompatTest` covers the window state machine, and `MixinTargetTest` proves `retrieve` exists on 1.21.1, but the two-mod interaction needs a client that plays the minigame.
 
 ## Guild core slice
 

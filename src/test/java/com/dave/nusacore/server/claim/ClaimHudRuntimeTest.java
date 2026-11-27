@@ -22,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class ClaimHudRuntimeTest {
     private static final UUID VIEWER = UUID.randomUUID();
     private static final UUID OTHER = UUID.randomUUID();
-    private static final ClaimKey KEY = new ClaimKey("minecraft:overworld", 2, -3);
+    private static final ClaimKey KEY = ClaimKey.fromChunk("minecraft:overworld", 2, -3);
     private static final LandHudView.Chip LAND = new LandHudView.Chip(ClaimMenuView.Status.WILDERNESS,
             "tidak diklaim", 0);
 
@@ -42,7 +42,8 @@ class ClaimHudRuntimeTest {
         runtime.publish(VIEWER, true, snapshot, sent::add);
         assertEquals(1, sent.size(), "a pending ledger write must not change the committed snapshot");
         repository.nextMutation.complete(StorageResult.success(new com.dave.nusacore.core.currency.CurrencyMutationResult(
-                com.dave.nusacore.core.currency.CurrencyMutationResult.Status.APPLIED, UUID.randomUUID(), VIEWER, 7, 0, 7)));
+                com.dave.nusacore.core.currency.CurrencyMutationResult.Status.APPLIED, UUID.randomUUID(), VIEWER, 7, 0, 7,
+                1L)));
         runtime.publish(VIEWER, true, snapshot, sent::add);
         assertEquals(2, sent.size());
         assertEquals(7, sent.get(1).scripBalance());

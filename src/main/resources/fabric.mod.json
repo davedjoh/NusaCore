@@ -6,6 +6,7 @@
   "description": "NusaCore client and server mod: /lobby, persistent chunk protection, a land menu, Scrip and the NusaHUD sidebar.",
   "environment": "*",
   "entrypoints": {
+    "main": ["com.dave.nusacore.NusaCoreCommon"],
     "server": ["com.dave.nusacore.NusaCore"],
     "client": ["com.dave.nusacore.client.NusaCoreClient"]
   },
@@ -13,6 +14,10 @@
     "nusacore.mixins.json",
     {
       "config": "nusacore.icys.mixins.json",
+      "environment": "*"
+    },
+    {
+      "config": "nusacore.fishing.mixins.json",
       "environment": "*"
     }
   ],
@@ -26,6 +31,8 @@
   },
   "suggests": {
     "luckperms": ">=5.4.140",
-    "icys-better-horses": ">=2.1.8"
+    "icys-better-horses": ">=2.1.8",
+    "fishingreal": ">=1.9.1",
+    "stardew_fishing": ">=3.7"
   }
 }

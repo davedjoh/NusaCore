@@ -2,5 +2,8 @@
   "key.nusacore.sidebar": "Toggle NusaCore sidebar",
   "key.nusacore.menu": "Open the NusaCore menu",
   "key.categories.nusacore.main": "NusaCore",
-  "menu.nusacore.narration.navigation": "Tab or Shift Tab to choose. Enter or Space to activate. Page Up and Page Down to scroll. Escape to cancel a form or close the menu."
+  "menu.nusacore.narration.navigation": "Tab or Shift Tab to choose. Enter or Space to activate. Page Up and Page Down to scroll. Escape to cancel a form or close the menu.",
+  "item.nusacore.claim_wand": "Claim Wand",
+  "item.nusacore.claim_wand.hint": "Right-click a block to set corner 1, then another block for corner 2.",
+  "item.nusacore.claim_wand.cancel": "Sneak-right-click to cancel. It breaks when the claim is created."
 }

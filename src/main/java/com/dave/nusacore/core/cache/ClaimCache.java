@@ -36,14 +36,25 @@ public final class ClaimCache {
         return claims.size();
     }
 
-    /** The claim at a key, or empty when that chunk is unclaimed. */
+    /**
+     * The claim covering the key's minimum corner, or empty when that position is unclaimed.
+     *
+     * <p>A claim is a rectangle, so an exact-key lookup is not what a caller at a position wants. The minimum corner
+     * is the point the key carries; {@link #at} states the same intent without building a key.
+     */
     public Optional<Claim> get(ClaimKey key) {
-        return Optional.ofNullable(claims.get(key));
+        return at(key.dimension(), key.minX(), key.minZ());
     }
 
-    /** The claim at a dimension and chunk, or empty when that chunk is unclaimed. */
-    public Optional<Claim> get(String dimension, int chunkX, int chunkZ) {
-        return get(new ClaimKey(dimension, chunkX, chunkZ));
+    /** The claim covering one block position, or empty when that position is unclaimed. */
+    public Optional<Claim> at(String dimension, int x, int z) {
+        Map<ClaimKey, Claim> view = claims;
+        for (Claim claim : view.values()) {
+            if (claim.key().dimension().equals(dimension) && claim.key().contains(x, z)) {
+                return Optional.of(claim);
+            }
+        }
+        return Optional.empty();
     }
 
     /** An immutable snapshot of every cached claim, for diagnostics and tests. */

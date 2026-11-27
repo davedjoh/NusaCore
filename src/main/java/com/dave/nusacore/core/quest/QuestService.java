@@ -120,9 +120,14 @@ public final class QuestService {
 
     /** One owner's progress on one quest, from the cache only. */
     public QuestProgress progress(UUID questId, UUID ownerId) {
+        return progress(questId, ownerId, 1);
+    }
+
+    /** One owner's progress in one cycle, from the cache only. */
+    public QuestProgress progress(UUID questId, UUID ownerId, int cycle) {
         Objects.requireNonNull(questId, "questId");
         Objects.requireNonNull(ownerId, "ownerId");
-        return ready() ? state.progress(questId, ownerId) : QuestProgress.empty(questId, ownerId);
+        return ready() ? state.progress(questId, ownerId, cycle) : QuestProgress.empty(questId, ownerId, cycle);
     }
 
     /** A player's PP, from the cache only. */

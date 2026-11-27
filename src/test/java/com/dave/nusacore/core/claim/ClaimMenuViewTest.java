@@ -11,7 +11,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class ClaimMenuViewTest {
     private final UUID owner = UUID.randomUUID();
     private final UUID viewer = UUID.randomUUID();
-    private final Claim claim = Claim.created(new ClaimKey("minecraft:overworld", -1, 0),
+    private final Claim claim = Claim.created(ClaimKey.fromChunk("minecraft:overworld", -1, 0),
             ClaimOwner.player(owner), Instant.EPOCH);
 
     @Test void readinessMustPrecedeWildernessOrOwnership() {

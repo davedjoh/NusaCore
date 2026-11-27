@@ -2,7 +2,7 @@
 
 NusaCore is a client and server mod for **Minecraft Java Edition 1.21.1 on Fabric**. Players install the modpack. The server is authoritative; clients render approved state and send validated requests.
 
-Implemented code: the bootstrap lifecycle, `/lobby`, persistent chunk claims, nearby claim outlines and stick inspection, the Vanilla+ `/menu` screen with land actions, the NusaCore sidebar HUD, the phase-one Scrip wallet/ledger with `/scrip` balance and online-player admin grant, guild core with `/guild`, the quest engine with `/quest`, tax collection with `/tax`, a horse revival fee, and a two-horse cap per player. The guild tree, referral rewards, company tax, and claim expiry policy remain unimplemented or deferred. Code presence is not deployment or dedicated-server acceptance.
+Implemented code: the bootstrap lifecycle, `/lobby`, persistent chunk claims, nearby claim outlines and stick inspection, the Vanilla+ `/menu` screen with land actions, the NusaCore sidebar HUD, the phase-one Scrip wallet/ledger with `/scrip` balance and online-player admin grant, guild core with `/guild`, the quest engine with `/quest` and shipped quest content from `config/nusacore-quests.json`, the Scrip shop with its keeper NPC, tax collection with `/tax`, a horse revival fee, and a two-horse cap per player. The guild tree, referral rewards, company tax, and claim expiry policy remain unimplemented or deferred. Code presence is not deployment or dedicated-server acceptance.
 
 ## Command conventions
 
@@ -16,13 +16,13 @@ This is a claims-first beta. The launchable scope is claim protection, `/lobby`,
 
 ## Scrip foundation
 
-The Scrip wallet is an integer `long` per player, backed by the world database `data/nusacore-currency.db`. `/scrip` reads the caller's balance; `/scrip grant <player> <amount>` grants a positive amount to an online player. Permission nodes are `nusacore.currency.balance` and `nusacore.currency.admin.grant`; permissions default-deny, including for operators unless the permission provider grants the node. NusaHUD can display the player's own balance, but has no wallet actions. There is no transfer, shop, tax collection, or quest implementation. See [`docs/currency-ledger.md`](docs/currency-ledger.md) for the implementation contract and boundaries; [`docs/tax-invoice.md`](docs/tax-invoice.md) is a draft for a later phase and does not authorize collection.
+The Scrip wallet is an integer `long` per player, backed by the world database `data/nusacore-currency.db`. `/scrip` reads the caller's balance; `/scrip grant <player> <amount>` grants a positive amount to an online player. Permission nodes are `nusacore.currency.balance` and `nusacore.currency.admin.grant`; permissions default-deny, including for operators unless the permission provider grants the node. NusaHUD can display the player's own balance, but has no wallet actions. The wallet itself has no transfer or shop; tax collection, the shop, and quests are separate modules described below. See [`docs/currency-ledger.md`](docs/currency-ledger.md) for the implementation contract and boundaries; [`docs/tax-invoice.md`](docs/tax-invoice.md) is the design brief behind the tax module.
 
 ## Guilds
 
 `/guild` implements the guild decisions that are settled: one guild per player (GQ-018), Owner and Member only (GQ-019), owner-only kick, rename, description, transfer, and disband (GQ-012, GQ-021), a member cap from the server (GQ-024), a single global creation price paid from the founder's own wallet and recorded on the guild (GQ-017, GQ-025), and a disband refund below that recorded price (GQ-014). Members may invite. Ownership transfer and disband both require a trailing `confirm`.
 
-The economy numbers are open in the decision log, so they have no default. `config/nusacore-guild.json` supplies `creationPrice`, `renamePrice`, `descriptionPrice`, `disbandRefundPercent`, and `memberCap`. `creationPrice` and `memberCap` are the minimum for creation; the other three gate only their own command. A missing or out-of-range value disables the affected command with a message naming the setting instead of inventing a number. See [`docs/guild-setup.md`](docs/guild-setup.md).
+The economy numbers are settled (GQ-075) but still have no code default. `config/nusacore-guild.json` supplies `creationPrice`, `renamePrice`, `descriptionPrice`, `disbandRefundPercent`, and `memberCap`; this server runs 2500 / 500 / 250 / 50% / 20. `creationPrice` and `memberCap` are the minimum for creation; the other three gate only their own command. A missing or out-of-range value disables the affected command with a message naming the setting instead of inventing a number. See [`docs/guild-setup.md`](docs/guild-setup.md).
 
 Guilds live in the economy database next to the wallet and ledger, so a paid action is one SQLite transaction: the debit, its ledger row, the guild row, and the member row commit together or not at all. The charged price and the currency operation that paid it are stored on the guild, so a refund follows what was actually paid rather than the current configuration. The guild schema keeps its own version in `nusacore_schema`, separate from the wallet's `PRAGMA user_version`.
 
@@ -40,7 +40,11 @@ Quests live in the economy database beside the wallet and guilds for the same re
 
 Gameplay feeds the engine through `QuestSignalRuntime`: a block break signals `BLOCK_BREAK`, a player kill signals `ENTITY_KILL`, and queued item rewards are handed out on join. Anything the server does not observe is counted with `/quest grant`, which is honest about being manual.
 
-Not implemented here: quest cycles and resets (the cycle column exists but is always 1), quest selection or acceptance by players, the dynamic item budget of GQ-031, and guild-quest GP spending.
+Not implemented here: quest cycles and resets (the cycle column exists but is always 1), quest selection or acceptance by players, the dynamic item budget of GQ-031, guild-quest GP spending, and the Quest page in `/menu` (still marked `soon`; its wire contract is [`docs/guild-quest-panels.md`](docs/guild-quest-panels.md)).
+
+A completion goes to chat as one line naming the quest and what it paid. Progress goes to the action bar instead, at most once per player every two seconds, because a chat line per block break would bury everything else; `/quest info` is the exact count at any moment. The completion answer is the one the repository prefers, so a break that finishes one quest and only advances a second still reports the completion (GQ-010).
+
+A fresh world ships with starter quests from `config/nusacore-quests.json`, read once at server start. Absent, the server logs the file name and ships none. Each entry has a stable `key`, and the quest id is derived from it, so restarting updates the same rows instead of duplicating them. The file is authoritative over the entries it names and nothing else: a `/quest create` quest is never deleted by it, and removing an entry from the file leaves the stored quest alone until `/quest delete` removes it. A malformed entry is disabled on its own with a log line naming it. The numbers in the shipped file are starting values, not a decision. See [`docs/quest-setup.md`](docs/quest-setup.md).
 
 ### Commands
 
@@ -48,10 +52,12 @@ Not implemented here: quest cycles and resets (the cycle column exists but is al
 /quest                                      list the definitions
 /quest info                                 your progress on each quest
 /quest points                               your PP and your guild's GP
-/quest create <scope> <kind> <target> <points> <scrip> <minContribution> <title...>
+/quest create <scope> <kind> <subject|any> <target> <points> <scrip> <minContribution> <title...>
 /quest delete <title...>
 /quest grant <player> <amount> <title...>
 ```
+
+`/quest list` shows each quest as title, what the objective counts, the target, and the scope. `/quest info` repeats that per quest with your progress and the reward in the words you receive it, so a player does not have to read a document to know what to break and what it pays. A guild quest you cannot progress because you have no guild is still listed, with a line saying to join one.
 
 A quest is referred to by its **title**, not its id, because the title is what `/quest list` showed the player. Every argument with a known value set completes: `scope` and `kind` suggest their enum names, `player` suggests online players, and the quest argument suggests the titles that exist. A title shared by two quests is refused rather than guessed, because acting on the wrong quest would delete progress or pay the wrong reward.
 
@@ -67,7 +73,8 @@ spreading without limit. Clan tax is a flat recurring charge paid by the owner a
 price (GQ-063, GQ-069).
 
 Every price comes from `config/nusacore-tax.json` and nothing has a default; an absent or incomplete file disables
-collection and the log names the missing key. The cycle is 30 days anchored to creation (GQ-051, GQ-058) and grace is
+collection and the log names the missing key. The agreed values (GQ-075) are core 1000, belt 200, frontier 5000 with the
+frontier at 3 km, and clan 300. The cycle is 30 days anchored to creation (GQ-051, GQ-058) and grace is
 three days (GQ-059); neither is configurable. An invoice is issued when its cycle elapses with the due date at that same
 instant, so a server that was stopped for a month comes back and issues an invoice that is already late rather than
 handing out free grace.
@@ -85,7 +92,7 @@ was stopped for a month comes back with the correct answer. An hourly sweep repu
 claim whose grace ran out with no request behind it. It reaches protection through `SuspensionRuntime` after the
 financial commit; claims themselves stay in their own database, which is why that projection exists at all.
 
-See [`docs/tax-setup.md`](docs/tax-setup.md). Not implemented here: company tax, cross-dimension billing, reclaim with
+See [`docs/tax-setup.md`](docs/tax-setup.md). Not implemented here: company tax, a settled rule for cross-dimension pricing, reclaim with
 outstanding debt, and guild disband with arrears.
 
 ### Commands
@@ -101,6 +108,48 @@ outstanding debt, and guild disband with arrears.
 The invoice number is its position in `/tax list`, and it is what completion suggests. Autodebit is per payer and per
 kind, and once enabled it runs while the payer is offline (GQ-045, GQ-049); insufficient funds leave the invoice unpaid
 and never create a negative balance.
+## Shop and the selling NPC
+
+A shop keeper buys items for Scrip and never sells anything, which makes it the first source of the currency the rest
+of the server charges for. It is a vanilla villager tagged `nusacore_shop_keeper` — no AI, invulnerable, silent, no
+trades — so a player without the client mod still sees it, and right-clicking one opens the NusaCore shop instead of a
+trade screen. Place and remove them with `/shop npc spawn` and `/shop npc remove`.
+
+Only items named in `config/nusacore-shop.json` can be sold, which is the safety rule: an unpriced item cannot leave an
+inventory by accident. The price is marginal, not flat (GQ-064, GQ-070, GQ-074): the first `bulkThreshold` units pay
+full price, each unit after that pays two points less, nothing goes below the floor, and the penalty belongs to that
+one seller and that one item and recovers an hour at a time. A 64-unit sale of a 100-Scrip item pays 4390, not 6400.
+The sale is priced as a sum of each unit's percentage and rounded once, so the floor bites on cheap goods too: a stack
+of a one-Scrip item pays 43, not 64. A sale that would round to nothing is refused rather than taking the items free.
+
+A sale is one database transaction per item type: the wallet credit, the ledger row, and the new penalty commit
+together. The items are taken before the write and given back only when the answer is a definite failure — a write that
+failed mid-flight keeps them out and says so, because the Scrip may already be paid.
+
+**The screen is a chest, not a list.** Right-clicking the keeper opens a panel with a staging box (9×2) above the
+player's bag (9×4). Click a stack to stage it, shift-click to stage every stack of that type, click a staged slot to
+send it back; the box holds one slot per item type, so 128 cobblestone is one slot. Nothing scrolls: both grids are
+always whole, and the panel steps the slot size down rather than ever hiding a row. Items the keeper does not buy are
+dimmed and refuse to stage.
+
+The amount is the player's choice. Every staged slot carries what it would pay, and the strip under the box shows the
+total the server would pay plus, when one applies, which type the bulk penalty is hitting and by how much — before the
+`Jual semua` button is pressed. That total comes from a preview the server prices with the same `quote` the sale uses,
+so the number under the box and the number paid cannot disagree. A result is written into that strip, never appended to
+a list, so the box never jumps.
+
+**The keeper is the shop.** A player right-clicks the villager named `Penjual` and the NusaCore screen opens; there is
+no command that opens it and no command that sells, because a counter you can reach from anywhere is not a counter.
+How close a player must stand is vanilla's own interaction reach — the mod adds no radius of its own. With no keeper
+in the world, nothing can be sold, so `/shop npc spawn` is part of installing the shop, not decoration. `/shop` only
+says where the shop is, and `/shop prices` lists the first twelve prices from anywhere.
+
+Config, permissions, the exact arithmetic, and what is deliberately absent are in
+[`docs/shop-setup.md`](docs/shop-setup.md). That page also carries the shipped 40-item price table with the reasoning for
+each tier: 1 Scrip for bulk farm produce up to 25 for a diamond, so one stack pays 43 to 1097.
+
+Not implemented here: the shop does not sell, there are no player shops or auction, and no guild treasury.
+
 ## Horse revival fee
 
 Transport is charged at one moment only: bringing a dead horse back. GQ-072 supersedes the licence idea in GQ-071 after
@@ -171,23 +220,99 @@ The panel is laid out with `owo-ui` and its surfaces are drawn by `HudSurfaces`,
 
 The sidebar can never crash the game: one failure logs a line and turns the panel off for the session, because a missing HUD is a bad afternoon while a crash on the render path is a lost session.
 
-## `/menu` claim screen
+## `/menu` screen
 
-`/menu` opens a screen inside NusaCore, not an always-visible HUD. Grant `nusacore.menu.open` explicitly, for example `lp group member permission set nusacore.menu.open true`. Default is denied, including without LuckPerms. This node grants no claim mutation or protection bypass. A command name owned by another mod is not replaced.
+`/menu` opens the mod's front door: one frame with a left rail of six pages, a content area, a fixed message strip, and
+a footer. Grant `nusacore.menu.open` explicitly, for example `lp group member permission set nusacore.menu.open true`.
+Default is denied, including without LuckPerms. This node grants no claim mutation or protection bypass. A command name
+owned by another mod is not replaced.
 
-Press **K** in-game to open it without typing the command. The key is rebindable under Controls → NusaCore, and it is ignored while any screen is open so it cannot fire from chat. It runs the same `/menu` command rather than a new packet, so the permission gate, the reopen throttle, and the "client can receive snapshots" check stay in one place instead of being repeated on a second entry point; a new packet would also need a protocol bump, and a bump disables the menu for every client that has not updated yet. Pressing it on a server without NusaCore does nothing, because the client first checks that the server registered the menu channels.
+| Page | What it shows | Channel |
+|---|---|---|
+| **Tanah** | the chunk you stand on: owner, created, expiry, your own access | claim |
+| **Akses** | the trusted list of that chunk, paginated | claim |
+| **Klaim** | every claim you own, its trusted count, and whether tax suspended it | panel |
+| **Guild** | your guild: members, invites, cap; or the directory and a create button | panel |
+| **Quest** | your quests with progress bars and what each pays, plus your points | panel |
+| **Pajak** | your open invoices, the total owed, the autodebit switch, a pay button | panel |
 
-The screen distinguishes unavailable data, wilderness, your claim, another player's claim, and administrator land. Online owner names come from the server; cached offline names are used when the server has them, with a UUID fallback rather than a disk or network lookup. Escape closes the screen. Location mismatches display unavailable data until a matching server snapshot arrives.
+The rail replaced four horizontal tabs because the menu carries six pages now, and a rail has room for the count beside
+each page. The **strip** under the content is where every result and refusal lands, so a message never pushes the page
+you are reading out of view. That was the one real defect in the old layout: a result was appended to the content and
+the view scrolled to it.
 
-The dedicated server reads only committed in-memory claims while the menu is subscribed. It checks permission and location on ticks, sending snapshots only when state changes, including claim changes while stationary. Closing uses a menu id so a delayed close cannot cancel a newer menu. Disconnect resets client ordering state. Opening is limited to once per ten server ticks per player.
+Pages that are not the chunk under you travel on `nusacore:panel_v1` with their own request, action and result
+channels; the claim channel `nusacore:claim_menu_v3` is unchanged. Only the section a page names is encoded, so a guild
+page never ships quest rows and a tax page never ships a member list. The contract, the bounds and the action gate
+matrix are in [`docs/guild-quest-panels.md`](docs/guild-quest-panels.md).
 
-The bounded menu snapshot channel is `nusacore:claim_menu_v3`; the close request remains `nusacore:close_claim_menu_v1`. Action requests and results use `nusacore:claim_menu_action_v1` and `nusacore:claim_menu_action_result_v1`. The new snapshot channel separates the incompatible layouts before decoding. A client lacking the channel cannot open this screen. Existing dedicated-server entrypoints are unchanged: singleplayer/integrated-server support is not added.
+Guild actions are the ones the commands already implement — create, invite, accept, leave, kick, transfer, rename,
+describe, disband — and the panel adds no permission node. A paid action shows its price before the click, and when
+creation is not configured the create button is absent rather than disabled; a guild priced at zero is still creatable.
+Disband and transfer ask once more, and the row says so. Nothing is shown as done until the committed change arrives as
+a new snapshot.
 
-Visual direction: user-approved Vanilla+ stone panels, pixel edges and a moss-green primary action. Horizontal Tanah/Akses navigation, a player portrait and a short entrance animation use Minecraft's native rendering. The FigCraft source and implementation rationale are described in [`docs/menu-redesign.md`](docs/menu-redesign.md). ENERGY 2 / RHYTHM 2 / MOTION 2. The screen shows real fields only; expiry remains `belum diatur`.
+Every control registers its rectangle and its action as it is drawn, so a click can only land on something visible.
+That rule replaced a first draft in which the invite-accept and kick buttons had hitboxes that did not line up with the
+buttons. The client also checks both panel channels before sending: a server running an older NusaCore shows "belum
+mendukung halaman ini" instead of receiving a payload it would disconnect over. Closing the screen ends the panel
+session, so nothing keeps pushing snapshots after the menu is gone.
 
-Claim, release, trust and untrust call the existing server services and display their equivalent command hints. The server checks action capabilities, ownership, permission nodes, current chunk, menu id and snapshot revision. Trust changes identify players by UUID rather than a shortened display label. Release asks for confirmation. Pending actions do not update the view before the database commit.
+The rail does **not** yet show the per-page counts the design called for (members, quests, unpaid invoices). The payload
+describes one page at a time, so those numbers are not available before a page is opened; that needs a small summary
+block or packet.
 
-The earlier 1.21.11 menu screenshots and client tests are in [`docs/menu-redesign.md`](docs/menu-redesign.md). Rendering the menu and NusaHUD in a 1.21.1 multiplayer session remains part of the checklist below.
+Tax paying settles the oldest invoice first and repeats until the arrears are gone or the balance runs out; the
+autodebit switch toggles the claim-tax setting the `/tax` command exposes.
+
+Press **K** in-game to open the screen without typing the command. The key is rebindable under Controls → NusaCore, and
+it is ignored while any screen is open so it cannot fire from chat. It runs the same `/menu` command rather than a new
+packet, so the permission gate, the reopen throttle, and the "client can receive snapshots" check stay in one place
+instead of being repeated on a second entry point; a new packet would also need a protocol bump, and a bump disables the
+menu for every client that has not updated yet. Pressing it on a server without NusaCore does nothing, because the
+client first checks that the server registered the menu channels.
+
+The Tanah page distinguishes unavailable data, wilderness, your claim, another player's claim, and administrator land.
+Online owner names come from the server; cached offline names are used when the server has them, with a UUID fallback
+rather than a disk or network lookup. Escape closes the screen, or cancels an open form first. Location mismatches
+display unavailable data until a matching server snapshot arrives.
+
+The dedicated server reads only committed in-memory claims while the menu is subscribed. It checks permission and
+location on ticks, sending snapshots only when state changes, including claim changes while stationary. A panel page
+refreshes once a second while it is open. Closing uses a menu id so a delayed close cannot cancel a newer menu.
+Disconnect resets client ordering state. Opening is limited to once per ten server ticks per player.
+
+The bounded claim snapshot channel is `nusacore:claim_menu_v3`; the close request remains `nusacore:close_claim_menu_v1`.
+Action requests and results use `nusacore:claim_menu_action_v1` and `nusacore:claim_menu_action_result_v1`. Panel pages
+use `nusacore:panel_v1`, `nusacore:panel_request_v1`, `nusacore:panel_action_v1` and
+`nusacore:panel_action_result_v1`. A client lacking a channel cannot open the page it carries. Existing
+dedicated-server entrypoints are unchanged: singleplayer/integrated-server support is not added.
+
+Visual direction: user-approved Vanilla+ stone panels, pixel edges and a moss-green primary action. A left rail with the
+player card, one row per page, and a moss accent on the selected page. The FigCraft source and implementation rationale
+are described in [`docs/menu-redesign.md`](docs/menu-redesign.md). ENERGY 2 / RHYTHM 2 / MOTION 2. The screen shows real
+fields only; expiry remains `belum diatur`.
+
+The Tanah and Akses content areas are laid out with `owo-ui`, like the sidebar. The four panel pages are drawn directly
+with `GuiGraphics` and hand-rolled hit-testing, because slot grids, bars and pagers are simpler and more faithful that
+way; the shop screen made the same choice. The frame — scrim, panel, rail, content, strip, footer — is drawn against
+`MenuLayout`, which stays the tested contract for where the parts go. `MenuLayoutTest` walks six viewports and fails if
+a region leaves the panel, if a navigation row overlaps another, or if the strip collides with the footer. Headings keep
+their 1.5x scale through `ScaledTextComponent`, because owo's label draws only at the font's own size.
+
+Focus deliberately stays with the screen: interactive content is wrapped vanilla widgets, so Tab order, narration, and
+username typing keep the behaviour they had before the port. A panel page's text form is a vanilla `EditBox` for the
+same reason. owo owns the Tanah and Akses layout only.
+
+Claim, release, trust and untrust call the existing server services and display their equivalent command hints. The
+server checks action capabilities, ownership, permission nodes, current chunk, menu id and snapshot revision. Trust
+changes identify players by UUID rather than a shortened display label. Release asks for confirmation. Pending actions
+do not update the view before the database commit.
+
+The earlier 1.21.11 menu screenshots and client tests are in [`docs/menu-redesign.md`](docs/menu-redesign.md).
+Rendering the ported menu and the four new pages in a 1.21.1 multiplayer session is **not yet verified**: the code
+compiles, the suite passes, and the dedicated server boots, but only a client can show that the pages look and behave as
+designed. That check belongs to the manual list below.
 
 ## `/lobby`
 
@@ -223,7 +348,7 @@ A claim is one 16x16 chunk in one dimension. The dimension identifier and the ch
 
 ### One free chunk per player
 
-**Each player owns at most one claim, across every dimension.** Claiming a chunk while already owning one is refused, even if the second chunk is in another dimension. Unclaiming frees the allowance again. Claim tax is specified for a later phase but is not collected by current code; `expires_at` remains `NULL` and no expiry duration is invented.
+**Each player owns at most one claim, across every dimension.** Claiming a chunk while already owning one is refused, even if the second chunk is in another dimension. Unclaiming frees the allowance again, but only after the claim's asset tax arrears are cleared: release is refused while the committed tax view reports a debt, naming the amount and pointing at `/tax`. Creating a claim is free; asset tax starts after the first 30 days, bills Overworld claims by the distance ring, and bills Nether and End claims at the belt floor. A claim whose arrears remain after grace is suspended: protection denies every interaction, and `/claim info` and the stick inspection say so. `expires_at` remains `NULL` and no expiry duration is invented.
 
 Administrator claims are exempt from the player allowance and have no player owner. They are created and removed by an administrator.
 
@@ -232,8 +357,8 @@ Administrator claims are exempt from the player allowance and have no player own
 | Command | What it does | Permission |
 |---|---|---|
 | `/claim` | Claims the chunk the player stands in, if the player owns no claim yet | `nusacore.claim.create` |
-| `/unclaim` | Removes the player's own claim in the current chunk | `nusacore.claim.unclaim` |
-| `/claim info` | Reports the current chunk's state, and whether claims are loaded | `nusacore.claim.create` |
+| `/unclaim` | Removes the player's own claim in the current chunk; refused while that claim has unpaid tax arrears | `nusacore.claim.unclaim` |
+| `/claim info` | Reports the current chunk's state, whether claims are loaded, and whether the claim is suspended for unpaid tax | `nusacore.claim.create` |
 | `/claim border` | Toggles a particle outline around claims within one chunk of you, shown only to you: green is yours or trusted, orange is someone else's, white is administrator land | `nusacore.claim.create` |
 | `/trust <player>` | Grants all three access scopes: build, containers, use | `nusacore.claim.trust` |
 | `/trust <player> <scope>` | Adds one scope: `build`, `containers`, or `use` | `nusacore.claim.trust` |
@@ -250,7 +375,7 @@ Administrator claims are exempt from the player allowance and have no player own
 
 ### Inspect a block without a command
 
-Hold a regular stick in your main hand, leave your offhand empty, and sneak-right-click a block. The action bar reports the **clicked block's chunk**: yours, another player's, administrator land, or unclaimed. It reports loading or unavailable if the server can't answer. The gesture requires `nusacore.claim.create`, doesn't open or change the block, and doesn't show player identities. It sends at most one reply per player every ten ticks.
+Hold a regular stick in your main hand, leave your offhand empty, and sneak-right-click a block. The action bar reports the **clicked block's chunk**: yours, another player's, administrator land, unclaimed, or suspended for unpaid tax. It reports loading or unavailable if the server can't answer. The gesture requires `nusacore.claim.create`, doesn't open or change the block, and doesn't show player identities. It sends at most one reply per player every ten ticks.
 
 ### Exact LuckPerms grants
 
@@ -382,7 +507,7 @@ Setup: grant A and B `nusacore.claim.create`, `nusacore.claim.unclaim`, `nusacor
 18. **Snow and wither.** A snow golem walking inside A's claim must leave no snow. A wither killed inside the claim must leave no wither rose.
 19. **Bypass.** The account with only `nusacore.admin.bypass` can break and open inside A's claim, but `/claim admin` and `/claim admin remove` are refused. The account with `nusacore.claim.admin` can create and remove an admin claim and is not exempt from protection.
 20. **Admin claims.** Create an admin claim at spawn. A cannot build in it even as a normal player; the bypass account can. Remove it with `/claim admin remove`.
-21. **Menu.** `/menu` opens the Vanilla+ stone panel. Verify the player model, horizontal navigation, short entrance, visible keyboard focus, and clickable close control. `Tab`/`Shift+Tab` reach the controls; `Enter`/`Space` activate them. Guild and Quest are marked `soon` and do not open.
+21. **Menu.** `/menu` opens the Vanilla+ stone panel. Verify the player model, horizontal navigation, short entrance, visible keyboard focus, and clickable close control. `Tab`/`Shift+Tab` reach the controls; `Enter`/`Space` activate them. Guild and Quest are marked `soon` and do not open. The content area is owo-laid-out, so this is also the check that the port changed nothing visible: the heading keeps its larger size, the owner and expiry sit side by side, the trust badges keep their inset plates, the thin scrollbar still appears on a long page, and `Page Up`/`Page Down` and the wheel still scroll. Click a username field in the trust form and type: the text must appear, which is the check that wrapped vanilla widgets still receive the keyboard.
 22. **Menu states.** Run `/menu` in a chunk you own, in an admin claim, in another player's claim, in the wild, and immediately after login before storage is ready. The heading, the owner row, the trust list, and the hint line must match the status, and the expiry row must read "belum diatur" rather than inventing a date.
 23. **Menu actions and movement.** Claim a free chunk, add scoped trust, remove one scope, remove all trust, and cancel then confirm release. Success appears only after the server finishes. Repeat after losing the permission node. Teleport with a form or confirmation open: the old chunk must not be mutated. Check form errors and duplicate-click suppression.
 24. **NusaHUD.** On the same client/server build, grant `nusacore.hud.land`. Verify **O** toggles the sidebar and that F1 and open screens hide it. Cross a claim border or change dimensions: no stale land details should be shown. Check scaled GUI sizes, including narrow windows, for clipping.
@@ -405,10 +530,22 @@ Setup: grant A and B `nusacore.claim.create`, `nusacore.claim.unclaim`, `nusacor
 41. **Disband refund.** Note the guild's recorded purchase price. A runs `/guild disband` (no confirm): a prompt, nothing changes. Then `/guild disband confirm`: the guild is gone and the owner's balance rose by the configured share of the recorded price, not of the current config. Change `creationPrice` and repeat on a fresh guild to confirm the refund still follows what was paid.
 42. **Guild persistence.** Restart the server and confirm guild name, description, members, and roles survived, and that the economy database still holds the wallet rows.
 43. **Guild atomicity.** Make the guild database unwritable or replace it with a directory, then start the server: guild storage must log unavailable, every `/guild` command must refuse without charging, and the wallet must be unaffected.
+44. **Shop keeper.** As staff, `/shop npc spawn` places a villager named `Penjual` that does not move, cannot be hurt, and has no trades. Right-clicking it opens the NusaCore shop; the vanilla trade screen must never appear. `/shop npc remove` removes it. Restart the server: the keeper is still there. **The right click is the only way in**: there is no `/shop sell` and no command that opens the screen; `/shop` only says where the shop is, and with no keeper spawned nobody can sell at all.
+45. **Shop prices.** With `config/nusacore-shop.json` present, `/shop prices` lists prices and the log says how many items are priced. Remove the file and restart: the log names `config/nusacore-shop.json`, and `/shop prices` reports not configured.
+46. **One sale, and the box is a chest.** A carries 37 wheat, 3 diamonds, and 4 dirt. A right-clicks the keeper: a staging box sits above the bag, nothing scrolls, and no row lists the shop's other prices. Click the wheat stack: it appears in the box with its count and the strip under the box shows what it would pay; that figure must equal what the sale then pays. Shift-click the diamonds: both stage. Click the dirt: it is dimmed, says the keeper does not buy it, and refuses to stage. Hover a bag stack: the tooltip names what one unit pays now. Click a staged slot: the whole type returns to the bag and the total falls back. Then resize the window from wide to small and back: both grids stay whole, the slots shrink rather than a row vanishing, and a result message never pushes the box out of view.
+47. **The amount is a choice.** Stage 16 of 37 wheat and press `Jual semua`: exactly what the box showed leaves the bag, `/scrip` rises by the total that was on screen, and the remaining 21 stay. Stage 16 more: the strip names the bulk penalty before the button is pressed, and the sale pays less per unit than the first one. Then note the price, wait an hour of real time without selling, and reopen the shop: it is one point higher. Restart the server during that hour: the price is still derived from the last sale, not reset.
+48. **A sale that cannot be saved.** Replace the economy database file with a directory and start the server. Right-clicking the keeper must say the storage is not available, take nothing, and leave the inventory unchanged. Restore the file and confirm a sale works again.
+49. **A client without NusaCore.** With a client that has no NusaCore, right-clicking a keeper must say the screen needs the client mod and take nothing — there is no chat fallback, and no sale is possible without `nusacore.shop.sell`.
+50. **Suspension is visible and blocks release.** In a disposable test world, claim a chunk and let an asset invoice pass its three-day grace (stop the server, move the system clock forward 34 days, and restart). `/claim info` must add the suspension line after the ownership line, and sneak-right-clicking the claim with a stick must say "suspended", not "yours". Building inside it must be refused for the owner and for a trusted player, while walking through still works. `/unclaim` and the menu's release action must be refused with the amount owed and a pointer to `/tax`; the claim must still be there afterwards. Pay the invoice in full, run `/claim info` again, and confirm the line is gone and building works. Then `/unclaim` succeeds.
+51. **Nether and End claims are billed.** In the same test world, claim a chunk in the Nether (and separately the End) and advance a cycle. `/tax list` must show an asset invoice for that claim at `assetTaxBeltPrice`, not zero and not the frontier price. Confirm the same chunk coordinates in the Overworld are a separate invoice, and that an administrator claim never appears in anyone's `/tax list`.
+52. **Starter quests.** On a fresh world with the shipped `config/nusacore-quests.json`, the log says `Quest config config/nusacore-quests.json applied 3 of 3 quest(s)` and `/quest list` shows the three starter quests. Stop and restart: the log says `applied 3 of 3` again and `/quest list` still shows three, not six.
+53. **Quest feedback.** With `nusacore.quest.list` and `nusacore.quest.info` granted, break stone until the starter block quest finishes. Expect action-bar progress while mining (at most one line every two seconds) and one chat line on completion naming the reward. `/quest` balance and `/quest info` must agree with it.
+54. **Quest content is authoritative only over its own entries.** `/quest create personal admin any 1 0 10 0 Handmade`, then restart. The handmade quest must still be there next to the shipped three. Remove one entry from the config file, restart: that quest is still listed, and only `/quest delete` removes it. Add an entry with a missing `title`, restart: the log names that entry, the server starts, and the other quests still load.
+55. **The keeper is the only door.** With a keeper placed, `/shop` answers "Selling happens at the shop keeper" and `/shop sell` does not exist. Remove every keeper and restart: nobody can sell, and `/shop prices` still lists prices. `/shop npc spawn` restores it. Two players: the one who right-clicks gets the screen; the other does not.
 
 ## Test build and Gradle build
 
-`.\gradlew.bat build` produces the distributable 1.21.1 artifact at `build/libs/nusacore-0.2.0.jar`, with the sources jar beside it. For a multiplayer check, use that same JAR on the Fabric 1.21.1 client and a separate test server. Both need Fabric API. To enable the commands and sidebar, use a 1.21.1 LuckPerms build on the server and follow the [permission setup](docs/luckperms-setup.md#5-copy-paste-setup). Use a fresh test world, not a production world saved by a newer Minecraft version.
+`.\gradlew.bat build` produces the distributable 1.21.1 artifact at `build/libs/nusacore-0.2.3.jar`, with the sources jar beside it. For a multiplayer check, use that same JAR on the Fabric 1.21.1 client and a separate test server. Both need Fabric API. To enable the commands and sidebar, use a 1.21.1 LuckPerms build on the server and follow the [permission setup](docs/luckperms-setup.md#5-copy-paste-setup). Use a fresh test world, not a production world saved by a newer Minecraft version.
 
 `java` is not on `PATH` and `JAVA_HOME` is not set globally in this environment, so point `JAVA_HOME` at a Java 21 JDK before building. The Gradle-managed JDK works:
 
@@ -421,11 +558,11 @@ $env:JAVA_HOME = "$env:USERPROFILE\.gradle\jdks\jdk-21.0.12.1+1"
 
 ## Compatibility evidence
 
-Main, client and test sources compile against Minecraft and Fabric **1.21.1**, and `.\gradlew.bat build` produces the distributable artifact. The current Gradle run passed **473 tests** across 54 suites with none failed, errored or skipped. The suite includes a check that every one of the **32** NusaCore mixin targets and injected members exists on the real 1.21.1 classes, a pipeline test that runs vanilla's own interaction and break code with the production hooks attached, and the guild suites that drive real Brigadier commands into a real SQLite database. None of it is evidence that each vector has been seen in play; see [`docs/compatibility.md`](docs/compatibility.md) for logs and remaining checks.
+Main, client and test sources compile against Minecraft and Fabric **1.21.1**, and `.\gradlew.bat build` produces the distributable artifact. The current Gradle run passed **676 tests** across 81 suites with none failed, errored or skipped. The suite includes a check that every one of the **34** targets in `nusacore.mixins.json` and its injected members exists on the real 1.21.1 classes, plus a check that `nusacore.icys.mixins.json` is packaged, targets `icy.betterhorses.net.HorseManagement`, and stays `required: false` (its injected members cannot be checked without that mod on the test classpath), a pipeline test that runs vanilla's own interaction and break code with the production hooks attached, the guild suites that drive real Brigadier commands into a real SQLite database, the claim suites that prove a suspended claim says so and a claim with arrears cannot be released, the tax suites that prove a Nether or End claim is billed at the belt floor, and the shop suites that assert the exact bulk prices of GQ-074, that a retried sale does not pay twice, that the box total equals what the sale pays, that the chest layout fits six viewport sizes without a region leaving the panel, that the /menu rail holds six pages without overlapping or leaving the panel, and that every guild and tax outcome has an Indonesian sentence on the panel. None of it is evidence that each vector has been seen in play; see [`docs/compatibility.md`](docs/compatibility.md) for logs and remaining checks.
 
 ## Scope decisions
 
-Key claim/guild/quest decisions are recorded in [`docs/guild-quest-planning.md`](docs/guild-quest-planning.md), with claim behavior and current evidence described here. Claims remain one free-created player claim per player across dimensions; GQ-044 specifies recurring tax in a future phase. Ownership transfer, tax collection, guild/quest pages, and expiry policy are not implemented. No chest-style GUI is planned.
+Key claim/guild/quest decisions are recorded in [`docs/guild-quest-planning.md`](docs/guild-quest-planning.md), with claim behavior and current evidence described here. Claims remain one free-created player claim per player across dimensions; asset tax is collected and bills every dimension, the Overworld by distance and the Nether and End at the belt floor. Ownership transfer, guild/quest pages, and expiry policy are not implemented. Release is refused while a claim has unpaid arrears; reclaim of a chunk that already carries inherited debt is open. No chest-style GUI is planned.
 
 The client has two surfaces: the actionable `/menu` screen and the read-only NusaHUD sidebar. The sidebar omits guild, quest, and rank because those systems are not implemented. The menu adapts to 640x360, 480x270 and 320x240 GUI units, hiding the portrait at narrow widths and keeping controls usable through scrolling or pagination. The FigCraft file supersedes `index-interactive.html` as the approved menu reference. Every menu action remains available by command. AutoModpack is the approved distribution route; its deployment is separate from this UI implementation.
 

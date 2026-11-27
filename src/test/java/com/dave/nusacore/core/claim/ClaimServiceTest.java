@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -39,9 +40,9 @@ class ClaimServiceTest {
     private static final UUID FRIEND = UUID.fromString("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
     private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-01-02T03:04:05Z"), ZoneOffset.UTC);
 
-    private static final ClaimKey OVERWORLD = new ClaimKey("minecraft:overworld", 0, 0);
-    private static final ClaimKey OVERWORLD_FAR = new ClaimKey("minecraft:overworld", 40, -7);
-    private static final ClaimKey NETHER = new ClaimKey("minecraft:the_nether", 40, -7);
+    private static final ClaimKey OVERWORLD = ClaimKey.fromChunk("minecraft:overworld", 0, 0);
+    private static final ClaimKey OVERWORLD_FAR = ClaimKey.fromChunk("minecraft:overworld", 40, -7);
+    private static final ClaimKey NETHER = ClaimKey.fromChunk("minecraft:the_nether", 40, -7);
 
     private final FakeRepository repository = new FakeRepository();
     private final ClaimCache cache = new ClaimCache();
@@ -70,6 +71,48 @@ class ClaimServiceTest {
         assertEquals(List.of("load:ready"), repository.log());
     }
 
+    @Test
+    void aSuspendedClaimSaysSoInsteadOfLookingNormal() {
+        seed(Claim.created(OVERWORLD, ClaimOwner.player(OWNER), CLOCK.instant()));
+        ClaimService guarded = new ClaimService(store, CLOCK, key -> key.equals(OVERWORLD),
+                key -> OptionalLong.empty());
+
+        ClaimService.PositionState state = guarded.positionState(OVERWORLD);
+
+        assertTrue(state.suspended(), "GQ-050: the state is visible where the player looks");
+        assertEquals(Messages.CLAIM_OWNED, state.messageKey());
+        assertEquals(Messages.CLAIM_INSPECT_SUSPENDED, guarded.inspectMessage(OVERWORLD, OWNER),
+                "suspension outranks ownership in the stick reply");
+        assertEquals(Messages.CLAIM_INSPECT_SUSPENDED, guarded.inspectMessage(OVERWORLD, OTHER));
+        assertFalse(service.positionState(OVERWORLD).suspended(), "an unsuspended claim is unchanged");
+        assertEquals(Messages.CLAIM_INSPECT_OWN, service.inspectMessage(OVERWORLD, OWNER));
+    }
+
+    @Test
+    void aClaimWithArrearsCannotBeReleased() {
+        seed(Claim.created(OVERWORLD, ClaimOwner.player(OWNER), CLOCK.instant()));
+        ClaimService guarded = new ClaimService(store, CLOCK, key -> true, key -> OptionalLong.of(1_200));
+
+        ClaimResult result = guarded.unclaimPlayer(OWNER, OVERWORLD).join();
+
+        assertEquals(Messages.CLAIM_UNCLAIM_ARREARS, result.messageKey());
+        assertArrayEquals(new Object[] {1_200L}, result.arguments());
+        assertNotNull(cache.get(OVERWORLD).orElseThrow(), "a refused release must leave the claim in place");
+        assertFalse(repository.log().contains("delete:" + OVERWORLD), "a refused release must not write");
+    }
+
+    @Test
+    void aClaimWithNoArrearsOrAnUnavailableTaxViewCanBeReleased() {
+        seed(Claim.created(OVERWORLD, ClaimOwner.player(OWNER), CLOCK.instant()));
+        ClaimService settled = new ClaimService(store, CLOCK, key -> true, key -> OptionalLong.of(0));
+        assertTrue(settled.unclaimPlayer(OWNER, OVERWORLD).join().ok());
+
+        seed(Claim.created(OVERWORLD, ClaimOwner.player(OWNER), CLOCK.instant()));
+        ClaimService unknown = new ClaimService(store, CLOCK, key -> true, key -> OptionalLong.empty());
+        assertTrue(unknown.unclaimPlayer(OWNER, OVERWORLD).join().ok(),
+                "a tax outage must not freeze claim management");
+    }
+
     // -------------------------------------------------------------------------------------------------------
     // One free chunk per player, across every dimension
     // -------------------------------------------------------------------------------------------------------
@@ -81,7 +124,7 @@ class ClaimServiceTest {
         ClaimResult result = service.claimPlayer(OWNER, OVERWORLD).join();
 
         assertTrue(result.ok(), "the first claim succeeds");
-        assertEquals(Messages.CLAIM_CREATED, result.messageKey());
+        assertEquals(Messages.CLAIM_CREATED_FREE, result.messageKey());
         Claim stored = cache.get(OVERWORLD).orElseThrow();
         assertEquals(ClaimOwner.player(OWNER), stored.owner());
         assertNull(stored.expiresAt(), "no expiry policy exists yet, so a claim never expires");
@@ -90,18 +133,18 @@ class ClaimServiceTest {
     }
 
     @Test
-    void aSecondClaimIsRefusedInTheSameDimensionAndInAnother() {
+    void aSecondClaimIsAllowedWhileTheFreeAllowanceLasts() {
         loadEmpty();
         assertTrue(service.claimPlayer(OWNER, OVERWORLD).join().ok());
 
         ClaimResult sameDimension = service.claimPlayer(OWNER, OVERWORLD_FAR).join();
         ClaimResult otherDimension = service.claimPlayer(OWNER, NETHER).join();
 
-        assertEquals(Messages.CLAIM_ALREADY_OWNED, sameDimension.messageKey());
-        assertEquals(Messages.CLAIM_ALREADY_OWNED, otherDimension.messageKey(),
-                "the free allowance is one chunk globally, not one per dimension");
-        assertTrue(cache.get(OVERWORLD_FAR).isEmpty());
-        assertTrue(cache.get(NETHER).isEmpty());
+        assertEquals(Messages.CLAIM_CREATED_FREE, sameDimension.messageKey());
+        assertEquals(Messages.CLAIM_CREATED_FREE, otherDimension.messageKey(),
+                "the allowance is an area budget, so a claim in another dimension spends the same budget");
+        assertTrue(cache.get(OVERWORLD_FAR).isPresent());
+        assertTrue(cache.get(NETHER).isPresent());
     }
 
     @Test
@@ -236,7 +279,7 @@ class ClaimServiceTest {
 
         assertTrue(service.claimAdmin(OVERWORLD_FAR).join().ok());
         assertTrue(service.claimAdmin(NETHER).join().ok());
-        assertTrue(service.claimPlayer(OTHER, new ClaimKey("minecraft:overworld", 90, 90)).join().ok());
+        assertTrue(service.claimPlayer(OTHER, ClaimKey.fromChunk("minecraft:overworld", 90, 90)).join().ok());
 
         assertEquals(ClaimOwner.ADMIN, cache.get(OVERWORLD_FAR).orElseThrow().owner());
         assertEquals(ClaimOwner.ADMIN, cache.get(NETHER).orElseThrow().owner());
@@ -316,6 +359,31 @@ class ClaimServiceTest {
         assertFalse(repository.log().contains("update:" + OVERWORLD), "no write may be attempted");
     }
 
+    @Test
+    void aSuspendedClaimRefusesTrustAndUntrustWhileAnUnsuspendedOneStillTakesThem() {
+        seed(Claim.created(OVERWORLD, ClaimOwner.player(OWNER), CLOCK.instant())
+                        .withTrust(FRIEND, Set.of(TrustedPermission.BUILD)),
+                Claim.created(OVERWORLD_FAR, ClaimOwner.player(OWNER), CLOCK.instant()));
+        ClaimService guarded = new ClaimService(store, CLOCK, key -> key.equals(OVERWORLD),
+                key -> OptionalLong.empty());
+
+        ClaimResult trust = guarded.trust(OWNER, OVERWORLD, OTHER, Set.of(TrustedPermission.USE)).join();
+        assertEquals(Messages.CLAIM_SUSPENDED, trust.messageKey());
+        assertEquals(Set.of(), cache.get(OVERWORLD).orElseThrow().trustedPermissions(OTHER));
+        assertFalse(repository.log().contains("update:" + OVERWORLD),
+                "a suspended claim must not be written");
+
+        ClaimResult untrust = guarded.untrust(OWNER, OVERWORLD, FRIEND).join();
+        assertEquals(Messages.CLAIM_SUSPENDED, untrust.messageKey());
+        assertEquals(Set.of(TrustedPermission.BUILD),
+                cache.get(OVERWORLD).orElseThrow().trustedPermissions(FRIEND),
+                "the suspended claim's trust list must be untouched");
+
+        assertTrue(guarded.trust(OWNER, OVERWORLD_FAR, OTHER, Set.of(TrustedPermission.USE)).join().ok(),
+                "a claim that is not suspended still takes trust changes");
+        assertTrue(guarded.untrust(OWNER, OVERWORLD_FAR, OTHER).join().ok());
+    }
+
     // -------------------------------------------------------------------------------------------------------
     // Concurrency: per-key exclusion and per-owner reservation
     // -------------------------------------------------------------------------------------------------------
@@ -346,7 +414,7 @@ class ClaimServiceTest {
     }
 
     @Test
-    void concurrentCreatesForOneOwnerProduceExactlyOneClaimAcrossDimensions() throws Exception {
+    void concurrentCreatesForOneOwnerCommitOneClaimPerKeyAndNeverDuplicate() throws Exception {
         loadEmpty();
         repository.holdCreates = true;
         ExecutorService pool = Executors.newFixedThreadPool(8);
@@ -366,13 +434,14 @@ class ClaimServiceTest {
             assertTrue(pool.awaitTermination(10, TimeUnit.SECONDS));
 
             long succeeded = results.stream().filter(future -> future.join().ok()).count();
-            assertEquals(1, succeeded, "one player owns at most one chunk, even across dimensions");
+            assertEquals(1, succeeded,
+                    "one create in flight per player: the rest are refused rather than racing the allowance");
 
             long owned = cache.snapshot().stream()
                     .filter(claim -> claim.owner() instanceof ClaimOwner.Player player
                             && player.uuid().equals(OWNER))
                     .count();
-            assertEquals(1, owned, "exactly one committed claim exists for that owner");
+            assertEquals(1, owned, "the cache holds exactly one committed claim, never a duplicate");
         } finally {
             pool.shutdownNow();
         }

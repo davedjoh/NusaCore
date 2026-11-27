@@ -21,9 +21,11 @@ rule, and no accounting for an animal that no longer exists.
 
 ```json
 {
-  "revivalPrice": 200
+  "revivalPrice": 150
 }
 ```
+
+`150` is the value this server agreed to in GQ-075; it is not a default.
 
 One key, no default. When the file is absent, incomplete, or unreadable, revival is **free** and the startup log says so.
 That direction is deliberate: a missing config must never make a player's horse unrecoverable.

@@ -36,55 +36,92 @@ import static org.junit.jupiter.api.Assertions.*;
  *
  * <p>It is not a runtime test: it does not prove the injection applies, only that the named member exists. The README
  * records the runtime check as an open live-test item.
+ *
+ * <p>All three configs are read. {@code nusacore.mixins.json} must resolve its targets on the Minecraft classpath;
+ * {@code nusacore.icys.mixins.json} and {@code nusacore.fishing.mixins.json} target other mods' classes, so their
+ * target names and optional flags are checked but their members cannot be, and the configs must stay optional so a
+ * server without those mods still starts.
  */
 class MixinTargetTest {
     private static final String CONFIG = "nusacore.mixins.json";
+    /**
+     * The icy-slip horse patch. It is optional on purpose: its target lives in the Icy's mods' own classes, so a
+     * server that does not have them must still start. {@link #everyMixinConfigKeepsItsDeclaredStrictness()} pins that.
+     */
+    private static final String OPTIONAL_CONFIG = "nusacore.icys.mixins.json";
+    /** The Fishing Real ordering patch, optional for the same reason. */
+    private static final String FISHING_CONFIG = "nusacore.fishing.mixins.json";
     private static final String MIXIN_PACKAGE = "com/dave/nusacore/mixin/";
 
     @Test
     void everyInjectionAndShadowNamesARealMemberOnItsTarget() throws Exception {
         try (ZipFile jar = new ZipFile(System.getProperty("nusacore.devjar"))) {
-            List<String> mixins = strings(config(jar).getAsJsonArray("mixins"));
-            assertFalse(mixins.isEmpty());
+            assertMixinTargets(jar, CONFIG, config(jar, CONFIG), true);
+            // The optional configs target other mods' classes, which this classpath does not carry; only the target
+            // names can be checked here, not the members they inject into.
+            assertMixinTargets(jar, OPTIONAL_CONFIG, config(jar, OPTIONAL_CONFIG), false);
+            assertMixinTargets(jar, FISHING_CONFIG, config(jar, FISHING_CONFIG), false);
+        }
+    }
 
-            for (String mixin : mixins) {
-                MixinSource source = readMixin(jar, MIXIN_PACKAGE + mixin + ".class");
-                assertEquals(1, source.targets().size(), () -> mixin + " should target exactly one class");
-                String target = source.targets().iterator().next();
+    private static void assertMixinTargets(ZipFile jar, String configName, JsonObject config,
+            boolean targetsOnClasspath) throws Exception {
+        List<String> mixins = strings(config.getAsJsonArray("mixins"));
+        assertFalse(mixins.isEmpty(), () -> configName + " lists no mixins");
 
-                Set<String> methods = methodsOf(target);
-                Set<String> fields = fieldsOf(target);
-                assertFalse(methods.isEmpty(), () -> "could not read any method of " + target);
+        for (String mixin : mixins) {
+            MixinSource source = readMixin(jar, MIXIN_PACKAGE + mixin + ".class");
+            assertEquals(1, source.targets().size(), () -> mixin + " should target exactly one class");
+            String target = source.targets().iterator().next();
+            if (!targetPresent(target)) {
+                assertFalse(targetsOnClasspath,
+                        () -> mixin + " targets " + target + ", which is not on the test classpath");
+                continue;
+            }
 
-                for (String injected : source.injectedMethods()) {
-                    assertTrue(methods.contains(injected),
-                            () -> mixin + " injects into " + target + "#" + injected
-                                    + ", which does not exist in this Minecraft version");
-                }
-                for (String shadowMethod : source.shadowMethods()) {
-                    assertTrue(methods.contains(shadowMethod),
-                            () -> mixin + " shadows " + target + "#" + shadowMethod + ", which does not exist");
-                }
-                for (String shadowField : source.shadowFields()) {
-                    assertTrue(fields.contains(shadowField),
-                            () -> mixin + " shadows field " + target + "." + shadowField + ", which does not exist");
-                }
+            Set<String> methods = methodsOf(target);
+            Set<String> fields = fieldsOf(target);
+            assertFalse(methods.isEmpty(), () -> "could not read any method of " + target);
+
+            for (String injected : source.injectedMethods()) {
+                assertTrue(methods.contains(injected),
+                        () -> mixin + " injects into " + target + "#" + injected
+                                + ", which does not exist in this Minecraft version");
+            }
+            for (String shadowMethod : source.shadowMethods()) {
+                assertTrue(methods.contains(shadowMethod),
+                        () -> mixin + " shadows " + target + "#" + shadowMethod + ", which does not exist");
+            }
+            for (String shadowField : source.shadowFields()) {
+                assertTrue(fields.contains(shadowField),
+                        () -> mixin + " shadows field " + target + "." + shadowField + ", which does not exist");
             }
         }
     }
 
     @Test
-    void everyMixinUsesTheStrictCompatibilityLevel() throws Exception {
+    void everyMixinConfigKeepsItsDeclaredStrictness() throws Exception {
         try (ZipFile jar = new ZipFile(System.getProperty("nusacore.devjar"))) {
-            JsonObject config = config(jar);
-            assertEquals("JAVA_21", config.get("compatibilityLevel").getAsString());
-            assertTrue(config.get("required").getAsBoolean());
+            JsonObject strict = config(jar, CONFIG);
+            assertEquals("JAVA_21", strict.get("compatibilityLevel").getAsString());
+            assertTrue(strict.get("required").getAsBoolean());
+            assertEquals(1, strict.getAsJsonObject("injectors").get("defaultRequire").getAsInt());
+
+            JsonObject optional = config(jar, OPTIONAL_CONFIG);
+            assertEquals("JAVA_21", optional.get("compatibilityLevel").getAsString());
+            assertFalse(optional.get("required").getAsBoolean(),
+                    OPTIONAL_CONFIG + " must stay optional so a server without its target still starts");
+
+            JsonObject fishing = config(jar, FISHING_CONFIG);
+            assertEquals("JAVA_21", fishing.get("compatibilityLevel").getAsString());
+            assertFalse(fishing.get("required").getAsBoolean(),
+                    FISHING_CONFIG + " must stay optional so a server without Fishing Real still starts");
         }
     }
 
-    private static JsonObject config(ZipFile jar) throws Exception {
-        ZipEntry entry = jar.getEntry(CONFIG);
-        assertNotNull(entry, CONFIG + " is missing from the jar");
+    private static JsonObject config(ZipFile jar, String name) throws Exception {
+        ZipEntry entry = jar.getEntry(name);
+        assertNotNull(entry, name + " is missing from the jar");
         try (InputStream stream = jar.getInputStream(entry);
                 InputStreamReader reader = new InputStreamReader(stream, StandardCharsets.UTF_8)) {
             return JsonParser.parseReader(reader).getAsJsonObject();
@@ -131,6 +168,10 @@ class MixinTargetTest {
             assertNotNull(stream, "target class is not on the test classpath: " + internalName);
             return stream.readAllBytes();
         }
+    }
+
+    private static boolean targetPresent(String internalName) {
+        return MixinTargetTest.class.getClassLoader().getResource(internalName + ".class") != null;
     }
 
     /** The annotation names read from one mixin class. */

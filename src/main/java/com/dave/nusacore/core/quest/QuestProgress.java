@@ -13,7 +13,7 @@ import java.util.UUID;
  *
  * @param questId the quest
  * @param ownerId the player for a personal quest, the guild for a guild quest
- * @param cycle the cycle number, always 1 in this version
+ * @param cycle the progress cycle: 1 for a normal quest, the UTC day number for a daily one
  * @param progress how much has been counted, capped at the target once complete
  * @param completedAt when progress reached the target, or {@code null}
  * @param rewardedAt when the reward was paid, or {@code null}
@@ -39,7 +39,12 @@ public record QuestProgress(
 
     /** A quest nobody has started. */
     public static QuestProgress empty(UUID questId, UUID ownerId) {
-        return new QuestProgress(questId, ownerId, 1, 0, null, null);
+        return empty(questId, ownerId, 1);
+    }
+
+    /** A quest nobody has started in one cycle. */
+    public static QuestProgress empty(UUID questId, UUID ownerId, int cycle) {
+        return new QuestProgress(questId, ownerId, cycle, 0, null, null);
     }
 
     /** True when the target was reached. */

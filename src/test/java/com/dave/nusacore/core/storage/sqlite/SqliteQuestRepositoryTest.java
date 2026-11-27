@@ -108,6 +108,7 @@ class SqliteQuestRepositoryTest {
                 QuestReward.guild(40, 300, List.of(), false),
                 1,
                 true,
+                false,
                 NOW);
         assertResult(QuestResult.Status.DEFINED, apply(repository, new QuestRequest.Create(PLAYER, definition)));
 
@@ -142,6 +143,7 @@ class SqliteQuestRepositoryTest {
                 QuestReward.guild(5, 100, List.of(), false),
                 5,
                 true,
+                false,
                 NOW);
         apply(repository, new QuestRequest.Create(PLAYER, definition));
 
@@ -165,6 +167,7 @@ class SqliteQuestRepositoryTest {
                 QuestReward.guild(1, 0, List.of(), false),
                 0,
                 true,
+                false,
                 NOW);
         apply(repository, new QuestRequest.Create(PLAYER, definition));
 
@@ -214,6 +217,7 @@ class SqliteQuestRepositoryTest {
                 QuestReward.guild(1, 0, List.of(), false),
                 0,
                 true,
+                false,
                 NOW);
         apply(repository, new QuestRequest.Create(PLAYER, definition));
         apply(repository, new QuestRequest.Signal(PLAYER, QuestObjectiveKind.BLOCK_BREAK, "minecraft:dirt", 2));
@@ -248,6 +252,22 @@ class SqliteQuestRepositoryTest {
         QuestResult result = signal(repository, QuestObjectiveKind.ENTITY_KILL, "minecraft:creeper", 1);
         assertEquals(QuestResult.Status.NO_MATCH, result.status());
         assertEquals(0, count(database, "SELECT COUNT(*) FROM quest_progress"));
+    }
+
+    @Test
+    void aCompletionIsReportedEvenWhenAnotherQuestOnlyProgresses() throws Exception {
+        Path database = temp.resolve("economy.db");
+        SqliteQuestRepository repository = open(database);
+        UUID first = UUID.fromString("11111111-1111-1111-1111-111111111111");
+        UUID second = UUID.fromString("22222222-2222-2222-2222-222222222222");
+        apply(repository, createPersonal(first, 1, 10, List.of()));
+        apply(repository, createPersonal(second, 10, 10, List.of()));
+
+        QuestResult result = signal(repository, QuestObjectiveKind.BLOCK_BREAK, "minecraft:stone", 1);
+
+        assertEquals(QuestResult.Status.COMPLETED, result.status());
+        assertEquals(first, result.quest().id(),
+                "the completion must not be hidden by a later quest that merely progressed");
     }
 
     @Test

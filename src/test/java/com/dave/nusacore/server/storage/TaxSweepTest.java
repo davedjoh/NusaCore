@@ -112,7 +112,7 @@ class TaxSweepTest {
         TaxService day40 = service(database, CREATED.plus(Duration.ofDays(40)));
         sweepAndWait(day40);
 
-        assertEquals(Set.of(new ClaimKey("minecraft:overworld", 0, 0)), published.get(),
+        assertEquals(Set.of(ClaimKey.fromChunk("minecraft:overworld", 0, 0)), published.get(),
                 "a sweep republishes suspension even when it issued and paid nothing");
     }
 

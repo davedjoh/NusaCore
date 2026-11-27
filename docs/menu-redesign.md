@@ -4,6 +4,12 @@
 
 The user chose the Vanilla+ direction and approved the rendered FigCraft concept on 2026-11-06. Antislop applies during implementation. The editable design is `D:\mods\design\nusacore-menu.figcraft`; the brief, font license and exported previews are beside it.
 
+> **Superseded on 2026-11-25.** The navigation and the scroll model changed. The menu now has a six-page left rail
+> (Tanah, Akses, Klaim, Guild, Quest, Pajak), nothing is marked `soon`, and a page does not scroll: lists paginate and
+> every result lands in a fixed strip under the content. The palette, the portrait bay and the Vanilla+ rules below
+> still stand. The current contract is [`guild-quest-panels.md`](guild-quest-panels.md); the sections below describe
+> the 2026-11-06 build and the tests that were run against it.
+
 One stone-grey work surface presents the current land status, then the next available action. The player portrait has its own dark bay. Horizontal Tanah/Akses navigation replaces the old vertical rail. Guild and Quest remain marked `soon`. The production screen uses Minecraft's actual font and player model, not the design placeholders.
 
 Palette: panel `#D0D1C9`, raised edge `#F1F2EA`, inset `#BABDB2`, primary ink `#242820`, secondary ink `#4B5245`, portrait bay `#343B30`, moss action `#4F6534`, action text `#F5F7EB`, control border `#5B6353`, destructive ink `#793C32`.

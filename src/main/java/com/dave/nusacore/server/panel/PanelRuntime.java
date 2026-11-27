@@ -1,0 +1,768 @@
+package com.dave.nusacore.server.panel;
+
+import com.dave.nusacore.core.claim.Claim;
+import com.dave.nusacore.core.claim.ClaimKey;
+import com.dave.nusacore.core.claim.ClaimService;
+import com.dave.nusacore.core.guild.Guild;
+import com.dave.nusacore.core.guild.GuildConfig;
+import com.dave.nusacore.core.guild.GuildRequest;
+import com.dave.nusacore.core.guild.GuildResult;
+import com.dave.nusacore.core.guild.GuildRole;
+import com.dave.nusacore.core.guild.GuildService;
+import com.dave.nusacore.core.message.PanelText;
+import com.dave.nusacore.core.panel.PanelAction;
+import com.dave.nusacore.core.panel.PanelPage;
+import com.dave.nusacore.core.permission.PermissionNodes;
+import com.dave.nusacore.core.quest.QuestDefinition;
+import com.dave.nusacore.core.quest.QuestProgress;
+import com.dave.nusacore.core.quest.QuestService;
+import com.dave.nusacore.core.tax.TaxInvoice;
+import com.dave.nusacore.core.tax.TaxKind;
+import com.dave.nusacore.core.tax.TaxRequest;
+import com.dave.nusacore.core.tax.TaxResult;
+import com.dave.nusacore.core.tax.TaxService;
+import com.dave.nusacore.core.tax.TaxStatus;
+import com.dave.nusacore.network.PanelActionRequest;
+import com.dave.nusacore.network.PanelActionResultPayload;
+import com.dave.nusacore.network.PanelPayload;
+import com.dave.nusacore.network.PanelProtocol;
+import com.dave.nusacore.network.PanelRequest;
+import com.dave.nusacore.server.storage.ClaimStorageLifecycle;
+import com.dave.nusacore.server.claim.ClaimWandRuntime;
+import com.dave.nusacore.server.claim.PlayerIdentityResolver;
+import com.dave.nusacore.server.storage.GuildStorageLifecycle;
+import com.dave.nusacore.server.storage.QuestStorageLifecycle;
+import com.dave.nusacore.server.storage.TaxStorageLifecycle;
+
+import com.mojang.authlib.GameProfile;
+
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
+
+import org.slf4j.LoggerFactory;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * The server half of the /menu pages: claims, quests, and guild. The claim page carries the tax summary as a strip.
+ *
+ * <p>One session per player, one page at a time. A player who switches page keeps the same menu id, so a result can
+ * still be tied to the screen that asked for it, but the revision moves: a stale click against the old page is refused
+ * rather than applied to whatever replaced it.
+ *
+ * <p>Every page is built from committed state and filtered by the viewer's own permissions. Nothing here decides a
+ * price or a role; the guild and tax services do that inside their write transactions, and this class only asks.
+ */
+public final class PanelRuntime {
+    /** How often an open page is refreshed. Quest progress moves as a player plays, so once a second. */
+    private static final int REFRESH_INTERVAL_TICKS = 20;
+    private static final long PAGE_SWITCH_FROM = 0L;
+
+    /** What a bare "trust this player" grants: access to build, containers, and interactive blocks. */
+    private static final java.util.Set<com.dave.nusacore.core.claim.TrustedPermission> CLAIM_TRUST_SCOPES =
+            java.util.Set.of(com.dave.nusacore.core.claim.TrustedPermission.BUILD,
+                    com.dave.nusacore.core.claim.TrustedPermission.CONTAINERS,
+                    com.dave.nusacore.core.claim.TrustedPermission.USE);
+
+    private static PanelRuntime instance;
+
+    private final Map<UUID, Session> sessions = new HashMap<>();
+    private long nextMenuId = 1;
+    private long ticks;
+
+    private static final class Session {
+        private final long menuId;
+        private PanelPage page;
+        private long revision = 1;
+        private long lastRequestId;
+        private boolean pending;
+
+        private Session(long menuId, PanelPage page) {
+            this.menuId = menuId;
+            this.page = page;
+        }
+    }
+
+    public static void install() {
+        PanelProtocol.register();
+        PanelRuntime runtime = new PanelRuntime();
+        instance = runtime;
+        runtime.register();
+    }
+
+    public static Optional<PanelRuntime> current() {
+        return Optional.ofNullable(instance);
+    }
+
+    /**
+     * Ends a player's panel session because the shared menu screen closed.
+     *
+     * <p>The screen is one screen: closing it on a panel page sends the claim close request, which cancels the claim
+     * subscription. Without this the panel would keep pushing a snapshot every second for the rest of the session.
+     */
+    public static void closeFor(UUID player) {
+        PanelRuntime runtime = instance;
+        if (runtime != null) runtime.sessions.remove(player);
+    }
+
+    private void register() {
+        ServerPlayNetworking.registerGlobalReceiver(PanelRequest.TYPE,
+                (payload, context) -> request(context.player(), payload));
+        ServerPlayNetworking.registerGlobalReceiver(PanelActionRequest.TYPE,
+                (payload, context) -> action(context.player(), payload));
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> sessions.remove(handler.getPlayer().getUUID()));
+        ServerLifecycleEvents.SERVER_STOPPING.register(server -> sessions.clear());
+        ServerTickEvents.END_SERVER_TICK.register(server -> {
+            if (++ticks % REFRESH_INTERVAL_TICKS != 0) return;
+            for (UUID id : List.copyOf(sessions.keySet())) {
+                ServerPlayer player = server.getPlayerList().getPlayer(id);
+                if (player == null || !ServerPlayNetworking.canSend(player, PanelPayload.TYPE)) {
+                    sessions.remove(id);
+                } else {
+                    Session session = sessions.get(id);
+                    if (session != null) send(player, server, session);
+                }
+            }
+        });
+    }
+
+    // ---------------------------------------------------------------------------------------------------------
+    // Requests
+    // ---------------------------------------------------------------------------------------------------------
+
+    private void request(ServerPlayer player, PanelRequest request) {
+        Session session = sessions.get(player.getUUID());
+        if (session == null || request.menuId() == PAGE_SWITCH_FROM || request.menuId() != session.menuId) {
+            session = new Session(nextMenuId++, PanelPage.of(request.page()));
+            sessions.put(player.getUUID(), session);
+        } else if (session.page != PanelPage.of(request.page())) {
+            session.page = PanelPage.of(request.page());
+            session.revision++;
+        } else {
+            session.revision++;
+        }
+        send(player, player.getServer(), session);
+    }
+
+    private void send(ServerPlayer player, MinecraftServer server, Session session) {
+        ServerPlayNetworking.send(player, snapshot(player, server, session));
+    }
+
+    // ---------------------------------------------------------------------------------------------------------
+    // Snapshot
+    // ---------------------------------------------------------------------------------------------------------
+
+    private PanelPayload snapshot(ServerPlayer player, MinecraftServer server, Session session) {
+        return switch (session.page) {
+            case CLAIMS -> claims(player, session);
+            case GUILD -> guild(player, server, session);
+            case QUEST -> quest(player, session);
+            case TAX -> tax(player, session);
+            default -> new PanelPayload(PanelProtocol.PROTOCOL_VERSION, session.menuId, session.revision,
+                    (byte) session.page.ordinal(), PanelPayload.DENIED, PanelPayload.Guild.empty(),
+                    PanelPayload.Quest.empty(), PanelPayload.Tax.empty(), PanelPayload.Claims.empty());
+        };
+    }
+
+    private PanelPayload claims(ServerPlayer player, Session session) {
+        ClaimService service = ClaimStorageLifecycle.claimService().orElse(null);
+        byte readiness = readiness(service != null, service != null && service.ready(),
+                service != null && service.store().unavailable());
+        List<PanelPayload.Claim> rows = new ArrayList<>();
+        int freeBlocks = 0;
+        long usedBlocks = 0L;
+        long pricePerBlock = 0L;
+        boolean canAdd = false;
+        long arrears = 0L;
+        boolean autodebit = false;
+        int suspended = 0;
+        if (service != null && service.ready()) {
+            var allowance = service.allowance().orElse(null);
+            if (allowance != null) {
+                freeBlocks = (int) Math.min(Integer.MAX_VALUE, allowance.freeBlocks());
+                pricePerBlock = allowance.pricePerBlock();
+                canAdd = PermissionNodes.check(player, PermissionNodes.CLAIM_CREATE);
+            }
+            usedBlocks = service.claimedBlocks(player.getUUID());
+            for (Claim claim : service.ownedClaims(player.getUUID())) {
+                if (rows.size() >= PanelPayload.MAX_CLAIMS) break;
+                ClaimKey key = claim.key();
+                boolean claimSuspended = service.suspended(key);
+                if (claimSuspended) suspended++;
+                rows.add(new PanelPayload.Claim(key.dimension(), key.minX(), key.minZ(), key.maxX(), key.maxZ(),
+                        claim.trustedSize(), arrearsOf(player.getUUID(), key), claimSuspended));
+            }
+        }
+        TaxService tax = TaxStorageLifecycle.service().orElse(null);
+        if (tax != null && tax.ready()) {
+            arrears = tax.arrearsOf(player.getUUID(), tax.now());
+            autodebit = tax.autodebit(player.getUUID(), TaxKind.ASSET);
+        }
+        return new PanelPayload(PanelProtocol.PROTOCOL_VERSION, session.menuId, session.revision,
+                (byte) PanelPage.CLAIMS.ordinal(), readiness, PanelPayload.Guild.empty(), PanelPayload.Quest.empty(),
+                PanelPayload.Tax.empty(), new PanelPayload.Claims(freeBlocks, usedBlocks, pricePerBlock, canAdd,
+                        arrears, autodebit, suspended, rows));
+    }
+
+    private PanelPayload guild(ServerPlayer player, MinecraftServer server, Session session) {
+        if (!PermissionNodes.check(player, PermissionNodes.GUILD_INFO)) return denied(session, PanelPage.GUILD);
+        GuildService service = GuildStorageLifecycle.service().orElse(null);
+        byte readiness = readiness(service != null, service != null && service.ready(),
+                service != null && service.unavailable());
+        if (service == null || !service.ready()) {
+            return new PanelPayload(PanelProtocol.PROTOCOL_VERSION, session.menuId, session.revision,
+                    (byte) PanelPage.GUILD.ordinal(), readiness, PanelPayload.Guild.empty(),
+                    PanelPayload.Quest.empty(), PanelPayload.Tax.empty(), PanelPayload.Claims.empty());
+        }
+        GuildConfig config = service.config();
+        long createPrice = config == null ? 0L : config.creationPrice().orElse(0L);
+        boolean createEnabled = config != null && config.createEnabled();
+        long renamePrice = config == null ? 0L : config.renamePrice().orElse(0L);
+        long describePrice = config == null ? 0L : config.descriptionPrice().orElse(0L);
+        int cap = config == null ? 0 : config.memberCap().orElse(0);
+
+        Optional<Guild> own = service.guildOf(player.getUUID());
+        List<PanelPayload.Summary> directory = new ArrayList<>();
+        for (Guild listed : service.guilds()) {
+            if (directory.size() >= PanelPayload.MAX_DIRECTORY) break;
+            directory.add(new PanelPayload.Summary(listed.name(), listed.memberCount()));
+        }
+        long balance = balanceOf(player.getUUID());
+
+        if (own.isEmpty()) {
+            List<String> invites = new ArrayList<>();
+            for (Guild invite : service.invitesOf(player.getUUID())) {
+                if (invites.size() >= PanelPayload.MAX_INVITES) break;
+                invites.add(invite.name());
+            }
+            PanelPayload.Guild view = new PanelPayload.Guild("", "", 0, cap, PanelPayload.Guild.ROLE_MEMBER, 0L,
+                    List.of(), invites, directory, createPrice, createEnabled, renamePrice, describePrice, balance);
+            return new PanelPayload(PanelProtocol.PROTOCOL_VERSION, session.menuId, session.revision,
+                    (byte) PanelPage.GUILD.ordinal(), readiness, view, PanelPayload.Quest.empty(),
+                    PanelPayload.Tax.empty(), PanelPayload.Claims.empty());
+        }
+
+        Guild guild = own.get();
+        List<PanelPayload.Member> members = new ArrayList<>();
+        guild.membersInDisplayOrder().forEach((id, role) -> {
+            if (members.size() >= PanelPayload.MAX_MEMBERS) return;
+            members.add(new PanelPayload.Member(nameOf(server, id), online(server, id), id,
+                    role == GuildRole.OWNER ? PanelPayload.Guild.ROLE_OWNER : PanelPayload.Guild.ROLE_MEMBER));
+        });
+        List<String> invites = new ArrayList<>();
+        for (Guild invite : service.invitesOf(player.getUUID())) {
+            if (invites.size() >= PanelPayload.MAX_INVITES) break;
+            invites.add(invite.name());
+        }
+        byte role = guild.isOwner(player.getUUID()) ? PanelPayload.Guild.ROLE_OWNER : PanelPayload.Guild.ROLE_MEMBER;
+        PanelPayload.Guild view = new PanelPayload.Guild(guild.name(), guild.description(), guild.memberCount(), cap,
+                role, guild.createdAt().getEpochSecond(), members, invites, directory, createPrice, createEnabled,
+                renamePrice, describePrice, balance);
+        return new PanelPayload(PanelProtocol.PROTOCOL_VERSION, session.menuId, session.revision,
+                (byte) PanelPage.GUILD.ordinal(), readiness, view, PanelPayload.Quest.empty(),
+                PanelPayload.Tax.empty(), PanelPayload.Claims.empty());
+    }
+
+    private PanelPayload quest(ServerPlayer player, Session session) {
+        if (!PermissionNodes.check(player, PermissionNodes.QUEST_LIST)) return denied(session, PanelPage.QUEST);
+        QuestService service = QuestStorageLifecycle.service().orElse(null);
+        byte readiness = readiness(service != null, service != null && service.ready(),
+                service != null && service.unavailable());
+        if (service == null || !service.ready()) {
+            return new PanelPayload(PanelProtocol.PROTOCOL_VERSION, session.menuId, session.revision,
+                    (byte) PanelPage.QUEST.ordinal(), readiness, PanelPayload.Guild.empty(),
+                    PanelPayload.Quest.empty(), PanelPayload.Tax.empty(), PanelPayload.Claims.empty());
+        }
+        GuildService guilds = GuildStorageLifecycle.service().orElse(null);
+        UUID guildId = guilds == null ? null
+                : guilds.guildOf(player.getUUID()).map(Guild::id).orElse(null);
+
+        List<PanelPayload.Row> daily = new ArrayList<>();
+        List<PanelPayload.Row> normal = new ArrayList<>();
+        Instant now = Instant.now();
+        for (QuestDefinition definition : service.definitions()) {
+            if (daily.size() + normal.size() >= PanelPayload.MAX_QUESTS) break;
+            if (!definition.active()) continue;
+            boolean guildScope = definition.guildScope();
+            UUID owner = guildScope ? guildId : player.getUUID();
+            QuestProgress progress = owner == null ? null
+                    : service.progress(definition.id(), owner, definition.cycleAt(now));
+            long counted = progress == null ? 0L : Math.min(progress.progress(), definition.target());
+            PanelPayload.Row row = new PanelPayload.Row(clip(definition.title(), PanelPayload.MAX_NAME),
+                    (byte) definition.scope().ordinal(), (byte) definition.objective().kind().ordinal(),
+                    definition.target(), counted, PanelText.reward(definition.reward(), guildScope),
+                    progress != null && progress.completedAt() != null, guildScope);
+            if (definition.daily()) daily.add(row);
+            else normal.add(row);
+        }
+        long points = service.playerPoints(player.getUUID());
+        return new PanelPayload(PanelProtocol.PROTOCOL_VERSION, session.menuId, session.revision,
+                (byte) PanelPage.QUEST.ordinal(), readiness, PanelPayload.Guild.empty(),
+                new PanelPayload.Quest(points, daily, normal), PanelPayload.Tax.empty(),
+                PanelPayload.Claims.empty());
+    }
+
+    private PanelPayload tax(ServerPlayer player, Session session) {
+        if (!PermissionNodes.check(player, PermissionNodes.TAX_VIEW)) return denied(session, PanelPage.TAX);
+        TaxService service = TaxStorageLifecycle.service().orElse(null);
+        byte readiness = readiness(service != null, service != null && service.ready(),
+                service != null && service.unavailable());
+        if (service == null || !service.ready()) {
+            return new PanelPayload(PanelProtocol.PROTOCOL_VERSION, session.menuId, session.revision,
+                    (byte) PanelPage.TAX.ordinal(), readiness, PanelPayload.Guild.empty(),
+                    PanelPayload.Quest.empty(), PanelPayload.Tax.empty(), PanelPayload.Claims.empty());
+        }
+        Instant now = service.now();
+        List<TaxInvoice> open = new ArrayList<>();
+        for (TaxInvoice invoice : service.invoicesOf(player.getUUID())) {
+            if (invoice.settled()) continue;
+            open.add(invoice);
+        }
+        open.sort(Comparator.comparing(TaxInvoice::dueAt));
+        List<PanelPayload.Invoice> rows = new ArrayList<>();
+        for (TaxInvoice invoice : open) {
+            if (rows.size() >= PanelPayload.MAX_INVOICES) break;
+            TaxStatus status = invoice.statusAt(now);
+            boolean overdue = status.arrears();
+            rows.add(new PanelPayload.Invoice((byte) invoice.kind().ordinal(),
+                    PanelText.invoiceLabel(invoice.kind(), invoice.objectKey()), invoice.outstanding(),
+                    invoice.dueAt().getEpochSecond(), overdue));
+        }
+        int suspended = suspendedClaims(player.getUUID(), service, now);
+        PanelPayload.Tax view = new PanelPayload.Tax(service.arrearsOf(player.getUUID(), now),
+                service.autodebit(player.getUUID(), TaxKind.ASSET), suspended, rows);
+        return new PanelPayload(PanelProtocol.PROTOCOL_VERSION, session.menuId, session.revision,
+                (byte) PanelPage.TAX.ordinal(), readiness, PanelPayload.Guild.empty(), PanelPayload.Quest.empty(),
+                view, PanelPayload.Claims.empty());
+    }
+
+    // ---------------------------------------------------------------------------------------------------------
+    // Actions
+    // ---------------------------------------------------------------------------------------------------------
+
+    private void action(ServerPlayer player, PanelActionRequest request) {
+        Session session = sessions.get(player.getUUID());
+        if (session == null || session.menuId != request.menuId()) {
+            reply(player, session, request, PanelActionResultPayload.STALE_MENU, false, true);
+            return;
+        }
+        if (!request.valid()) {
+            reply(player, session, request, PanelActionResultPayload.INVALID_REQUEST, false, true);
+            return;
+        }
+        if (request.revision() != session.revision) {
+            reply(player, session, request, PanelActionResultPayload.STALE_MENU, false, true);
+            return;
+        }
+        if (session.pending) {
+            reply(player, session, request, PanelActionResultPayload.PENDING, false, true);
+            return;
+        }
+        if (request.requestId() <= session.lastRequestId) {
+            reply(player, session, request, PanelActionResultPayload.INVALID_REQUEST, false, true);
+            return;
+        }
+        session.lastRequestId = request.requestId();
+        session.pending = true;
+
+        PanelAction action = request.actionKind();
+        if (action.isClaim()) {
+            runClaim(player, session, request, action);
+        } else if (action.isTax()) {
+            runTax(player, session, request, action);
+        } else {
+            runGuild(player, session, request, action);
+        }
+    }
+
+    /**
+     * The claim page's actions: hand out a wand, release a claim, change its trust list.
+     *
+     * <p>A claim target is {@code dimension|minX|minZ|maxX|maxZ}, with the player name appended for trust. The key is
+     * re-read from the committed cache before anything changes, so a stale row can never act on a claim that moved.
+     */
+    private void runClaim(ServerPlayer player, Session session, PanelActionRequest request, PanelAction action) {
+        if (action == PanelAction.CLAIM_NEW) {
+            giveWand(player, session, request);
+            return;
+        }
+        ClaimService service = ClaimStorageLifecycle.claimService().orElse(null);
+        if (service == null || !service.ready()) {
+            finish(player, session, request, PanelText.claimKey("not_ready"), false, true);
+            return;
+        }
+        String[] parts = request.target().split("\\|", -1);
+        if (parts.length < 5) {
+            finish(player, session, request, PanelText.claimKey("unknown_claim"), false, true);
+            return;
+        }
+        ClaimKey key;
+        try {
+            key = new ClaimKey(parts[0], Integer.parseInt(parts[1]), Integer.parseInt(parts[2]),
+                    Integer.parseInt(parts[3]), Integer.parseInt(parts[4]));
+        } catch (RuntimeException invalid) {
+            finish(player, session, request, PanelText.claimKey("unknown_claim"), false, true);
+            return;
+        }
+        if (service.claimAt(key).isEmpty()) {
+            finish(player, session, request, PanelText.claimKey("unknown_claim"), false, true);
+            return;
+        }
+        if (action == PanelAction.CLAIM_RELEASE) {
+            if (!PermissionNodes.check(player, PermissionNodes.CLAIM_UNCLAIM)) {
+                finish(player, session, request, PanelText.claimKey("not_owner"), false, true);
+                return;
+            }
+            service.unclaimPlayer(player.getUUID(), key).whenComplete((result, failure) ->
+                    onServer(player, () -> {
+                        if (result != null && !result.ok()
+                                && com.dave.nusacore.core.message.Messages.CLAIM_UNCLAIM_ARREARS
+                                        .equals(result.messageKey())) {
+                            Object amount = result.arguments().length > 0 ? result.arguments()[0] : 0L;
+                            finish(player, session, request, PanelText.claimKey("arrears"), false, true,
+                                    String.valueOf(amount));
+                            return;
+                        }
+                        finish(player, session, request, claimOutcome(result, failure),
+                                result != null && result.ok(), true);
+                    }));
+            return;
+        }
+
+        String name = parts.length >= 6 ? parts[5] : "";
+        if (!PermissionNodes.check(player, PermissionNodes.CLAIM_TRUST)) {
+            finish(player, session, request, PanelText.claimKey("not_owner"), false, true);
+            return;
+        }
+        PlayerIdentityResolver.resolve(player.getServer(), name).whenComplete((found, failure) ->
+                onServer(player, () -> {
+                    if (failure != null || found == null || found.isEmpty()) {
+                        finish(player, session, request, PanelText.claimKey("target_not_found"), false, true, name);
+                        return;
+                    }
+                    UUID target = found.get();
+                    if (action == PanelAction.CLAIM_TRUST) {
+                        service.trust(player.getUUID(), key, target, CLAIM_TRUST_SCOPES).whenComplete((result, error) ->
+                                onServer(player, () -> finish(player, session, request,
+                                        claimOutcome(result, error), result != null && result.ok(), true, name)));
+                    } else {
+                        service.untrust(player.getUUID(), key, target).whenComplete((result, error) ->
+                                onServer(player, () -> finish(player, session, request,
+                                        claimOutcome(result, error), result != null && result.ok(), true, name)));
+                    }
+                }));
+    }
+
+    private void giveWand(ServerPlayer player, Session session, PanelActionRequest request) {
+        if (!PermissionNodes.check(player, PermissionNodes.CLAIM_CREATE)) {
+            finish(player, session, request, PanelText.claimKey("not_owner"), false, true);
+            return;
+        }
+        ClaimService service = ClaimStorageLifecycle.claimService().orElse(null);
+        if (service == null || !service.ready()) {
+            finish(player, session, request, PanelText.claimKey("not_ready"), false, true);
+            return;
+        }
+        if (service.allowance().isEmpty()) {
+            finish(player, session, request, PanelText.claimKey("not_configured"), false, true);
+            return;
+        }
+        for (int slot = 0; slot < player.getInventory().getContainerSize(); slot++) {
+            if (com.dave.nusacore.item.ClaimWandData.isWand(player.getInventory().getItem(slot))) {
+                finish(player, session, request, PanelText.claimKey("wand_held"), false, true);
+                return;
+            }
+        }
+        var wand = ClaimWandRuntime.issue(service, player.getUUID());
+        if (!player.getInventory().add(wand)) player.drop(wand, false);
+        finish(player, session, request, PanelText.claimKey("wand_given"), true, true);
+    }
+
+    /** One claim result as a panel sentence, so the page never shows an English chat key. */
+    private static String claimOutcome(com.dave.nusacore.core.claim.ClaimResult result, Throwable failure) {
+        if (failure != null || result == null) return PanelText.claimKey("storage_error");
+        if (result.ok()) {
+            return switch (result.messageKey()) {
+                case com.dave.nusacore.core.message.Messages.CLAIM_TRUST_ADDED -> PanelText.claimKey("trusted");
+                case com.dave.nusacore.core.message.Messages.CLAIM_TRUST_REMOVED -> PanelText.claimKey("untrusted");
+                default -> PanelText.claimKey("released");
+            };
+        }
+        return switch (result.messageKey()) {
+            case com.dave.nusacore.core.message.Messages.CLAIM_NOT_OWNER -> PanelText.claimKey("not_owner");
+            case com.dave.nusacore.core.message.Messages.CLAIM_NOT_CLAIMED -> PanelText.claimKey("unknown_claim");
+            case com.dave.nusacore.core.message.Messages.CLAIM_UNCLAIM_ARREARS -> PanelText.claimKey("storage_error");
+            default -> PanelText.claimKey("storage_error");
+        };
+    }
+
+    private void onServer(ServerPlayer player, Runnable task) {
+        MinecraftServer server = player.getServer();
+        if (server == null) return;
+        server.execute(task);
+    }
+
+    private void runGuild(ServerPlayer player, Session session, PanelActionRequest request, PanelAction action) {
+        GuildService service = GuildStorageLifecycle.service().orElse(null);
+        if (service == null) {
+            finish(player, session, request, PanelText.guildKey(GuildResult.Status.STORAGE_ERROR), false, true);
+            return;
+        }
+        String node = guildNode(action);
+        if (node == null || !PermissionNodes.check(player, node)) {
+            finish(player, session, request, PanelText.guildKey(GuildResult.Status.NOT_OWNER), false, true);
+            return;
+        }
+        UUID actor = player.getUUID();
+        String target = request.target();
+
+        // Actions that name a player resolve the name to an id on the server thread; the command does the same.
+        if (action == PanelAction.GUILD_INVITE || action == PanelAction.GUILD_KICK
+                || action == PanelAction.GUILD_TRANSFER) {
+            var resolved = com.dave.nusacore.server.claim.PlayerIdentityResolver.resolve(player.getServer(), target);
+            resolved.whenComplete((found, failure) -> {
+                var server = player.getServer();
+                if (server == null) return;
+                server.execute(() -> {
+                    if (failure != null || found == null || found.isEmpty()) {
+                        finish(player, session, request, PanelText.guildKey(GuildResult.Status.TARGET_NOT_MEMBER),
+                                false, true);
+                        return;
+                    }
+                    applyGuild(player, session, request, service, guildRequest(action, actor, found.get(), target), target);
+                });
+            });
+            return;
+        }
+        if (action == PanelAction.GUILD_ACCEPT) {
+            Optional<Guild> invited = service.guildByName(target);
+            if (invited.isEmpty()) {
+                finish(player, session, request, PanelText.guildKey(GuildResult.Status.NO_INVITE), false, true);
+                return;
+            }
+            applyGuild(player, session, request, service, new GuildRequest.Accept(actor, invited.get().id()), target);
+            return;
+        }
+        applyGuild(player, session, request, service, guildRequest(action, actor, null, target), target);
+    }
+
+    private GuildRequest guildRequest(PanelAction action, UUID actor, UUID target, String text) {
+        return switch (action) {
+            case GUILD_CREATE -> new GuildRequest.Create(actor, text, UUID.randomUUID(), UUID.randomUUID());
+            case GUILD_RENAME -> new GuildRequest.Rename(actor, text, UUID.randomUUID());
+            case GUILD_DESCRIBE -> new GuildRequest.Describe(actor, text, UUID.randomUUID());
+            case GUILD_DISBAND -> new GuildRequest.Disband(actor, UUID.randomUUID());
+            case GUILD_LEAVE -> new GuildRequest.Leave(actor);
+            case GUILD_INVITE -> new GuildRequest.Invite(actor, target);
+            case GUILD_KICK -> new GuildRequest.Kick(actor, target);
+            case GUILD_TRANSFER -> new GuildRequest.Transfer(actor, target);
+            default -> throw new IllegalArgumentException("Not a guild action: " + action);
+        };
+    }
+
+    private void applyGuild(ServerPlayer player, Session session, PanelActionRequest request, GuildService service,
+            GuildRequest guildRequest, String targetName) {
+        service.apply(guildRequest).whenComplete((result, failure) -> {
+            MinecraftServer server = player.getServer();
+            if (server == null) return;
+            server.execute(() -> {
+                if (failure != null || result == null) {
+                    finish(player, session, request, PanelText.guildKey(GuildResult.Status.STORAGE_ERROR), false, true);
+                    return;
+                }
+                String key = PanelText.guildKey(result.status());
+                boolean success = result.changed();
+                String[] arguments = guildArguments(result, guildRequest, targetName);
+                finish(player, session, request, key, success, true, arguments);
+            });
+        });
+    }
+
+    private String[] guildArguments(GuildResult result, GuildRequest request, String targetName) {
+        // Each sentence names what the player recognises: the guild, the amount, or the target they typed.
+        return switch (result.status()) {
+            case CREATED, RENAMED -> new String[]{value(result, request), String.valueOf(result.amount())};
+            case DESCRIPTION_CHANGED, DISBANDED -> new String[]{String.valueOf(result.amount())};
+            case INVITED, KICKED, OWNERSHIP_TRANSFERRED, JOINED, DECLINED ->
+                    new String[]{targetName != null && !targetName.isBlank() ? targetName : value(result, request)};
+            case NAME_TAKEN, TARGET_NOT_MEMBER -> new String[]{value(result, request)};
+            default -> new String[0];
+        };
+    }
+
+    private String value(GuildResult result, GuildRequest request) {
+        if (result.detail() != null && !result.detail().isBlank()) return result.detail();
+        if (result.guild() != null) return result.guild().name();
+        if (request instanceof GuildRequest.Invite invite) return invite.target().toString();
+        if (request instanceof GuildRequest.Kick kick) return kick.target().toString();
+        if (request instanceof GuildRequest.Transfer transfer) return transfer.target().toString();
+        if (request instanceof GuildRequest.Create create) return create.name();
+        if (request instanceof GuildRequest.Rename rename) return rename.name();
+        return "";
+    }
+
+    private void runTax(ServerPlayer player, Session session, PanelActionRequest request, PanelAction action) {
+        TaxService service = TaxStorageLifecycle.service().orElse(null);
+        if (service == null) {
+            finish(player, session, request, PanelText.taxKey(TaxResult.Status.STORAGE_ERROR), false, true);
+            return;
+        }
+        if (!PermissionNodes.check(player, PermissionNodes.TAX_PAY)) {
+            finish(player, session, request, PanelText.taxKey(TaxResult.Status.NOT_PAYER), false, true);
+            return;
+        }
+        UUID actor = player.getUUID();
+        if (action == PanelAction.TAX_AUTODEBIT_ON || action == PanelAction.TAX_AUTODEBIT_OFF) {
+            applyTax(player, session, request, service,
+                    new TaxRequest.SetAutodebit(actor, TaxKind.ASSET, action == PanelAction.TAX_AUTODEBIT_ON));
+            return;
+        }
+        // Paying everything open: one payment per invoice, in due order, so a partial balance settles the oldest first.
+        Instant now = service.now();
+        List<TaxInvoice> open = new ArrayList<>();
+        for (TaxInvoice invoice : service.invoicesOf(actor)) {
+            if (!invoice.settled()) open.add(invoice);
+        }
+        open.sort(Comparator.comparing(TaxInvoice::dueAt));
+        if (open.isEmpty()) {
+            finish(player, session, request, PanelText.taxKey(TaxResult.Status.SETTLED), false, true);
+            return;
+        }
+        payNext(player, session, request, service, open, 0, 0L);
+    }
+
+    private void payNext(ServerPlayer player, Session session, PanelActionRequest request, TaxService service,
+            List<TaxInvoice> invoices, int index, long paidSoFar) {
+        if (index >= invoices.size()) {
+            finish(player, session, request, PanelText.taxKey(TaxResult.Status.PAID), true, true,
+                    String.valueOf(service.arrearsOf(player.getUUID(), service.now())));
+            return;
+        }
+        TaxInvoice invoice = invoices.get(index);
+        long amount = invoice.outstanding();
+        if (amount < 1) {
+            payNext(player, session, request, service, invoices, index + 1, paidSoFar);
+            return;
+        }
+        applyTax(player, session, request, service, new TaxRequest.Pay(player.getUUID(), invoice.id(), amount,
+                UUID.randomUUID()), () -> payNext(player, session, request, service, invoices, index + 1,
+                paidSoFar + amount));
+    }
+
+    private void applyTax(ServerPlayer player, Session session, PanelActionRequest request, TaxService service,
+            TaxRequest taxRequest) {
+        applyTax(player, session, request, service, taxRequest, null);
+    }
+
+    private void applyTax(ServerPlayer player, Session session, PanelActionRequest request, TaxService service,
+            TaxRequest taxRequest, Runnable after) {
+        service.apply(taxRequest).whenComplete((result, failure) -> {
+            MinecraftServer server = player.getServer();
+            if (server == null) return;
+            server.execute(() -> {
+                if (failure != null || result == null) {
+                    finish(player, session, request, PanelText.taxKey(TaxResult.Status.STORAGE_ERROR), false, true);
+                    return;
+                }
+                if (!result.changed()) {
+                    finish(player, session, request, PanelText.taxKey(result.status()), false, true);
+                    return;
+                }
+                if (after != null) {
+                    after.run();
+                    return;
+                }
+                finish(player, session, request, PanelText.taxKey(result.status()), true, true,
+                        String.valueOf(service.arrearsOf(player.getUUID(), service.now())));
+            });
+        });
+    }
+
+    private void finish(ServerPlayer player, Session session, PanelActionRequest request, String key, boolean success,
+            boolean definite, String... arguments) {
+        session.pending = false;
+        reply(player, session, request, key, success, definite, arguments);
+        send(player, player.getServer(), session);
+    }
+
+    private void reply(ServerPlayer player, Session session, PanelActionRequest request, String key, boolean success,
+            boolean definite, String... arguments) {
+        if (session == null) return;
+        ServerPlayNetworking.send(player, new PanelActionResultPayload(PanelProtocol.ACTION_VERSION, session.menuId,
+                (byte) session.page.ordinal(), request.requestId(), success, definite, key, List.of(arguments)));
+    }
+
+    // ---------------------------------------------------------------------------------------------------------
+    // Helpers
+    // ---------------------------------------------------------------------------------------------------------
+
+    private PanelPayload denied(Session session, PanelPage page) {
+        return new PanelPayload(PanelProtocol.PROTOCOL_VERSION, session.menuId, session.revision, (byte) page.ordinal(),
+                PanelPayload.DENIED, PanelPayload.Guild.empty(), PanelPayload.Quest.empty(),
+                PanelPayload.Tax.empty(), PanelPayload.Claims.empty());
+    }
+
+    private static byte readiness(boolean present, boolean ready, boolean unavailable) {
+        if (!present || unavailable) return PanelPayload.UNAVAILABLE;
+        return ready ? PanelPayload.READY : PanelPayload.LOADING;
+    }
+
+    private static String guildNode(PanelAction action) {
+        return switch (action) {
+            case GUILD_CREATE -> PermissionNodes.GUILD_CREATE;
+            case GUILD_INVITE -> PermissionNodes.GUILD_INVITE;
+            case GUILD_ACCEPT -> PermissionNodes.GUILD_ACCEPT;
+            case GUILD_LEAVE -> PermissionNodes.GUILD_LEAVE;
+            case GUILD_KICK -> PermissionNodes.GUILD_KICK;
+            case GUILD_TRANSFER -> PermissionNodes.GUILD_TRANSFER;
+            case GUILD_RENAME, GUILD_DESCRIBE -> PermissionNodes.GUILD_MANAGE;
+            case GUILD_DISBAND -> PermissionNodes.GUILD_DISBAND;
+            default -> null;
+        };
+    }
+
+    private static long arrearsOf(UUID player, ClaimKey key) {
+        TaxService tax = TaxStorageLifecycle.service().orElse(null);
+        if (tax == null || !tax.ready()) return 0L;
+        return tax.arrearsForClaim(key, tax.now()).orElse(0L);
+    }
+
+    private static int suspendedClaims(UUID player, TaxService tax, Instant now) {
+        ClaimService claims = ClaimStorageLifecycle.claimService().orElse(null);
+        if (claims == null || !claims.ready()) return 0;
+        Optional<Claim> own = claims.ownClaimOf(player);
+        return own.isPresent() && claims.suspended(own.get().key()) ? 1 : 0;
+    }
+
+    private static long balanceOf(UUID player) {
+        var currency = com.dave.nusacore.server.storage.CurrencyStorageLifecycle.service().orElse(null);
+        if (currency == null || !currency.ready()) return 0L;
+        return currency.balance(player).orElse(0L);
+    }
+
+    private static boolean online(MinecraftServer server, UUID id) {
+        return server != null && server.getPlayerList().getPlayer(id) != null;
+    }
+
+    /** An online name, then the in-memory profile cache, then the raw id. Never a blocking lookup. */
+    private static String nameOf(MinecraftServer server, UUID id) {
+        return com.dave.nusacore.server.PlayerNames.of(server, id);
+    }
+
+    private static String clip(String value, int max) {
+        if (value == null) return "";
+        return value.length() <= max ? value : value.substring(0, max - 1) + "\u2026";
+    }
+}
+

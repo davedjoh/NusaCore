@@ -1,9 +1,11 @@
 package com.dave.nusacore.core.currency;
 
+import com.dave.nusacore.core.currency.CurrencyBalanceSink.CommittedBalance;
 import com.dave.nusacore.core.storage.StorageFailure;
 import com.dave.nusacore.core.storage.StorageResult;
 
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.OptionalLong;
@@ -19,6 +21,15 @@ public final class CurrencyService {
     private final CurrencyRepository repository;
     private final Executor serverThread;
     private final Map<UUID, Long> balances = new ConcurrentHashMap<>();
+    /** The ledger row behind each cached balance, so a publish that lost the race cannot undo a newer one. */
+    private final Map<UUID, Long> ledgerIds = new ConcurrentHashMap<>();
+    /** Commits that arrived while the snapshot was being read; applied once it is in place. */
+    private final Map<UUID, CommittedBalance> duringLoad = new HashMap<>();
+    /**
+     * The highest ledger row the loaded snapshot can already reflect. Anything at or below it is in the snapshot, so
+     * applying a buffered report from it afterwards would roll a wallet back.
+     */
+    private long snapshotWatermark;
     private final Set<CompletableFuture<?>> accepted = ConcurrentHashMap.newKeySet();
     private final Object stateLock = new Object();
     private volatile boolean ready;
@@ -66,8 +77,14 @@ public final class CurrencyService {
                         }
                         balances.clear();
                         balances.putAll(result.valueOrNull().balances());
+                        ledgerIds.clear();
+                        snapshotWatermark = result.valueOrNull().lastLedgerId();
                         unavailable = false;
                         ready = true;
+                        // A module could have committed a wallet leg between the snapshot read and this activation.
+                        // Those commits are newer than the snapshot, so they go on top of it.
+                        for (CommittedBalance committed : duringLoad.values()) publishLocked(committed);
+                        duringLoad.clear();
                         complete(future, result);
                     });
                 }
@@ -87,6 +104,9 @@ public final class CurrencyService {
             unavailable = true;
             ready = false;
             balances.clear();
+            ledgerIds.clear();
+            snapshotWatermark = 0L;
+            duringLoad.clear();
         }
     }
 
@@ -97,6 +117,36 @@ public final class CurrencyService {
             if (closed || !ready || unavailable) return OptionalLong.empty();
             return OptionalLong.of(balances.getOrDefault(playerId, 0L));
         }
+    }
+
+    /**
+     * Publishes a wallet balance that another economy module committed to the shared database in its own transaction.
+     *
+     * <p>This is how the shop, quest, tax and guild modules keep the cache honest without handing their wallet leg to
+     * {@link #apply}: they commit the balance themselves and report it here. The report carries the ledger row id, so a
+     * publish that is delayed past a later commit is ignored instead of overwriting it, whichever thread the later
+     * commit settles on.
+     */
+    public void publishCommitted(CommittedBalance committed) {
+        Objects.requireNonNull(committed, "committed");
+        synchronized (stateLock) {
+            if (closed || unavailable) return;
+            if (!ready) {
+                // The load's snapshot may predate this commit; keep the newest per player and apply it after.
+                CommittedBalance seen = duringLoad.get(committed.playerId());
+                if (seen == null || seen.ledgerId() < committed.ledgerId()) duringLoad.put(committed.playerId(), committed);
+                return;
+            }
+            publishLocked(committed);
+        }
+    }
+
+    /** Applies one commit to the cache unless the cache already holds a newer one. Caller holds {@link #stateLock}. */
+    private void publishLocked(CommittedBalance committed) {
+        long newest = Math.max(snapshotWatermark, ledgerIds.getOrDefault(committed.playerId(), 0L));
+        if (committed.ledgerId() <= newest) return;
+        ledgerIds.put(committed.playerId(), committed.ledgerId());
+        balances.put(committed.playerId(), committed.balanceAfter());
     }
 
     public CompletableFuture<StorageResult<CurrencyMutationResult>> apply(CurrencyMutation mutation) {
@@ -127,7 +177,8 @@ public final class CurrencyService {
                 } else if (result.valueOrNull().changed()) {
                     CurrencyMutationResult outcome = result.valueOrNull();
                     activate(future, () -> {
-                        balances.put(mutation.playerId(), outcome.balanceAfter());
+                        publishLocked(new CommittedBalance(mutation.playerId(), outcome.balanceAfter(),
+                                outcome.ledgerId()));
                         complete(future, result);
                     });
                 } else {
@@ -152,6 +203,9 @@ public final class CurrencyService {
             ready = false;
             unavailable = true;
             balances.clear();
+            ledgerIds.clear();
+            snapshotWatermark = 0L;
+            duringLoad.clear();
             for (CompletableFuture<?> future : accepted) {
                 failRaw(future, StorageFailure.CLOSED,
                         "currency service closed; a durable write outcome may be unknown");
@@ -193,6 +247,9 @@ public final class CurrencyService {
             unavailable = true;
             ready = false;
             balances.clear();
+            ledgerIds.clear();
+            snapshotWatermark = 0L;
+            duringLoad.clear();
             future.complete(result);
         }
     }
@@ -204,6 +261,9 @@ public final class CurrencyService {
             unavailable = true;
             ready = false;
             balances.clear();
+            ledgerIds.clear();
+            snapshotWatermark = 0L;
+            duringLoad.clear();
             failRaw(future, failure, detail);
         }
     }

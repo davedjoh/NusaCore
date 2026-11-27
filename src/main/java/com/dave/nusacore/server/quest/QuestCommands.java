@@ -26,15 +26,22 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.suggestion.SuggestionProvider;
 
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.arguments.ResourceLocationArgument;
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -50,6 +57,10 @@ import java.util.function.Supplier;
  */
 public final class QuestCommands {
     public static final String COMMAND = "quest";
+
+    /** The literal that means "count any subject". A missing subject never means this. */
+    static final String ANY_SUBJECT = "any";
+
     private static final Logger LOGGER = LoggerFactory.getLogger("nusacore");
 
     private final Supplier<QuestService> quests;
@@ -97,31 +108,89 @@ public final class QuestCommands {
                 .then(grantNode());
     }
 
-    /** {@code /quest create <scope> <kind> <target> <points> <scrip> <minContribution> <title...>}. */
+    /**
+     * {@code /quest create <scope> <kind> any <target> <points> <scrip> <minContribution> <title...>} and
+     * {@code /quest create <scope> <kind> <subject> <target> <points> <scrip> <minContribution> <title...>}.
+     *
+     * <p>The subject is a vanilla {@link net.minecraft.commands.arguments.ResourceLocationArgument}: a built-in type
+     * the client already knows how to rebuild. A custom argument type was tried first and it broke every join, because
+     * a type the serializer does not know aborts the command tree the server sends to a client.
+     *
+     * <p>"Count anything" is the literal {@code any}, not an omitted subject. An omitted subject is exactly the bug
+     * that made a quest titled "kill chickens" advance on every kill.
+     */
     private LiteralArgumentBuilder<CommandSourceStack> createNode() {
         return literal("create")
                 .then(word("scope")
                         .suggests(Suggestions.enumNames(QuestScope.class))
                         .then(word("kind")
                                 .suggests(Suggestions.enumNames(QuestObjectiveKind.class))
-                                .then(integer("target")
-                                        .then(longArg("points")
-                                                .then(longArg("scrip")
-                                                        .then(longArg("minContribution")
-                                                                .suggests(Suggestions.of(() -> List.of("0")))
-                                                                .then(text("title",
-                                                                        this::createFromContext))))))));
+                                .then(literal(ANY_SUBJECT).then(createTail(context -> "")))
+                                .then(RequiredArgumentBuilder
+                                        .<CommandSourceStack, ResourceLocation>argument("subject",
+                                                ResourceLocationArgument.id())
+                                        .suggests(objectiveSubjects())
+                                        .then(createTail(context -> ResourceLocationArgument.getId(context, "subject")
+                                                .toString())))));
     }
 
-    private int createFromContext(CommandContext<CommandSourceStack> context) {
+    /** Everything after the subject, built once so the two subject branches cannot drift apart. */
+    private RequiredArgumentBuilder<CommandSourceStack, Integer> createTail(
+            Function<CommandContext<CommandSourceStack>, String> subjectOf) {
+        return integer("target")
+                .then(longArg("points")
+                        .then(longArg("scrip")
+                                .then(longArg("minContribution")
+                                        .suggests(Suggestions.of(() -> List.of("0")))
+                                        .then(text("title", context -> createFromContext(context, subjectOf))))));
+    }
+
+    private int createFromContext(CommandContext<CommandSourceStack> context,
+            Function<CommandContext<CommandSourceStack>, String> subjectOf) {
         return create(context,
                 StringArgumentType.getString(context, "scope"),
                 StringArgumentType.getString(context, "kind"),
+                subjectOf.apply(context),
                 StringArgumentType.getString(context, "title"),
                 IntegerArgumentType.getInteger(context, "target"),
                 LongArgumentType.getLong(context, "points"),
                 LongArgumentType.getLong(context, "scrip"),
                 LongArgumentType.getLong(context, "minContribution"));
+    }
+
+    /**
+     * Suggests the subject ids the chosen objective kind can match.
+     *
+     * <p>Only ids are suggested; {@code any} is a literal of its own, so Brigadier offers it alongside this argument
+     * without either side having to know about the other.
+     */
+    private static SuggestionProvider<CommandSourceStack> objectiveSubjects() {
+        return (context, builder) -> {
+            String remaining = builder.getRemainingLowerCase();
+            List<String> values = new ArrayList<>();
+            String kindText = "";
+            try {
+                kindText = StringArgumentType.getString(context, "kind");
+            } catch (IllegalArgumentException absent) {
+                // The kind has not been typed yet, so there is nothing to narrow the list by.
+            }
+            Registry<?> registry = switch (kindText.trim().toUpperCase(Locale.ROOT)) {
+                case "ENTITY_KILL" -> BuiltInRegistries.ENTITY_TYPE;
+                case "BLOCK_BREAK" -> BuiltInRegistries.BLOCK;
+                default -> null;
+            };
+            if (registry != null) {
+                for (ResourceLocation id : registry.keySet()) {
+                    values.add(id.toString());
+                }
+            }
+            for (String value : values) {
+                if (value.toLowerCase(Locale.ROOT).startsWith(remaining)) {
+                    builder.suggest(value);
+                }
+            }
+            return builder.buildFuture();
+        };
     }
 
     /** {@code /quest grant <player> <amount> <title...>}. */
@@ -176,14 +245,21 @@ public final class QuestCommands {
         }
         for (QuestDefinition definition : definitions) {
             UUID owner = definition.guildScope() ? guildId : player;
+            String scope = QuestText.scopeLabel(definition.scope());
+            source.sendSuccess(() -> Messages.questInfoHeader(definition.title(), scope), false);
+            source.sendSuccess(() -> Messages.questInfoObjective(
+                    QuestText.objectiveSummary(definition.objective()), definition.target()), false);
             if (owner == null) {
+                // A guild quest cannot count for a player with no guild. Showing it with the hint is better than
+                // hiding it, because a player who cannot see the quest cannot know what to join a guild for.
+                source.sendSuccess(() -> Messages.questInfoReward(QuestText.rewardSummary(definition)), false);
+                source.sendSuccess(Messages::questInfoNoGuild, false);
                 continue;
             }
-            QuestProgress progress = service.progress(definition.id(), owner);
-            source.sendSuccess(() -> Messages.questInfoHeader(definition.title()), false);
+            QuestProgress progress = owner == null ? null
+                    : service.progress(definition.id(), owner, definition.cycleAt(Instant.now()));
             source.sendSuccess(() -> Messages.questInfoProgress(progress.progress(), definition.target()), false);
-            source.sendSuccess(() -> Messages.questInfoReward(
-                    definition.reward().points(), definition.reward().scrip()), false);
+            source.sendSuccess(() -> Messages.questInfoReward(QuestText.rewardSummary(definition)), false);
         }
         return Command.SINGLE_SUCCESS;
     }
@@ -208,8 +284,8 @@ public final class QuestCommands {
     // Mutations
     // ---------------------------------------------------------------------------------------------------------
 
-    private int create(CommandContext<CommandSourceStack> context, String scopeText, String kindText, String title,
-            long target, long points, long scrip, long minContribution) {
+    private int create(CommandContext<CommandSourceStack> context, String scopeText, String kindText, String subjectText,
+            String title, long target, long points, long scrip, long minContribution) {
         CommandSourceStack source = context.getSource();
         if (!require(source, PermissionNodes.QUEST_ADMIN)) return 0;
         QuestService service = quests.get();
@@ -230,17 +306,26 @@ public final class QuestCommands {
             return Command.SINGLE_SUCCESS;
         }
 
+        QuestObjective objective;
+        try {
+            objective = new QuestObjective(kind, subjectText == null ? "" : subjectText.trim());
+        } catch (IllegalArgumentException invalid) {
+            source.sendFailure(MessageText.component(Messages.QUEST_SUBJECT_INVALID, subjectText));
+            return Command.SINGLE_SUCCESS;
+        }
+
         QuestDefinition definition;
         try {
             definition = new QuestDefinition(
                     UUID.randomUUID(),
                     scope,
                     title,
-                    QuestObjective.any(kind),
+                    objective,
                     target,
                     new QuestReward(points, scrip, List.of(), false),
                     minContribution,
                     true,
+                    false,
                     Instant.now());
         } catch (IllegalArgumentException invalid) {
             source.sendFailure(MessageText.component(Messages.QUEST_REWARD_INVALID, invalid.getMessage()));
@@ -373,6 +458,14 @@ public final class QuestCommands {
         MinecraftServer server = source.getServer();
         if (server == null) task.run(); else server.execute(task);
     }
+
+    /**
+     * The subject an objective is created with.
+     *
+     * <p>An empty subject is the {@code any} literal, and nothing else can produce one: a quest that counts every
+     * block or every entity has to say so. That is the fix for a quest titled "kill chickens" that advanced on any
+     * kill, because an omitted subject used to store exactly this empty value.
+     */
 
 
     private static LiteralArgumentBuilder<CommandSourceStack> literal(String name) {

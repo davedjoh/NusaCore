@@ -138,7 +138,7 @@ class SqliteClaimRepositoryShutdownTest {
         List<Claim> expected = new ArrayList<>();
         SqliteClaimRepository repository = SqliteClaimRepository.open(database, WORKER);
         for (int i = 0; i < 40; i++) {
-            Claim claim = Claim.created(new ClaimKey("minecraft:overworld", i, -i), ClaimOwner.player(OWNER), CREATED);
+            Claim claim = Claim.created(ClaimKey.fromChunk("minecraft:overworld", i, -i), ClaimOwner.player(OWNER), CREATED);
             expected.add(claim);
             writes.add(repository.create(claim));
         }
@@ -168,9 +168,9 @@ class SqliteClaimRepositoryShutdownTest {
         CompletableFuture<StorageResult<Void>> first;
         CompletableFuture<StorageResult<Void>> second;
         try {
-            first = repository.create(Claim.created(new ClaimKey("minecraft:overworld", 0, 0),
+            first = repository.create(Claim.created(ClaimKey.fromChunk("minecraft:overworld", 0, 0),
                     ClaimOwner.player(OWNER), CREATED));
-            second = repository.create(Claim.created(new ClaimKey("minecraft:overworld", 1, 1),
+            second = repository.create(Claim.created(ClaimKey.fromChunk("minecraft:overworld", 1, 1),
                     ClaimOwner.player(OWNER), CREATED));
 
             long startedAt = System.nanoTime();
@@ -215,7 +215,7 @@ class SqliteClaimRepositoryShutdownTest {
                     return;
                 }
                 for (int i = 0; i < 25; i++) {
-                    Claim claim = Claim.created(new ClaimKey("minecraft:overworld", base + i, -base - i),
+                    Claim claim = Claim.created(ClaimKey.fromChunk("minecraft:overworld", base + i, -base - i),
                             ClaimOwner.player(OWNER), CREATED);
                     writes.add(repository.create(claim));
                 }

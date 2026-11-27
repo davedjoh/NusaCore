@@ -54,7 +54,7 @@ class SqliteClaimRepositoryTest {
     @Test
     void aPlayerClaimWithTrustAndExpirySurvivesARestart() throws Exception {
         Claim claim = new Claim(
-                new ClaimKey("minecraft:overworld", -12, 34),
+                ClaimKey.fromChunk("minecraft:overworld", -12, 34),
                 ClaimOwner.player(OWNER),
                 Map.of(FRIEND, Set.of(TrustedPermission.BUILD, TrustedPermission.CONTAINERS)),
                 ClaimFlags.NONE,
@@ -73,7 +73,7 @@ class SqliteClaimRepositoryTest {
 
     @Test
     void aClaimWithoutAnExpiryKeepsANullExpiry() throws Exception {
-        Claim claim = Claim.created(new ClaimKey("minecraft:overworld", 0, 0), ClaimOwner.ADMIN, CREATED);
+        Claim claim = Claim.created(ClaimKey.fromChunk("minecraft:overworld", 0, 0), ClaimOwner.ADMIN, CREATED);
 
         try (SqliteClaimRepository repository = SqliteClaimRepository.open(directory.resolve("claims.db"), WORKER)) {
             assertTrue(await(repository.create(claim)).ok());
@@ -88,8 +88,8 @@ class SqliteClaimRepositoryTest {
 
     @Test
     void theSameChunkInTwoDimensionsIsTwoClaims() throws Exception {
-        Claim overworld = Claim.created(new ClaimKey("minecraft:overworld", 7, 7), ClaimOwner.player(OWNER), CREATED);
-        Claim nether = Claim.created(new ClaimKey("minecraft:the_nether", 7, 7), ClaimOwner.ADMIN, CREATED);
+        Claim overworld = Claim.created(ClaimKey.fromChunk("minecraft:overworld", 7, 7), ClaimOwner.player(OWNER), CREATED);
+        Claim nether = Claim.created(ClaimKey.fromChunk("minecraft:the_nether", 7, 7), ClaimOwner.ADMIN, CREATED);
 
         try (SqliteClaimRepository repository = SqliteClaimRepository.open(directory.resolve("claims.db"), WORKER)) {
             assertTrue(await(repository.create(overworld)).ok());
@@ -103,9 +103,9 @@ class SqliteClaimRepositoryTest {
 
     @Test
     void aDuplicateKeyIsReportedAsANormalFailure() throws Exception {
-        Claim claim = Claim.created(new ClaimKey("minecraft:overworld", 1, 1), ClaimOwner.player(OWNER), CREATED);
+        Claim claim = Claim.created(ClaimKey.fromChunk("minecraft:overworld", 1, 1), ClaimOwner.player(OWNER), CREATED);
         Claim competitor = Claim.created(
-                new ClaimKey("minecraft:overworld", 1, 1), ClaimOwner.player(UUID.randomUUID()), CREATED);
+                ClaimKey.fromChunk("minecraft:overworld", 1, 1), ClaimOwner.player(UUID.randomUUID()), CREATED);
 
         try (SqliteClaimRepository repository = SqliteClaimRepository.open(directory.resolve("claims.db"), WORKER)) {
             assertTrue(await(repository.create(claim)).ok());
@@ -119,7 +119,7 @@ class SqliteClaimRepositoryTest {
 
     @Test
     void updatingReplacesTheClaimAndItsTrustList() throws Exception {
-        Claim claim = Claim.created(new ClaimKey("minecraft:overworld", 2, 2), ClaimOwner.player(OWNER), CREATED)
+        Claim claim = Claim.created(ClaimKey.fromChunk("minecraft:overworld", 2, 2), ClaimOwner.player(OWNER), CREATED)
                 .withTrust(FRIEND, Set.of(TrustedPermission.BUILD));
         Claim updated = claim.withTrust(FRIEND, Set.of(TrustedPermission.USE))
                 .withTrust(UUID.fromString("ffffffff-ffff-ffff-ffff-ffffffffffff"), Set.of(TrustedPermission.BUILD))
@@ -136,7 +136,7 @@ class SqliteClaimRepositoryTest {
 
     @Test
     void updatingAMissingClaimReportsNotFound() throws Exception {
-        Claim claim = Claim.created(new ClaimKey("minecraft:overworld", 3, 3), ClaimOwner.player(OWNER), CREATED);
+        Claim claim = Claim.created(ClaimKey.fromChunk("minecraft:overworld", 3, 3), ClaimOwner.player(OWNER), CREATED);
 
         try (SqliteClaimRepository repository = SqliteClaimRepository.open(directory.resolve("claims.db"), WORKER)) {
             StorageResult<Void> result = await(repository.update(claim));
@@ -148,7 +148,7 @@ class SqliteClaimRepositoryTest {
 
     @Test
     void deletingRemovesTheClaimAndItsTrustedRows() throws Exception {
-        Claim claim = Claim.created(new ClaimKey("minecraft:overworld", 4, 4), ClaimOwner.player(OWNER), CREATED)
+        Claim claim = Claim.created(ClaimKey.fromChunk("minecraft:overworld", 4, 4), ClaimOwner.player(OWNER), CREATED)
                 .withTrust(FRIEND, Set.of(TrustedPermission.BUILD));
         Path file = directory.resolve("claims.db");
 
@@ -170,9 +170,9 @@ class SqliteClaimRepositoryTest {
 
     @Test
     void loadingOrdersClaimsByDimensionAndChunk() throws Exception {
-        Claim nether = Claim.created(new ClaimKey("minecraft:the_nether", 0, 0), ClaimOwner.ADMIN, CREATED);
-        Claim overworldEast = Claim.created(new ClaimKey("minecraft:overworld", 9, 0), ClaimOwner.ADMIN, CREATED);
-        Claim overworldWest = Claim.created(new ClaimKey("minecraft:overworld", -9, 0), ClaimOwner.ADMIN, CREATED);
+        Claim nether = Claim.created(ClaimKey.fromChunk("minecraft:the_nether", 0, 0), ClaimOwner.ADMIN, CREATED);
+        Claim overworldEast = Claim.created(ClaimKey.fromChunk("minecraft:overworld", 9, 0), ClaimOwner.ADMIN, CREATED);
+        Claim overworldWest = Claim.created(ClaimKey.fromChunk("minecraft:overworld", -9, 0), ClaimOwner.ADMIN, CREATED);
 
         try (SqliteClaimRepository repository = SqliteClaimRepository.open(directory.resolve("claims.db"), WORKER)) {
             assertTrue(await(repository.create(overworldEast)).ok());
@@ -203,7 +203,7 @@ class SqliteClaimRepositoryTest {
     @Test
     void anUnreadableRowIsReportedInsteadOfFailingTheWholeLoad() throws Exception {
         Path file = directory.resolve("claims.db");
-        Claim claim = Claim.created(new ClaimKey("minecraft:overworld", 0, 0), ClaimOwner.ADMIN, CREATED);
+        Claim claim = Claim.created(ClaimKey.fromChunk("minecraft:overworld", 0, 0), ClaimOwner.ADMIN, CREATED);
 
         try (SqliteClaimRepository repository = SqliteClaimRepository.open(file, WORKER)) {
             assertTrue(await(repository.create(claim)).ok());
@@ -229,7 +229,7 @@ class SqliteClaimRepositoryTest {
 
     @Test
     void workRunsOffTheCallingThreadAndCompletesWithoutThrowing() throws Exception {
-        Claim claim = Claim.created(new ClaimKey("minecraft:overworld", 5, 5), ClaimOwner.player(OWNER), CREATED);
+        Claim claim = Claim.created(ClaimKey.fromChunk("minecraft:overworld", 5, 5), ClaimOwner.player(OWNER), CREATED);
 
         try (SqliteClaimRepository repository = SqliteClaimRepository.open(directory.resolve("claims.db"), WORKER)) {
             CompletableFuture<StorageResult<Void>> created = repository.create(claim);
@@ -253,11 +253,11 @@ class SqliteClaimRepositoryTest {
         assertEquals(StorageFailure.CLOSED, await(repository.loadAll()).failureOrNull());
         assertEquals(
                 StorageFailure.CLOSED,
-                await(repository.find(new ClaimKey("minecraft:overworld", 0, 0))).failureOrNull());
+                await(repository.find(ClaimKey.fromChunk("minecraft:overworld", 0, 0))).failureOrNull());
         assertEquals(
                 StorageFailure.CLOSED,
                 await(repository.create(
-                                Claim.created(new ClaimKey("minecraft:overworld", 0, 0), ClaimOwner.ADMIN, CREATED)))
+                                Claim.created(ClaimKey.fromChunk("minecraft:overworld", 0, 0), ClaimOwner.ADMIN, CREATED)))
                         .failureOrNull());
     }
 
