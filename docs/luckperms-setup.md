@@ -703,7 +703,7 @@ Not verified:
 - No command in this guide has been run against a live LuckPerms install, and
   no live NusaCore permission check was observed. The repository's own README
   manual checklist and section 6 above are the live verification steps.
-- The exact LuckPerms build for Minecraft 1.21.11 may differ in cosmetic output.
+- The exact LuckPerms build for Minecraft 1.21.1 may differ in cosmetic output.
   If a command is rejected, check `/lp` tab completion before assuming the
   syntax here is wrong; the command names above are the stable ones.
 

@@ -1,6 +1,6 @@
 # Handout NusaCore — untuk OpenCode
 
-> **Arsip, bukan petunjuk build terbaru.** Cabang `downgrade-1.21.1` sudah dikompilasi dan diuji dengan Fabric 1.21.1, Java 21 dan Mojang mappings. Lihat [status kompatibilitas dan JAR tes](docs/compatibility.md#minecraft-1211-port-status) serta [checklist tes gabungan](README.md#manual-release-checklist-two-players-one-server). Tes in-game dan build resmi Gradle masih tersisa.
+> **Arsip, bukan petunjuk build terbaru.** Isi dokumen ini ditulis pada era **26.2 → 1.21.11**. Target proyek sekarang **Minecraft 1.21.1** (Fabric Loader `0.20.1`, Fabric API `0.116.18+1.21.1`, Loom `1.17.21`, Java 21, official Mojang mappings). Angka versi 26.2/1.21.11 di bawah adalah catatan sejarah; rujukan pin dan bukti yang berlaku ada di [status kompatibilitas](docs/compatibility.md#minecraft-1211-port-status) serta [checklist tes gabungan](README.md#manual-release-checklist-two-players-one-server).
 
 Status per 2026-10-27. Satu file, digabung dari catatan koordinator dan kedua verifikator.
 **Setiap klaim sudah diverifikasi dengan perintah yang tercantum.** Kalau kode tidak cocok dengan
@@ -21,8 +21,8 @@ Repo: `D:\mods\NusaCore` · Spec: `D:\mods\context.md`
 - Jangan ubah `online-mode` diam-diam. EULA hanya boleh diterima di folder world uji terpisah — **jangan pernah** di world/database live. Jangan deploy ke Crafty.
 - **Server live owner di `play.telcraft.my.id:25520` TIDAK BOLEH disentuh.**
 - Jangan ubah ACL/permission folder untuk menembus sandbox.
-- **Tanpa Yarn, tanpa mapping apa pun.** 26.2 sudah unobfuscated; pakai nama Mojang native.
-- **Verifikasi setiap API ke kelas 26.2 asli dengan `javap`.** Jangan menulis API dari ingatan — ini sudah beberapa kali menyebabkan build gagal.
+- **Official Mojang mappings, tanpa Yarn.** 1.21.1 masih obfuscated, jadi build memakai `loom.officialMojangMappings()`; sumber tetap memakai nama Mojang native.
+- **Verifikasi setiap API ke kelas 1.21.1 asli dengan `javap`.** Jangan menulis API dari ingatan — ini sudah beberapa kali menyebabkan build gagal. Tabel perbedaan 1.21.11 → 1.21.1 ada di `docs/compatibility.md`.
 - Mixin config tetap `required: true`, `defaultRequire: 1`. Kegagalan mixin harus berisik, bukan diam-diam membiarkan claim tanpa proteksi.
 - Semua teks player-facing ada di `core/message`, bukan hardcoded di kode fitur.
 - Selesai kerja: `clean build` hijau, lalu laporkan file yang berubah + jumlah tes + exit code.
@@ -32,33 +32,31 @@ Repo: `D:\mods\NusaCore` · Spec: `D:\mods\context.md`
 
 ## 1. Apa ini
 
-Mod Fabric untuk **Minecraft 26.2** (client + server), pengganti EssentialsX di server Fabric.
+Mod Fabric untuk **Minecraft 1.21.1** (client + server), pengganti EssentialsX di server Fabric.
 Server-authoritative: server memutuskan semuanya, klien hanya merender state yang disetujui dan
-mengirim request yang sudah divalidasi. Java 25, Gradle 9.7.1, Loom 1.18.4, Loader 0.19.5,
-Fabric API 0.161.0+26.2, SQLite JDBC 3.53.4.0.
+mengirim request yang sudah divalidasi. Java 21, Gradle 9.8.2, Loom 1.17.21, Loader 0.20.1,
+Fabric API 0.116.18+1.21.1, SQLite JDBC 3.53.4.0.
 
 ### Build
 
 ```powershell
-$env:JAVA_HOME='C:\Users\Dave\AppData\Roaming\.minecraft\runtime\java-runtime-epsilon\windows-x64\java-runtime-epsilon'
+$env:JAVA_HOME='C:\Users\Dave\.gradle\jdks\jdk-21.0.12.1+1'
 cd D:\mods\NusaCore
 .\gradlew.bat clean build --no-daemon
 ```
 
-JDK itu Microsoft OpenJDK **25.0.1** di dalam runtime launcher Minecraft. `java` **tidak ada di PATH**;
-`JAVA_HOME` harus diset per proses. Artefak: `build/libs/nusacore-0.1.0.jar`.
+`java` **tidak ada di PATH**; `JAVA_HOME` harus diset per proses. Artefak:
+`build/libs/nusacore-0.3.5.jar`.
 
-### Membaca kelas 26.2 asli
+### Membaca kelas 1.21.1 asli
 
 ```powershell
-C:\...\java-runtime-epsilon\bin\javap.exe -p -s -cp <jar> <fully.qualified.Name>
+$env:JAVA_HOME\bin\javap.exe -p -s -cp <jar> <fully.qualified.Name>
 ```
 
-Jalur yang **terbukti bekerja**:
-`.gradle\loom-cache\minecraftMaven\net\minecraft\minecraft-server-201bed67e3\26.2\minecraft-server-201bed67e3-26.2.jar`
-
-**Jangan** pakai `C:\Users\Dave\.gradle\caches\fabric-loom\26.2\minecraft-server.jar` — jar itu
-**obfuscated** dan `javap` gagal di sana.
+Pakai jar hasil remap Loom di `.gradle\loom-cache\minecraftMaven\` (nama direktori memuat versi dan
+hash mappings). Jar `minecraft-server-*.jar` mentah dari cache Gradle **obfuscated** dan `javap` gagal
+di sana.
 
 ### Dependensi tes
 
@@ -258,7 +256,7 @@ menyimpulkan "slice ini menyentuh 10 mixin", dan jangan menyentuh file di luar s
 
 ---
 
-## 9. Jebakan API 26.2 yang sudah ditabrak
+## 9. Jebakan API 26.2 yang sudah ditabrak (arsip — untuk 1.21.1 lihat tabel di `docs/compatibility.md`)
 
 - `ChunkPos` field-nya **private**.
 - `Minecraft` tidak lagi memegang screen aktif: pakai `Gui.screen()` / `Gui.setScreen`.
@@ -285,7 +283,7 @@ dari build hijau.
 
 ## 11. Tooling di mesin ini
 
-- **Klien + capture:** klien Minecraft 26.2 terisolasi dengan NusaCore + MCP server di
+- **Klien + capture (arsip era 26.2):** klien Minecraft 26.2 terisolasi dengan NusaCore + MCP server di
   `D:\DS\2nd Workspace\mcp-client`, endpoint `http://127.0.0.1:8766/mcp`, tool termasuk
   `view_capture` (mengembalikan PNG asli), `client_status`, `sense_screen`.
   Wrapper: `D:\DS\2nd Workspace\tools\mcp_capture.py`; runner stack: `tools/run_proof.ps1`.
