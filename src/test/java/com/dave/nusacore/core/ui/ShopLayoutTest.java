@@ -2,12 +2,12 @@ package com.dave.nusacore.core.ui;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * The chest layout has to hold at every window the client can be opened at, because the whole point of it is that
- * nothing scrolls. A region that leaves the panel, or a strip that lands on the footer, would silently bring back the
- * behaviour this layout replaced.
+ * The counter has to show both inventories, the receipt and the result at once.
  */
 class ShopLayoutTest {
     private static final int[][] VIEWPORTS = {
@@ -19,46 +19,60 @@ class ShopLayoutTest {
         for (int[] viewport : VIEWPORTS) {
             ShopLayout layout = ShopLayout.at(viewport[0], viewport[1]);
             String where = viewport[0] + "x" + viewport[1];
-            MenuLayout.Rect panel = layout.frame().panel();
-            assertTrue(panel.contains(layout.staging()), "staging leaves the panel at " + where);
-            assertTrue(panel.contains(layout.bag()), "bag leaves the panel at " + where);
-            assertTrue(panel.contains(layout.strip()), "strip leaves the panel at " + where);
-            assertTrue(layout.stagingGrid().right() <= layout.staging().right(), where);
-            assertTrue(layout.bagGrid().right() <= layout.bag().right(), where);
-            assertTrue(layout.stagingGrid().bottom() <= layout.staging().bottom(), where);
-            assertTrue(layout.bagGrid().bottom() <= layout.bag().bottom(), where);
-            assertTrue(layout.strip().bottom() <= layout.frame().footer().y(), where);
-            // 18 units is the design; at a window too small for even 12 the slot shrinks further rather than a row
-            // being hidden, which is the same trade the whole layout makes.
-            assertTrue(layout.slot() >= 6, "a slot below 6 units cannot show an item at " + where);
+            assertTrue(layout.fits(), where);
+            var panel = layout.panel();
+            assertTrue(new MenuLayout.Rect(0, 0, viewport[0], viewport[1]).contains(panel), where);
+            for (var region : List.of(layout.staging(), layout.bag(), layout.strip(), layout.hint(), layout.receipt())) {
+                assertTrue(panel.contains(region), where + ": " + region);
+            }
+            assertTrue(layout.staging().contains(layout.stagingGrid()), where);
+            assertTrue(layout.bag().contains(layout.bagGrid()), where);
+            assertTrue(layout.header().contains(layout.close()), where);
+            assertTrue(layout.slot() >= 12, where);
         }
     }
 
     @Test
-    void theTwoGridsNeverOverlapEachOtherOrTheStrip() {
+    void theGridsReceiptAndFixedResultNeverOverlap() {
         for (int[] viewport : VIEWPORTS) {
             ShopLayout layout = ShopLayout.at(viewport[0], viewport[1]);
             String where = viewport[0] + "x" + viewport[1];
-            assertFalse(overlaps(layout.staging(), layout.bag()), "grids overlap at " + where);
-            assertFalse(overlaps(layout.staging(), layout.strip()), "staging meets the strip at " + where);
-            assertFalse(overlaps(layout.bag(), layout.strip()), "bag meets the strip at " + where);
+            assertDisjoint(List.of(layout.header(), layout.staging(), layout.bag(), layout.hint(), layout.receipt(),
+                    layout.strip()), where);
+            var receiptParts = List.of(layout.details(), layout.total(), layout.sell(), layout.clear());
+            for (var part : receiptParts) assertTrue(layout.receipt().contains(part), where + ": " + part);
+            assertDisjoint(receiptParts, where);
+            assertTrue(layout.details().height() >= 44, "item and two bulk-warning lines fit at " + where);
+            assertTrue(layout.sell().height() >= 22, where);
         }
     }
 
     @Test
-    void aFullWindowGetsVanillaSizedSlotsStacked() {
+    void aWideWindowShowsTheBagBelowTheTrayAndActionsSideBySide() {
         ShopLayout layout = ShopLayout.at(640, 360);
-        assertEquals(18, layout.slot());
-        assertFalse(layout.sideBySide());
-        assertTrue(layout.staging().y() < layout.bag().y());
+        assertTrue(layout.slot() >= 18);
+        assertEquals(layout.staging().x(), layout.bag().x());
+        assertTrue(layout.staging().bottom() < layout.bag().y());
+        assertTrue(layout.staging().right() < layout.receipt().x());
+        assertEquals(layout.sell().y(), layout.clear().y());
     }
 
     @Test
-    void aShortWindowStillFitsBySteppingDownOrSittingSideBySide() {
-        ShopLayout small = ShopLayout.at(480, 270);
-        assertTrue(small.slot() < 18 || small.sideBySide(),
-                "a 480x270 window cannot hold two 18-unit grids stacked");
-        assertTrue(small.staging().right() <= small.frame().content().right());
+    void theCompactCounterRetainsTheReceiptAndStacksTheActions() {
+        ShopLayout small = ShopLayout.at(320, 240);
+        assertTrue(small.slot() < ShopLayout.at(640, 360).slot());
+        assertEquals(small.sell().x(), small.clear().x());
+        assertTrue(small.sell().bottom() < small.clear().y());
+        assertTrue(small.staging().right() < small.receipt().x());
+    }
+
+    @Test
+    void aWindowBelowTheMinimumLeavesNoInvisibleSalesControls() {
+        ShopLayout tooSmall = ShopLayout.at(200, 140);
+        assertFalse(tooSmall.fits());
+        assertEquals(0, tooSmall.sell().width());
+        assertEquals(0, tooSmall.clear().width());
+        assertEquals(-1, tooSmall.slotAt(tooSmall.bagGrid(), 100, 70, ShopLayout.BAG_ROWS));
     }
 
     @Test
@@ -82,6 +96,15 @@ class ShopLayoutTest {
         assertEquals(-1, layout.slotAt(grid, grid.x() - 4, grid.y() - 4, ShopLayout.BAG_ROWS));
         assertEquals(-1, layout.slotAt(grid, grid.right() + 4, grid.y() + 2, ShopLayout.BAG_ROWS));
         assertEquals(-1, layout.slotAt(grid, grid.x() + 2, grid.bottom() + 6, ShopLayout.BAG_ROWS));
+        assertEquals(-1, layout.slotAt(grid, third.right(), third.y() + 1, ShopLayout.BAG_ROWS));
+    }
+
+    private static void assertDisjoint(List<MenuLayout.Rect> areas, String where) {
+        for (int i = 0; i < areas.size(); i++) {
+            for (int j = i + 1; j < areas.size(); j++) {
+                assertFalse(overlaps(areas.get(i), areas.get(j)), where + ": " + areas.get(i) + " overlaps " + areas.get(j));
+            }
+        }
     }
 
     private static boolean overlaps(MenuLayout.Rect a, MenuLayout.Rect b) {

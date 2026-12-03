@@ -290,6 +290,7 @@ public final class MessageText {
                             + "/shop prices lists what it buys."),
             Map.entry(Messages.SHOP_CLIENT_REQUIRED,
                     "The shop screen needs the NusaCore client mod. Without it you cannot sell."),
+            Map.entry(Messages.SHOP_ADMIN_CLIENT_REQUIRED, "Update your NusaCore client to open the catalog editor."),
             // --- Shop page (client screen copy, kept in the player's language) --------
             Map.entry(Messages.SHOP_MENU_TITLE, "Toko"),
             Map.entry(Messages.SHOP_MENU_BALANCE, "Scrip: %s"),

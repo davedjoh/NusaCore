@@ -28,7 +28,8 @@ import java.util.Set;
  */
 public final class ShopService {
     private final ShopRepository repository;
-    private final ShopConfig.Configured configured;
+    private final BulkPricing bulkPricing;
+    private volatile ShopCatalog catalog;
     private final Clock clock;
     private final Set<CompletableFuture<?>> accepted = ConcurrentHashMap.newKeySet();
     private final Set<CompletableFuture<ShopResult>> sales = ConcurrentHashMap.newKeySet();
@@ -45,7 +46,8 @@ public final class ShopService {
 
     public ShopService(ShopRepository repository, ShopConfig.Configured configured, Clock clock) {
         this.repository = Objects.requireNonNull(repository, "repository");
-        this.configured = configured;
+        this.bulkPricing = configured == null ? null : configured.pricing();
+        this.catalog = configured == null ? null : configured.catalog();
         this.clock = Objects.requireNonNull(clock, "clock");
     }
 
@@ -120,15 +122,21 @@ public final class ShopService {
 
     /** True when a shop is configured, which is separate from being ready. */
     public boolean configured() {
-        return configured != null;
+        return catalog != null;
     }
 
     public Optional<ShopCatalog> catalog() {
-        return configured == null ? Optional.empty() : Optional.of(configured.catalog());
+        return Optional.ofNullable(catalog);
     }
 
     public Optional<BulkPricing> pricing() {
-        return configured == null ? Optional.empty() : Optional.of(configured.pricing());
+        return Optional.ofNullable(bulkPricing);
+    }
+
+    /** Publish on the server thread, only after the catalog file has been replaced. Penalties stay intact. */
+    public void publishCatalog(ShopCatalog committed) {
+        if (!configured()) throw new IllegalStateException("The shop has no initial configuration");
+        catalog = Objects.requireNonNull(committed, "committed");
     }
 
     /** The instant this service considers current. Commands use it so they share one clock with the repository. */
@@ -147,10 +155,12 @@ public final class ShopService {
 
     /** What a sale would pay, without writing anything. */
     public Optional<SaleQuote> quote(UUID playerId, String itemId, int count, Instant at) {
-        ShopCatalog catalog = catalog().orElse(null);
-        BulkPricing pricing = pricing().orElse(null);
-        if (catalog == null || pricing == null) return Optional.empty();
-        return ShopPricing.quote(catalog, pricing, itemId, count, penaltyOf(playerId, itemId, at));
+        return quote(catalog, playerId, itemId, count, at);
+    }
+
+    public Optional<SaleQuote> quote(ShopCatalog basis, UUID playerId, String itemId, int count, Instant at) {
+        if (basis == null || bulkPricing == null) return Optional.empty();
+        return ShopPricing.quote(basis, bulkPricing, itemId, count, penaltyOf(playerId, itemId, at));
     }
 
     /**
@@ -161,19 +171,19 @@ public final class ShopService {
      * ever cost the seller a stack that is given back.
      */
     public CompletableFuture<ShopResult> sell(UUID playerId, String itemId, int count) {
-        if (configured == null) {
+        return sell(catalog, playerId, itemId, count, now());
+    }
+
+    /** A batch already accepted by the server keeps its catalog while individual lines commit. */
+    public CompletableFuture<ShopResult> sell(ShopCatalog basis, UUID playerId, String itemId, int count, Instant at) {
+        if (basis == null || bulkPricing == null) {
             return CompletableFuture.completedFuture(ShopResult.failure(Messages.SHOP_NOT_CONFIGURED));
         }
-        ShopCatalog catalog = catalog().orElse(null);
-        BulkPricing pricing = pricing().orElse(null);
         synchronized (stateLock) {
             if (closed || !ready || unavailable) {
                 return CompletableFuture.completedFuture(ShopResult.failure(unavailable
                         ? Messages.SHOP_STORAGE_UNAVAILABLE : Messages.SHOP_STORAGE_LOADING));
             }
-        }
-        if (catalog == null || pricing == null) {
-            return CompletableFuture.completedFuture(ShopResult.failure(Messages.SHOP_NOT_CONFIGURED));
         }
         if (count < 1) {
             return CompletableFuture.completedFuture(ShopResult.failure(Messages.SHOP_NOTHING_TO_SELL, itemId));
@@ -181,9 +191,7 @@ public final class ShopService {
         if (count > BulkPricing.MAX_UNITS) {
             return CompletableFuture.completedFuture(ShopResult.failure(Messages.SHOP_LIMIT, BulkPricing.MAX_UNITS));
         }
-        Instant at = now();
-        Optional<SaleQuote> quoted = ShopPricing.quote(catalog, pricing, itemId, count,
-                penaltyOf(playerId, itemId, at));
+        Optional<SaleQuote> quoted = quote(basis, playerId, itemId, count, at);
         if (quoted.isEmpty()) {
             return CompletableFuture.completedFuture(ShopResult.failure(Messages.SHOP_ITEM_NOT_BUYABLE, itemId));
         }

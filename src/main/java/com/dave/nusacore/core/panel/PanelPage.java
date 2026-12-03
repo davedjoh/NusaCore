@@ -3,9 +3,8 @@ package com.dave.nusacore.core.panel;
 /**
  * The pages the /menu rail can show.
  *
- * <p>{@link #RAIL} is the rail, in order: claims, quests, guild, profile. LAND and ACCESS exist because the claim
- * channel uses their ordinals, and TAX still exists because the tax strip used its ordinal, but they are not rail
- * pages: the claim detail and the tax summary live inside the Klaim page.
+ * <p>{@link #RAIL} is the original book navigation: claims, quests, guild. Other page ordinals remain on the
+ * wire without adding bookmarks to the book.
  *
  * <p>Ordinals are part of the panel protocol: the rail index a client sends back is this ordinal, so reordering these
  * constants would silently open the wrong page. Add new pages at the end, never in the middle.
@@ -26,9 +25,9 @@ public enum PanelPage {
     /** The viewer's own identity and the online players they can pay. */
     PROFILE;
 
-    /** The pages the rail shows, in order. LAND and ACCESS are not rail pages, and TAX lives in the Klaim page. */
+    /** The three visible bookmarks, in the order used by the deployed book UI. */
     public static final java.util.List<PanelPage> RAIL =
-            java.util.List.of(CLAIMS, QUEST, GUILD, PROFILE);
+            java.util.List.of(CLAIMS, QUEST, GUILD);
 
     /** The pages this channel carries; LAND and ACCESS travel on the claim channel. */
     public boolean isPanel() {

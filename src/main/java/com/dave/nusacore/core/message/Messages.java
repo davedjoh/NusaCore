@@ -244,6 +244,7 @@ public final class Messages {
     public static final String SHOP_NPC_NONE = "nusacore.shop.npc.none";
     public static final String SHOP_USE_KEEPER = "nusacore.shop.use.keeper";
     public static final String SHOP_CLIENT_REQUIRED = "nusacore.shop.client.required";
+    public static final String SHOP_ADMIN_CLIENT_REQUIRED = "nusacore.shop.admin.client_required";
     public static final String SHOP_MENU_TITLE = "nusacore.shop.menu.title";
     public static final String SHOP_MENU_BALANCE = "nusacore.shop.menu.balance";
     public static final String SHOP_MENU_NOT_CONFIGURED = "nusacore.shop.menu.not_configured";

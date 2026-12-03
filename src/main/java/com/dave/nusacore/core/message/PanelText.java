@@ -128,6 +128,7 @@ public final class PanelText {
     public static final String CLAIMS_SUSPENDED = "Ditangguhkan: tunggakan %s Scrip";
     public static final String CLAIMS_OPEN_TAX = "Buka Pajak";
     public static final String CLAIMS_RELEASE = "Lepas klaim";
+    public static final String CLAIMS_RELEASE_CONFIRM = "Yakin?";
     public static final String CLAIMS_MANAGE = "Atur akses";
     public static final String CLAIM_CHUNK = "chunk %s, %s";
     public static final String CLAIM_CREATED = "Dibuat %s";
@@ -164,8 +165,9 @@ public final class PanelText {
 
     /** The sentence for a key, or empty when the panel has none (which a test forbids for real outcomes). */
     public static Optional<String> result(String key, Object... arguments) {
+        if (key == null) return Optional.empty();
         String template = template(key);
-        if (template == null) return Optional.empty();
+        if (template == null) return ClaimMenuText.result(key, arguments);
         try {
             return Optional.of(String.format(template, arguments));
         } catch (java.util.IllegalFormatException malformed) {
@@ -175,7 +177,7 @@ public final class PanelText {
 
     /** True when the panel has a sentence for this key, whatever its placeholders. */
     public static boolean hasText(String key) {
-        return template(key) != null;
+        return template(key) != null || (key != null && ClaimMenuText.resultKeys().contains(key));
     }
 
     private static String template(String key) {
@@ -263,11 +265,14 @@ public final class PanelText {
             case "trusted" -> "%s sekarang dipercaya di klaim itu.";
             case "untrusted" -> "Akses %s dicabut.";
             case "not_owner" -> "Hanya pemilik klaim yang bisa melakukan itu.";
+            case "no_permission" -> "Kamu tidak punya izin untuk aksi ini.";
             case "unknown_claim" -> "Klaim itu tidak ada lagi.";
             case "target_not_found" -> "Pemain %s tidak ditemukan.";
-            case "storage_error" -> "Perubahan tidak tersimpan. Coba lagi.";
-            case "arrears" -> "Klaim masih punya tunggakan %s Scrip. Lunasi dulu dari strip Pajak di bawah.";
+            case "lookup_timeout" -> "Pencarian %s terlalu lama. Coba lagi.";
+            case "storage_error" -> "Hasilnya belum pasti. Cek ulang klaimmu.";
+            case "arrears" -> "Lunasi %s Scrip pajak sebelum melepas klaim.";
             case "not_ready" -> "Data klaim masih dimuat. Coba lagi sebentar lagi.";
+            case "unavailable" -> "Penyimpanan klaim tidak tersedia.";
             default -> null;
         };
     }

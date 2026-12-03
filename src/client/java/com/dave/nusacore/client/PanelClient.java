@@ -17,9 +17,8 @@ import java.util.concurrent.atomic.AtomicLong;
 /**
  * Client half of the /menu pages: asks for a page, keeps the last snapshot, and sends panel actions.
  *
- * <p>One session at a time, because one screen is open at a time. The page's menu id and revision are kept here rather
- * than in the screen, so a page can be re-requested after a resize without the screen having to remember protocol
- * details.
+ * <p>Pages share the id of the open book. The current page and revision live here so a redraw or resize does not
+ * start another session.
  */
 final class PanelClient {
     private static final AtomicLong EPOCH = new AtomicLong();
@@ -62,17 +61,15 @@ final class PanelClient {
                 if (!payload.isCurrentProtocol()) return;
                 if (client.screen instanceof ClaimMenuScreen screen && screen.menuId() == payload.menuId()) {
                     screen.acceptPanel(payload);
-                } else {
-                    // A page that arrived for a screen that is gone: drop it rather than open a second window.
-                    snapshot = null;
                 }
             });
         });
         ClientPlayNetworking.registerGlobalReceiver(PanelActionResultPayload.TYPE, (payload, context) -> {
             Minecraft client = context.client();
+            var connection = client.getConnection();
             long receivedEpoch = EPOCH.get();
             client.execute(() -> {
-                if (EPOCH.get() != receivedEpoch) return;
+                if (EPOCH.get() != receivedEpoch || connection == null || client.getConnection() != connection) return;
                 if (!payload.isCurrentProtocol()) return;
                 if (client.screen instanceof ClaimMenuScreen screen && screen.menuId() == payload.menuId()) {
                     screen.acceptPanelResult(payload);
@@ -88,23 +85,23 @@ final class PanelClient {
                 && ClientPlayNetworking.canSend(PanelActionRequest.TYPE);
     }
 
-    /** Asks for a page. A page already open is refreshed rather than reopened, so the revision keeps climbing. */
-    static void open(PanelPage requested) {
-        if (!supported()) return;
-        if (page != requested) {
-            page = requested;
-            revision = 0;
-            snapshot = null;
-        }
-        ClientPlayNetworking.send(new PanelRequest(PanelProtocol.PROTOCOL_VERSION, menuId, revision,
-                (byte) requested.ordinal()));
+    /** Requests a page in the current book; redraws and resizes do not open another session. */
+    static void open(long bookId, PanelPage requested) {
+        if (!supported() || (menuId == bookId && page == requested)) return;
+        if (menuId != bookId) revision = 0;
+        menuId = bookId;
+        page = requested;
+        snapshot = null;
+        ClientPlayNetworking.send(new PanelRequest(PanelProtocol.PROTOCOL_VERSION, menuId, (byte) requested.ordinal()));
     }
 
-    static void accept(PanelPayload payload) {
-        menuId = payload.menuId();
+    static boolean accept(PanelPayload payload) {
+        // After a page switch, a packet for the previously drawn revision may still be queued.
+        if (payload.menuId() != menuId || payload.pageKind() != page || payload.revision() < revision
+                || (snapshot == null && payload.revision() == revision)) return false;
         revision = payload.revision();
-        page = payload.pageKind();
         snapshot = payload;
+        return true;
     }
 
     /** The last snapshot for a page, or null when the page has not answered yet. */
@@ -112,12 +109,8 @@ final class PanelClient {
         return snapshot != null && page == requested ? snapshot : null;
     }
 
-    static long revision() {
-        return revision;
-    }
-
     static void send(PanelAction action, String target) {
-        if (!supported() || menuId < 1) return;
+        if (snapshot == null || !snapshot.ready() || !supported()) return;
         ClientPlayNetworking.send(new PanelActionRequest(PanelProtocol.ACTION_VERSION, menuId, revision,
                 ++requestCounter, (byte) action.ordinal(), target == null ? "" : target));
     }

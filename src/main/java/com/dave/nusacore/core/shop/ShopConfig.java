@@ -54,7 +54,7 @@ public record ShopConfig(
     /** The first required key that is missing, for a setup message that names the actual gap. */
     public String firstMissingKey() {
         if (pricing.isEmpty()) return "bulkThreshold";
-        if (catalog.isEmpty() || catalog.get().size() == 0) return "prices";
+        if (catalog.isEmpty()) return "prices";
         return "";
     }
 
@@ -86,9 +86,8 @@ public record ShopConfig(
                 parsed.put(entry.getKey(), entry.getValue().getAsLong());
             }
             // A default price alone is a working shop: every item sells for it, and the list only refines it.
-            if (!parsed.isEmpty() || defaultPrice > 0) {
-                catalog = Optional.of(new ShopCatalog(parsed, defaultPrice));
-            }
+            // An explicit empty price object lets staff remove the last item and later add one back.
+            catalog = Optional.of(new ShopCatalog(parsed, defaultPrice));
         } else if (defaultPrice > 0) {
             catalog = Optional.of(new ShopCatalog(Map.of(), defaultPrice));
         }

@@ -74,17 +74,19 @@ final class ClaimMenuActions {
         ClaimKey key = player.key();
         subscription.claim = claimAt(subscription.service, key);
         subscription.last = snapshot(player, subscription.service, subscription.claim, key, ++sequence, 1, true);
+        com.dave.nusacore.server.panel.PanelRuntime.openFor(player.id(), subscription.last.menuId());
         player.send(subscription.last);
         return true;
     }
 
     void close(Player player, long menuId) {
         Session session = session(player);
-        if (session != null && session.subscription != null && session.subscription.last.menuId() == menuId) {
+        if (session == null) return;
+        if (session.subscription != null && session.subscription.last.menuId() == menuId) {
             session.subscription = null;
         }
-        // One screen: closing it also ends the /menu panel session, which otherwise keeps sending a snapshot a second.
-        com.dave.nusacore.server.panel.PanelRuntime.closeFor(player.id());
+        // The subscription may already be gone because the player's menu permission was removed.
+        com.dave.nusacore.server.panel.PanelRuntime.closeFor(player.id(), menuId);
     }
 
     void disconnect(UUID id) { sessions.remove(id); }

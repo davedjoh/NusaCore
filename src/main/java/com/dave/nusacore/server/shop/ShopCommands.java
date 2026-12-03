@@ -25,9 +25,8 @@ import java.util.Map;
  *
  * <p>Selling is the keeper's right click: that is the only thing that opens the screen, and the screen's Jual button
  * is the only thing that sells. {@code /shop} therefore does not open anything — it tells the player where to go, so a
- * player who types it is not left wondering whether the command is broken. {@code /shop prices} is the readable
- * version of the catalog, for a player deciding what to farm. {@code /shop npc spawn} and {@code /shop npc remove}
- * place and remove the keeper, and are the only part an ordinary player cannot use.
+ * player who types it is not left wondering whether the command is broken. {@code /shop prices} lists buy prices;
+ * {@code /shop admin} opens the separate staff catalog editor and cannot initiate a sale.
  */
 public final class ShopCommands {
     public static final String COMMAND = "shop";
@@ -51,11 +50,27 @@ public final class ShopCommands {
                 .executes(ShopCommands::where)
                 .then(LiteralArgumentBuilder.<CommandSourceStack>literal("prices")
                         .executes(ShopCommands::prices))
+                .then(LiteralArgumentBuilder.<CommandSourceStack>literal("admin")
+                        .executes(ShopCommands::admin))
                 .then(LiteralArgumentBuilder.<CommandSourceStack>literal("npc")
                         .then(LiteralArgumentBuilder.<CommandSourceStack>literal("spawn")
                                 .executes(ShopCommands::spawn))
                         .then(LiteralArgumentBuilder.<CommandSourceStack>literal("remove")
                                 .executes(ShopCommands::remove)));
+    }
+
+    private static int admin(CommandContext<CommandSourceStack> context) {
+        var source = context.getSource();
+        if (!PermissionNodes.check(source, PermissionNodes.SHOP_CATALOG)) {
+            source.sendFailure(Messages.noPermission());
+            return 0;
+        }
+        var player = source.getPlayer();
+        if (player == null) {
+            source.sendFailure(Messages.playersOnly());
+            return 0;
+        }
+        return ShopAdminRuntime.open(player) ? Command.SINGLE_SUCCESS : 0;
     }
 
     /** Answers where the shop is, because the shop itself is a keeper and not a command. */
@@ -89,9 +104,13 @@ public final class ShopCommands {
             return 0;
         }
         ShopCatalog catalog = service.catalog().orElse(null);
-        if (catalog == null || catalog.size() == 0) {
+        if (catalog == null) {
             source.sendFailure(MessageText.component(Messages.SHOP_NOT_CONFIGURED));
             return 0;
+        }
+        if (catalog.size() == 0) {
+            source.sendSuccess(() -> MessageText.component(Messages.SHOP_PRICE_NONE), false);
+            return Command.SINGLE_SUCCESS;
         }
         int shown = 0;
         for (Map.Entry<String, Long> entry : catalog.prices().entrySet()) {

@@ -54,8 +54,8 @@ The active permission nodes are listed in
 | `nusacore.hud.land` | NusaHUD sidebar | Enables the read-only sidebar but does not grant wallet access or claim management. |
 | `nusacore.currency.balance` | `/scrip`, NusaHUD Scrip row | Reads only the player's own balance. The sidebar also needs `nusacore.hud.land`. |
 | `nusacore.currency.admin.grant` | `/scrip grant <player> <amount>` | Creates Scrip for an online target. Grant separately to a trusted operator if needed. |
-| `nusacore.currency.pay` | `/pay <player> <amount>`, Profil payment button | Sends Scrip already in the wallet to an online player. Cannot create or destroy Scrip. |
-| `nusacore.profile.view` | Profil page in `/menu` | Read-only identity card and player list. A payment still needs `nusacore.currency.pay`. |
+| `nusacore.currency.pay` | `/pay <player> <amount>` | Sends Scrip already in the wallet to an online player. Cannot create or destroy Scrip. |
+| `nusacore.profile.view` | Reserved profile panel | The restored 0.4.1 book has no Profil bookmark; `/nusaid` uses `nusacore.identity.view`. |
 | `nusacore.guild.create` | `/guild create <name>` | Charges the founder the configured price. Refused without a price and cap in `config/nusacore-guild.json`. |
 | `nusacore.guild.info` | `/guild`, `/guild info [name]` | Read-only. |
 | `nusacore.guild.list` | `/guild list` | Read-only. |
@@ -72,6 +72,9 @@ The active permission nodes are listed in
 | `nusacore.tax.view` | `/tax`, `/tax list` | Read-only. Your invoices and what you owe. |
 | `nusacore.tax.pay` | `/tax pay`, `/tax autodebit` | Your own invoices only. The payer is checked by the rules. |
 | `nusacore.tax.admin` | `/tax issue` | Administrator only. Issues everything that has come due. |
+| `nusacore.shop.sell` | Right-click Penjual, `/shop`, `/shop prices` | Allows selling, not editing prices. |
+| `nusacore.shop.admin` | `/shop npc spawn`, `/shop npc remove` | Allows placing and removing keepers, not editing prices. |
+| `nusacore.shop.catalog` | `/shop admin` (0.4.2 dev) | Edits prices for all keepers. Grant only to staff who manage the economy; do not grant to the default group. |
 | `nusacore.revival.exempt` | Revive a horse without paying the fee | Staff only. The fee applies to everyone else. |
 | `nusacore.horse.exempt` | Own horses past the configured cap | Staff only. The cap applies to everyone else. |
 
@@ -318,9 +321,7 @@ lp group member permission set nusacore.menu.open true
 lp group member permission set nusacore.hud.land true
 lp group member permission set nusacore.currency.balance true
 
-# 6b. Optional: player-to-player Scrip and the Profil page that lists who is online.
-#     The page is read-only; the pay node is what allows money to move.
-lp group member permission set nusacore.profile.view true
+# 6b. Optional: player-to-player Scrip through /pay.
 lp group member permission set nusacore.currency.pay true
 
 # 7. Optional: guilds. The nodes gate the command, not the role, so an owner is
@@ -624,8 +625,8 @@ a configuration to apply.
 `nusacore.quest.list`, `.info`, and `.admin` were listed here as proposals in an earlier revision and are now
 implemented; they are in the active table in section 1.
 
-`nusacore.currency.pay` and `nusacore.profile.view` were listed here as proposals and are now implemented; they are in
-the active table in section 1 and the setup block in section 5.
+`nusacore.currency.pay` is implemented and is in the setup block in section 5. `nusacore.profile.view` remains reserved
+while the Profil bookmark is not shown.
 
 `nusacore.guild.create`, `.info`, `.list`, `.invite`, `.accept`, `.leave`, `.manage`, `.kick`, `.transfer`, and
 `.disband` were listed here as proposals in an earlier revision and are now implemented; they are in the active table in

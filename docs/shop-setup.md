@@ -1,12 +1,12 @@
 # Shop and the selling NPC
 
-A shop keeper buys items from a player for Scrip. It never sells, never trades items, and never holds a stock: it is a
-sink for farmed goods and a source of the currency the rest of the server charges for. That one direction is deliberate
-— the first version of the economy has to have a way to earn Scrip before it can have a way to spend it.
+A shop keeper buys approved items from a player for Scrip. It never sells, trades items, or holds stock. It pays for
+goods on the active catalog, subject to the GQ-080 policy below.
 
 ## Configuration
 
-`config/nusacore-shop.json`, read once at server start:
+`config/nusacore-shop.json`, loaded at startup. The [admin catalog](#admin-catalog) can save changes to `prices` while
+the server runs; manual file changes and bulk-rule changes still require a restart.
 
 | Key | Meaning |
 |---|---|
@@ -149,40 +149,62 @@ villager standing there.
 Right-clicking one opens the NusaCore shop and cancels vanilla's trade screen, so Scrip stays the only currency in the
 shop. The tag lives in the entity's own NBT, so a keeper survives a restart and a chunk unload with no extra table.
 
-**The right click is the only way in.** The mod adds no radius of its own: how close a player must be is vanilla's own
-interaction reach, the same one that decides whether any villager can be clicked. Chat cannot open the shop and cannot
-sell — `/shop` only answers where the shop is, and the sale itself is accepted only from an open menu session, which
-nothing but a right click creates. With no keeper in the world, nothing can be sold at all, so `/shop npc spawn` is
-not decoration — it is the shop. `/shop prices` stays open from anywhere, because reading prices is not trading.
+**Right-click a keeper to sell.** The mod uses vanilla interaction reach. No chat command opens the selling screen
+or sells items. Without a keeper, players can read prices but cannot sell. Use `/shop npc spawn` to place one.
 
-## The screen
+## The seller's counter
 
-The screen is a chest, not a price list. A staging box of 18 slots (9×2) sits above the player's bag (9×4), one slot
-per item type, so a stack and a double chest of cobblestone both take one slot.
+The approved Penjual design uses the book's leather and parchment colours, but has its own layout. The left side
+shows `Baki jual` (9×2) above `Tas kamu` (9×4). The right side keeps the selected item's quote, the bulk notice,
+and the total beside the sale controls. The result has a fixed strip below both columns. The book in `/menu` is unchanged.
 
 | Gesture | What it does |
 |---|---|
-| click a bag stack | stage that stack |
-| shift-click a bag stack | stage every stack of that type in the bag |
-| click a staged slot | send that whole type back to the bag |
-| hover | item name, what one unit pays now, and for a staged type what the box would pay for it |
-| `Jual semua` | sell exactly what the box holds |
-| `Kosongkan` | empty the box without selling |
+| click a bag stack | stage the displayed amount |
+| Shift + click a bag stack | stage all of that type in the bag, up to the existing per-type limit |
+| click a staged slot | return that whole type to the bag view |
+| hover or focus a slot | see the name and the unit price or the staged amount's quote on the receipt |
+| `Jual isi baki` | submit the quoted selection; available only after the server quotes it |
+| `Kosongkan` | clear the selection without selling |
+| Tab, Enter/Space, Esc | focus, activate, or close the screen |
 
-Nothing scrolls. The layout keeps both grids whole at every window size by stepping the slot size down from 18 to 12
-and, only if that still does not fit, placing the two grids side by side; `ShopLayoutTest` walks six viewports and fails
-if any region leaves the panel. Feedback is written into the strip under the box, never appended to a list, so a
-message never pushes the box out of view.
+One slot represents one staged item type. The bag view subtracts only the staged counts; the actual inventory still
+holds them until the server processes the sale. Items the keeper does not buy are dimmed and marked `×` and cannot be
+staged. Nothing scrolls. The compact layout stacks the sale buttons and leaves both grids intact at 320×240 GUI units.
+Below the supported size the screen asks the player to enlarge the window instead of hiding clickable slots.
 
-The number under the box is the server's. The screen sends the staged types and amounts in a preview request, the
-server prices them with the same `ShopService.quote` the sale uses, and the reply carries each type's pay plus the
-total. The screen therefore multiplies nothing, and the figure a player reads before clicking is the figure the sale
-pays — `ShopServiceTest.theBoxTotalAndTheSaleAgreeBecauseBothComeFromTheSameQuote` is the assertion behind that claim.
-A type the keeper does not buy is dimmed, refuses to stage, and says so.
+The receipt displays the server's preview, not a client calculation. It waits for a quote matching the current item
+types and amounts, then shows the total with any bulk reduction included. The server still validates the sale against
+the live inventory and prices. With the same inputs the quote and the payout agree; the result strip reports the
+actual outcome. While a sale is pending, the staged selection cannot change or be submitted again.
 
-One `Jual semua` is one request carrying up to 18 lines, sold one line at a time in the order they were staged. A line
-that fails leaves the later lines untouched and is named in the result; a line whose write is unknown is reported as
-unknown, and its items are not handed back, because the Scrip may already be in the wallet.
+One `Jual isi baki` submits up to 18 lines in staging order. The server commits them individually and can report a
+partial sale. If it cannot confirm the outcome, use `/scrip` to check the balance before trying again.
+
+## Admin catalog
+
+The 0.4.2 development build adds `/shop admin` for staff with `nusacore.shop.catalog`. Install that build on the
+server and on the admin's client. The book is separate from the player's selling screen and edits the same catalog
+for **all** Penjual NPCs. Search by item name or registry ID. The list uses fixed pages; at 320×240 GUI units the list
+and the item editor take turns on the screen.
+
+- Select an item and enter its new base price in whole Scrip per unit. `Simpan harga` changes only that price.
+- `Tambah item` shows registered GQ-080 items that are not currently priced. If all 12 approved items are already
+  active, the picker is empty. Expanding the approved roster is a separate economy decision, not a GUI action.
+- `Keluarkan item` asks for confirmation. It removes the price, not the player's items or their accumulated bulk
+  penalty. An empty catalog with explicit `"prices": {}` buys nothing and can still be edited.
+
+The server checks the permission on every edit, rejects requests against an old catalog revision, and serializes
+writes. It replaces the `prices` object in `config/nusacore-shop.json` using an atomic file move before publishing
+the catalog to buyers. Other config keys are preserved. If the file cannot be written, the live catalog stays put;
+if a manual edit is detected, the editor asks for a restart instead of overwriting it. Don't edit the file manually
+while using the GUI. The editor requires `defaultPrice` to be zero or absent and won't add or reprice an unapproved
+item. It can remove a legacy entry. No currency schema migration, permission grant, or bulk parameter change is
+performed by installing the mod.
+
+The seller gets a new quote when a staged item's base price changes. A stale quote is refused before taking goods.
+A batch that the server already accepted keeps its base prices until it finishes. Shop wire layouts for the selling
+screen are unchanged; the editor uses its own channels, `nusacore:shop_admin_v1` and `nusacore:shop_admin_request_v1`.
 
 ## Commands and permissions
 
@@ -190,11 +212,11 @@ unknown, and its items are not handed back, because the Scrip may already be in 
 |---|---|---|
 | `/shop` | `nusacore.shop.sell` | says that selling happens at the keeper |
 | `/shop prices` | `nusacore.shop.sell` | lists the first 12 prices in chat, from anywhere. The shipped table has exactly 12 entries, so on this server it lists all of them |
+| `/shop admin` | `nusacore.shop.catalog` | opens the editor for the shared catalog |
 | `/shop npc spawn` | `nusacore.shop.admin` | places a keeper |
 | `/shop npc remove` | `nusacore.shop.admin` | removes keepers within 8 blocks |
 
-Both nodes are denied by default. `nusacore.shop.admin` grants no sale of its own; a staff member who needs to test a
-sale also needs `nusacore.shop.sell`.
+These nodes are denied by default. NPC placement, catalog edits, and selling are separate grants.
 
 ## What this slice does not do
 
@@ -204,9 +226,7 @@ sale also needs `nusacore.shop.sell`.
 - **No guild treasury, GP spending, or referral payout.** Those are still open (GQ-016, GQ-020).
 - **A vanilla client cannot sell.** Selling lives in the NusaCore screen, which needs the client mod; the server says
   so instead of failing silently. There is no chat fallback, by design: selling is the keeper's right click.
-- **Nothing scrolls, and nothing is dragged.** The staging box and the bag are always whole; on a window too short for
-  vanilla-sized slots the layout steps the slot size down, and only then puts the two grids side by side. Moving items
-  is a click, not a drag, so a mis-drop cannot lose a stack into the world.
+- **No dragging.** Clicking the tray or bag changes the selection. It cannot drop a stack into the world.
 
 ## Verification
 
@@ -214,6 +234,12 @@ The arithmetic and the transaction are covered by unit tests (`ShopPricingTest`,
 `SqliteShopRepositoryTest`): the exact figures above, the floor, recovery by the hour, per-seller isolation, a retried
 sale not paying twice, and a write that fails mid-flight being reported as unknown rather than refunded.
 
-What only a real client can show — that the screen opens on a right click, that a row sells what it says, that the
-price on the row drops after a bulk sale and climbs back an hour later — is on the two-player checklist in the
-`README`.
+The 0.4.1 build passed 787 tests. A local Fabric 1.21.1 client and dedicated server with LuckPerms exercised the NPC
+interaction, keyboard staging and sale, rejected bread, and the full counter at 640×360 and 320×240 GUI units. The
+server quoted and paid 591 Scrip for 20 diamonds and 12 raw iron. After shutdown, SQLite held exactly the two sale
+rows and the balance of 1,071 Scrip from a starting 480. Production feature acceptance and the hour-long recovery
+check remain untested.
+
+`ShopScreen` draws its own dimmed backdrop. In Minecraft 1.21.1, `Screen.render` calls `renderBackground` before its
+widgets, so letting the default blur run there would blur the already-drawn receipt and leave only the slots and buttons
+sharp. The override keeps that blur off the counter without changing the global client setting.

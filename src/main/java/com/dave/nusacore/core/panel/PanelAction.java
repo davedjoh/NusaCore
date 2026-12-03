@@ -61,4 +61,10 @@ public enum PanelAction {
     public boolean isClaim() {
         return this == CLAIM_NEW || this == CLAIM_RELEASE || this == CLAIM_TRUST || this == CLAIM_UNTRUST;
     }
+
+    public boolean belongsTo(PanelPage page) {
+        if (isClaim()) return page == PanelPage.CLAIMS;
+        if (isTax()) return page == PanelPage.CLAIMS || page == PanelPage.TAX;
+        return page == (this == PAY_SEND ? PanelPage.PROFILE : PanelPage.GUILD);
+    }
 }

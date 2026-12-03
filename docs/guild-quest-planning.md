@@ -673,12 +673,20 @@ Istilah berikut dipakai dalam diskusi. PP, GP, dan uang belum dikunci sebagai ko
 ### GQ-082: `/pay` antar pemain dan halaman Profil
 
 - Tanggal: 2026-12-02. Status: diimplementasi di NusaCore 0.4.0; **kebijakan di bawah belum dikonfirmasi eksplisit oleh pengguna** (jawaban terakhir hanya "continue").
+- Koreksi UI (0.4.1): pengguna meminta tampilan buku lama dikembalikan. Bookmark Profil tidak ditampilkan sampai desainnya disetujui. `/pay` dan `/nusaid` tetap tersedia.
 - Keputusan bentuk: satu transfer adalah **satu transaksi database**, bukan dua tulis terpisah. Baris pengirim (`TRANSFER_OUT`) dan baris penerima (`TRANSFER_IN`) commit bersama kedua saldo; kalau langkah kedua gagal, langkah pertama ikut batal. Ini aturan `context.md` bagian 6, dan alasan `/pay` tidak dibangun dari dua `change(...)`.
 - Idempotensi dan alamat: pesan konfirmasi membawa satu **operation id** acak dan **UUID penerima**; klik ganda menjalankan command yang sama dengan id yang sama, sehingga menemukan baris pengirim, mencocokkan seluruh niat, lalu mengembalikan `REPLAYED` dengan saldo asli. UUID mengunci penerima yang ditampilkan, jadi nama yang berpindah tangan di antara prompt dan klik tidak bisa mengalihkan pembayaran. Halaman Profil memakai operation id acak baru per pembayaran; request panel sudah dideduplikasi lewat request id sebelum handler berjalan. Tidak ada Scrip kedua yang berpindah.
 - Default yang dipakai: hanya pemain **online** (nama bukan alamat yang stabil saat `online-mode=false`), **tanpa cap jumlah**, **tanpa biaya/pajak per transaksi** (GQ-061), dua langkah dengan konfirmasi yang menampilkan nama + NusaID + guild penerima, dan pembayaran ke diri sendiri ditolak.
 - Gagal dengan aman: saldo kurang dan overflow membatalkan seluruh transaksi; pemain offline dan target diri sendiri ditolak sebelum tulis.
 - Node: `nusacore.currency.pay` untuk `/pay` dan tombol bayar, `nusacore.profile.view` untuk membuka halaman Profil (read-only).
 - Terbuka: apakah `/pay` boleh ke pemain offline lewat NusaID (butuh alamat yang tidak berubah saat rename), apakah perlu batas harian, dan apakah penerima perlu mengonfirmasi sebelum Scrip masuk.
+
+### GQ-083: Katalog admin untuk NPC Penjual
+
+- Status: pengguna menyetujui mockup dan alur pada 2026-12-03 untuk implementasi dan uji lokal. Deploy tidak termasuk persetujuan itu.
+- Satu katalog berlaku untuk semua NPC Penjual. `/shop admin` membuka editor terpisah: cari item, bandingkan harga aktif dengan harga baru, tambah dari daftar yang disetujui, atau keluarkan item dengan konfirmasi. Daftar menggunakan halaman, bukan scroll. Buku `/menu` dan layar jual pemain tetap.
+- Daftar persetujuan GQ-080 terpisah dari daftar harga aktif. Mengeluarkan item tidak menghapus persetujuannya atau barang milik pemain; item itu bisa dimasukkan lagi dengan harga yang dipilih admin. Item di luar persetujuan tidak bisa ditambahkan atau diberi harga melalui editor. Rumus bulk dan `defaultPrice: 0` tetap.
+- Panduan penggunaan dan kontrak penyimpanan: [Shop setup](shop-setup.md#admin-catalog).
 
 ## Rekomendasi teknis yang belum disepakati
 
@@ -787,4 +795,3 @@ Status: GQ-056 approved baseline (2026-11-07); only phase 1 is implemented. Phas
 - Menu menggunakan `Screen` dan HUD, bukan chest GUI.
 - Tidak ada kontrak antar pemain sebelum hasil voting dan spesifikasi berikutnya.
 - Tidak ada dependensi eksternal tanpa pembicaraan terlebih dahulu.
-

@@ -92,9 +92,8 @@ the file.
 
 ## Where an id is shown
 
-`/nusaid` and `/nusaid look <player>` print it, and the `/menu` **Profil** page shows the viewer's own id above the
-online player list. That page is a snapshot built on the server tick, so it reads a session cache filled by the join
-record; a player whose record has not landed yet is shown as "NusaID belum tercatat", never as a guessed id.
+`/nusaid` prints your own ID. `/nusaid look <player>` and the `/pay` confirmation show an online player's ID. The
+restored 0.3.6-style book in 0.4.1 does not show the Profil bookmark.
 
 ## Verification
 

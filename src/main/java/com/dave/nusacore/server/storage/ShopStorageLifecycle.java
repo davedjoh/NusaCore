@@ -1,6 +1,6 @@
 package com.dave.nusacore.server.storage;
 
-import com.dave.nusacore.core.shop.ShopConfig;
+import com.dave.nusacore.core.shop.ShopCatalogFile;
 import com.dave.nusacore.core.shop.ShopService;
 import com.dave.nusacore.core.storage.StorageResult;
 import com.dave.nusacore.core.storage.sqlite.EconomyDatabase;
@@ -14,7 +14,6 @@ import net.minecraft.world.level.storage.LevelResource;
 import org.slf4j.LoggerFactory;
 
 import java.nio.file.Path;
-import java.time.Clock;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
@@ -56,6 +55,11 @@ public final class ShopStorageLifecycle {
         return current == null ? Optional.empty() : Optional.of(current.service());
     }
 
+    public static Optional<ShopCatalogFile> catalogFile() {
+        ShopStorageSession current = session;
+        return current == null ? Optional.empty() : Optional.ofNullable(current.catalogFile());
+    }
+
     public static boolean ready() {
         ShopStorageSession current = session;
         return current != null && current.ready();
@@ -66,17 +70,16 @@ public final class ShopStorageLifecycle {
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> close());
     }
 
-    static ShopStorageSession start(Path database, ShopConfig config, MinecraftServer server) {
+    private static void start(MinecraftServer server) {
         reapPreviousSession();
+        Path database = Objects.requireNonNull(databasePath(server), "database");
         ShopStorageSession opened;
         try {
-            opened = open(Objects.requireNonNull(database, "database"), Objects.requireNonNull(config, "config"),
-                    server);
+            opened = open(database, ShopConfigLoader.load(server).orElse(null));
         } catch (RuntimeException failure) {
             LoggerFactory.getLogger("nusacore").error("Shop storage could not be started at {}", database, failure);
-            return null;
+            return;
         }
-        if (opened == null) return null;
         session = opened;
         try {
             opened.load().whenComplete((result, failure) -> report(opened, result, failure));
@@ -87,23 +90,17 @@ public final class ShopStorageLifecycle {
             LoggerFactory.getLogger("nusacore").error("Shop storage load could not be started at {}",
                     opened.database(), failure);
         }
-        return opened;
     }
 
-    private static ShopStorageSession open(Path database, ShopConfig config, MinecraftServer server) {
+    private static ShopStorageSession open(Path database, ShopCatalogFile catalogFile) {
         SqliteShopRepository repository = SqliteShopRepository.openAsync(database, WORKER_THREAD_NAME,
                 CurrencyStorageLifecycle::publishCommitted);
         try {
-            return new ShopStorageSession(database, repository, config, repository.openFuture());
+            return new ShopStorageSession(database, repository, catalogFile, repository.openFuture());
         } catch (RuntimeException | Error failure) {
             repository.close();
             throw failure;
         }
-    }
-
-    private static void start(MinecraftServer server) {
-        ShopConfig config = ShopConfigLoader.load(server);
-        start(databasePath(server), config, server);
     }
 
     private static void report(ShopStorageSession session, StorageResult<?> result, Throwable failure) {

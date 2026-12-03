@@ -27,6 +27,7 @@ import java.util.concurrent.atomic.AtomicLong;
 final class ShopClient {
     private static final AtomicLong EPOCH = new AtomicLong();
     private static long requestCounter;
+    private static long closedMenu;
     private static boolean protocolWarned;
 
     private ShopClient() { }
@@ -37,6 +38,7 @@ final class ShopClient {
             if (client.getConnection() != handler) return;
             EPOCH.incrementAndGet();
             requestCounter = 0;
+            closedMenu = 0;
             protocolWarned = false;
         }));
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
@@ -57,7 +59,7 @@ final class ShopClient {
             client.execute(() -> {
                 boolean sameSession = EPOCH.get() == receivedEpoch && connection != null
                         && client.getConnection() == connection && connection.getConnection().isConnected();
-                if (!sameSession) return;
+                if (!sameSession || payload.menuId() <= closedMenu) return;
                 if (!payload.isCurrentProtocol()) {
                     if (!protocolWarned) {
                         protocolWarned = true;
@@ -97,23 +99,28 @@ final class ShopClient {
     }
 
     /** Sends one sale: every staged type and its amount. The server decides what that pays. */
-    static void sell(long menuId, long revision, List<ShopLine> lines) {
-        if (Minecraft.getInstance().getConnection() == null || lines.isEmpty()) return;
+    static long sell(long menuId, long revision, List<ShopLine> lines) {
+        if (Minecraft.getInstance().getConnection() == null || lines.isEmpty()
+                || !ClientPlayNetworking.canSend(ShopActionRequest.TYPE)) return 0;
         long requestId = ++requestCounter;
         ClientPlayNetworking.send(new ShopActionRequest(ShopProtocol.ACTION_VERSION, menuId, revision, requestId,
                 lines));
+        return requestId;
     }
 
     /** Asks what the staged box would pay. Writes nothing, so it cannot make a sale stale. */
-    static void preview(long menuId, long revision, long requestId, List<ShopLine> lines) {
-        if (Minecraft.getInstance().getConnection() == null || lines.isEmpty()) return;
+    static boolean preview(long menuId, long revision, long requestId, List<ShopLine> lines) {
+        if (Minecraft.getInstance().getConnection() == null || lines.isEmpty()
+                || !ClientPlayNetworking.canSend(ShopPreviewRequest.TYPE)) return false;
         ClientPlayNetworking.send(new ShopPreviewRequest(ShopProtocol.PREVIEW_VERSION, menuId, revision, requestId,
                 lines));
+        return true;
     }
 
     /** Tells the server the screen closed, so its session does not outlive the screen. */
     static void close(long menuId) {
-        if (Minecraft.getInstance().getConnection() == null) return;
+        closedMenu = Math.max(closedMenu, menuId);
+        if (Minecraft.getInstance().getConnection() == null || !ClientPlayNetworking.canSend(ShopClosePayload.TYPE)) return;
         ClientPlayNetworking.send(new ShopClosePayload(menuId));
     }
 }

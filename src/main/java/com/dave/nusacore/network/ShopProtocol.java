@@ -35,8 +35,10 @@ public final class ShopProtocol {
         PayloadTypeRegistry.playS2C().register(ShopPayload.TYPE, ShopPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(ShopActionResultPayload.TYPE, ShopActionResultPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(ShopPreviewPayload.TYPE, ShopPreviewPayload.CODEC);
+        PayloadTypeRegistry.playS2C().register(ShopAdminPayload.TYPE, ShopAdminPayload.CODEC);
         PayloadTypeRegistry.playC2S().register(ShopActionRequest.TYPE, ShopActionRequest.CODEC);
         PayloadTypeRegistry.playC2S().register(ShopPreviewRequest.TYPE, ShopPreviewRequest.CODEC);
         PayloadTypeRegistry.playC2S().register(ShopClosePayload.TYPE, ShopClosePayload.CODEC);
+        PayloadTypeRegistry.playC2S().register(ShopAdminRequest.TYPE, ShopAdminRequest.CODEC);
     }
 }

@@ -10,6 +10,7 @@ public final class NusaCoreClient implements ClientModInitializer {
         ClaimMenuClient.install();
         PanelClient.install();
         ShopClient.install();
+        ShopAdminClient.install();
         NusaSidebarRenderer.install();
         ClaimWandHud.install();
         MenuKeybind.install();

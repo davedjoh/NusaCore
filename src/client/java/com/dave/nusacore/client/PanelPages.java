@@ -17,7 +17,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-import static com.dave.nusacore.client.MenuPalette.*;
+import static com.dave.nusacore.client.BookPalette.*;
 
 /**
  * Draws the /menu pages that are not the land under the player, and turns clicks into actions.
@@ -44,6 +44,9 @@ final class PanelPages {
 
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.forLanguageTag("id-ID"));
     private static final int ROW = 20;
+    private static final int CLAIM_ROW = 38;
+    private static final int CLAIM_ROW_OPEN = 66;
+    private static final int CLAIM_ROW_GAP = 4;
     private static final int MEMBER_ROWS = 4;
     private static final int QUEST_ROWS = 4;
     private static final int INVOICE_ROWS = 5;
@@ -86,6 +89,7 @@ final class PanelPages {
     }
 
     void openForm(PanelAction action, String targetPrefix) {
+        releaseConfirm = "";
         formAction = action;
         formValue = "";
         formTarget = targetPrefix;
@@ -102,16 +106,21 @@ final class PanelPages {
     void formValue(String value) { formValue = value; }
     void closeForm() { formAction = null; formValue = ""; formLabel = ""; formTarget = ""; }
 
+    void leavePage() {
+        targets.clear();
+        confirm = null;
+        releaseConfirm = "";
+        closeForm();
+    }
+
     void reset() {
+        leavePage();
         memberPage = 0;
         questPage = 0;
         invoicePage = 0;
         manageOpen = false;
-        confirm = null;
         selectedClaim = "";
-        releaseConfirm = "";
         questTab = 0;
-        closeForm();
     }
 
     // ---------------------------------------------------------------------------------------------------------
@@ -483,10 +492,21 @@ final class PanelPages {
             g.drawString(font, PanelText.CLAIMS_EMPTY, content.x() + 4, y + 4, INK, false);
             g.drawString(font, PanelText.CLAIMS_EMPTY_HINT, content.x() + 4, y + 16, SECONDARY, false);
         } else {
-            for (PanelPayload.Claim claim : claims.rows()) {
+            // Keep a selected row's full action strip on the page, even if it was the last collapsed row that fit.
+            int start = 0;
+            if (!selectedClaim.isEmpty()) {
+                for (int i = 0; i < claims.rows().size(); i++) {
+                    if (!claimTarget(claims.rows().get(i)).equals(selectedClaim)) continue;
+                    int preceding = Math.max(0, (listBottom - y - CLAIM_ROW_OPEN) / (CLAIM_ROW + CLAIM_ROW_GAP));
+                    start = Math.max(0, i - preceding);
+                    break;
+                }
+            }
+            for (int i = start; i < claims.rows().size(); i++) {
+                PanelPayload.Claim claim = claims.rows().get(i);
                 String target = claimTarget(claim);
                 boolean open = target.equals(selectedClaim);
-                int height = open ? 66 : 38;
+                int height = open ? CLAIM_ROW_OPEN : CLAIM_ROW;
                 if (y + height > listBottom) break;
                 MenuLayout.Rect box = new MenuLayout.Rect(content.x(), y, content.width(), height);
                 g.fill(box.x(), box.y(), box.right(), box.bottom(), claim.suspended() ? 0xFFEDE3D6 : HIGHLIGHT);
@@ -506,6 +526,11 @@ final class PanelPages {
                     g.drawString(font, String.format(PanelText.CLAIMS_SUSPENDED, claim.arrears()),
                             box.x() + 5, box.y() + 27, DANGER, false);
                 }
+                // The card is behind its buttons, so register it first for reverse-order hit testing.
+                target(box, () -> {
+                    selectedClaim = open ? "" : target;
+                    releaseConfirm = "";
+                });
                 if (open) {
                     int actionsY = box.y() + 40;
                     MenuLayout.Rect trust = button(box.x() + 5, actionsY, 96, 16);
@@ -513,21 +538,18 @@ final class PanelPages {
                             () -> openForm(PanelAction.CLAIM_TRUST, target + "|"));
                     boolean asking = target.equals(releaseConfirm);
                     MenuLayout.Rect release = button(trust.right() + 6, actionsY, 70, 16);
-                    drawButton(g, font, release, asking ? PanelText.GUILD_CONFIRM : PanelText.CLAIMS_RELEASE,
+                    drawButton(g, font, release, asking ? PanelText.CLAIMS_RELEASE_CONFIRM : PanelText.CLAIMS_RELEASE,
                             false, true, mouseX, mouseY, () -> {
                                 if (!asking) {
                                     releaseConfirm = target;
                                     return;
                                 }
+                                if (!target.equals(releaseConfirm)) return;
                                 releaseConfirm = "";
                                 panel(PanelAction.CLAIM_RELEASE, target);
                             });
                 }
-                target(box, () -> {
-                    selectedClaim = open ? "" : target;
-                    releaseConfirm = "";
-                });
-                y += height + 4;
+                y += height + CLAIM_ROW_GAP;
             }
         }
 
@@ -572,13 +594,15 @@ final class PanelPages {
      * one a player sees under the cursor.
      */
     boolean click(double mouseX, double mouseY) {
+        if (formOpen()) return false;
         for (int index = targets.size() - 1; index >= 0; index--) {
             Target target = targets.get(index);
             if (!target.rect().contains(mouseX, mouseY)) continue;
             target.action().run();
             return true;
         }
-        if (confirm != null) confirm = null;
+        confirm = null;
+        releaseConfirm = "";
         return false;
     }
 
@@ -652,6 +676,7 @@ final class PanelPages {
     }
 
     private void panel(PanelAction action, String value) {
+        releaseConfirm = "";
         if (actions != null) actions.panel(action, value);
     }
 

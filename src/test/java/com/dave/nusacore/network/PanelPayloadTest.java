@@ -162,18 +162,18 @@ class PanelPayloadTest {
     }
 
     @Test
-    void aRequestNamesOnePageAndZeroMeansOpenASession() {
-        var fresh = new PanelRequest(PanelProtocol.PROTOCOL_VERSION, 0L, 0L, (byte) PanelPage.GUILD.ordinal());
-        assertTrue(fresh.fresh());
+    void aRequestNamesOnePageInTheBookTheServerOpened() {
+        var request = new PanelRequest(PanelProtocol.PROTOCOL_VERSION, 9L, (byte) PanelPage.CLAIMS.ordinal());
         var buf = buffer();
         try {
-            PanelRequest.CODEC.encode(buf, fresh);
-            assertEquals(fresh, PanelRequest.CODEC.decode(buf));
+            PanelRequest.CODEC.encode(buf, request);
+            assertEquals(request, PanelRequest.CODEC.decode(buf));
+            assertEquals(0, buf.readableBytes());
         } finally {
             buf.release();
         }
-        var known = new PanelRequest(PanelProtocol.PROTOCOL_VERSION, 9L, 4L, (byte) PanelPage.TAX.ordinal());
-        assertFalse(known.fresh());
+        assertThrows(IllegalArgumentException.class,
+                () -> new PanelRequest(PanelProtocol.PROTOCOL_VERSION, 0L, (byte) PanelPage.CLAIMS.ordinal()));
     }
 
     @Test

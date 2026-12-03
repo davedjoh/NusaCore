@@ -121,6 +121,8 @@ public final class PermissionNodes {
     public static final String SHOP_SELL = "nusacore.shop.sell";
     /** Allows placing and removing shop keepers. Grants no sale of its own. */
     public static final String SHOP_ADMIN = "nusacore.shop.admin";
+    /** Allows editing the shared purchase catalog, separate from NPC placement and selling. */
+    public static final String SHOP_CATALOG = "nusacore.shop.catalog";
 
     /** Skips the horse revival fee. For staff testing a horse without paying. */
     public static final String REVIVAL_EXEMPT = "nusacore.revival.exempt";
