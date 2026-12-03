@@ -10,60 +10,47 @@ import java.util.Set;
  * Everything the shop screen says, in Indonesian, in one place.
  *
  * <p>The chat catalog ({@link MessageText}) stays English, because commands answer there. The screen is Indonesian
- * throughout — the same rule the claim menu follows — so a sale result that arrives while the screen is open is
+ * throughout, so a sale result that arrives while the screen is open is
  * rendered through {@link #result} instead of being printed in the chat's language halfway down an Indonesian panel.
  *
- * <p>No string here is built from a player's name or an amount the client calculated: every number in a sentence came
- * from the server in a snapshot, a preview or a result.
+ * <p>Prices and payouts come from server snapshots, previews and results.
  */
 public final class ShopMenuText {
     public static final String TITLE = "Penjual";
-    public static final String SUBTITLE = "Taruh barang di kotak, harganya muncul di bawah";
-
-    /* rail */
-    public static final String KINDS = "%s jenis dibeli";
-    /** Shown instead of the count when the shop pays for every item. */
-    public static final String KINDS_ALL = "semua barang dibeli";
-    public static final String HOW_TITLE = "CARA JUAL";
-    public static final String HOW_CLICK = "Klik barang di tas untuk memasukkannya.";
-    public static final String HOW_SHIFT = "Shift + klik: semua tumpuk sejenis.";
-    public static final String HOW_BACK = "Klik di kotak untuk mengembalikannya.";
     public static final String RULE = "Harga turun %s%% per unit di atas %s, pulih %s%% sejam.";
     public static final String RULE_UNKNOWN = "Harga turun kalau satu jenis dijual terlalu banyak sekaligus.";
 
-    /* grids */
-    public static final String STAGING = "Kotak jual";
-    public static final String STAGING_COUNT = "%s jenis · %s slot";
+    public static final String STAGING = "Baki jual";
+    public static final String STAGING_COUNT = "%s jenis";
     public static final String BAG = "Tas kamu";
-    public static final String BAG_COUNT = "%s slot";
-    public static final String EMPTY_STAGING = "Klik barang di tas untuk memasukkannya.";
-
-    /* action strip */
-    public static final String SUMMARY = "%s jenis di kotak";
-    public static final String TOTAL_LABEL = "dapat";
+    public static final String REFUSED_LEGEND = "× Tidak dibeli";
+    public static final String BAG_HINT = "Klik: satu tumpuk. Shift + klik: semua sejenis.";
+    public static final String QUOTE = "Taksiran jual";
+    public static final String EMPTY_STAGING = "Pilih barang dari tas.";
+    public static final String STAGED = "Barang di baki belum terjual.";
+    public static final String TOTAL_LABEL = "Total taksiran";
     public static final String TOTAL = "%s Scrip";
-    public static final String COMPUTING = "menghitung…";
+    public static final String COMPUTING = "Menghitung…";
+    public static final String QUOTE_UNAVAILABLE = "Taksiran gagal dimuat. Coba ubah isi baki.";
+    public static final String NO_QUOTE = "Belum ada taksiran";
     public static final String CLEAR = "Kosongkan";
-    public static final String SELL = "Jual semua";
-    public static final String SELL_EMPTY = "Kotak kosong";
-    public static final String PENALTY_NOTE = "%s ×%s kena potongan %s%% (di atas %s unit)";
-
-    /* tooltips and refusals */
-    public static final String TOOLTIP_BUY = "Dibeli %s Scrip/unit";
-    public static final String TOOLTIP_NOT_BUY = "Penjual tidak membeli ini";
-    public static final String TOOLTIP_STAGED = "Di kotak: %s → %s Scrip";
-    public static final String TOOLTIP_WORTHLESS = "Nilai terlalu kecil — jual lebih banyak";
-    public static final String TOOLTIP_CLICK = "Klik: masukkan satu tumpuk";
-    public static final String TOOLTIP_SHIFT = "Shift + klik: semua tumpuk sejenis";
-    public static final String TOOLTIP_BACK = "Klik: kembalikan ke tas";
-    public static final String FULL = "Kotak penuh (%s jenis). Kosongkan dulu atau jual isinya.";
-
-    /* states */
-    public static final String SYNCED = "Tersinkron";
-    public static final String WAITING = "menunggu";
-    public static final String FOOTER = "Klik / shift-klik untuk memindah · Esc tutup";
-    public static final String FOOTER_COMPACT = "Esc tutup";
-    public static final String BALANCE = "%s Scrip";
+    public static final String CLEARED = "Baki dikosongkan.";
+    public static final String SELL = "Jual isi baki";
+    public static final String SELLING = "Memproses penjualan…";
+    public static final String SYNCING = "Memperbarui tas…";
+    public static final String SELL_WAIT = "Belum ada jawaban. Cek /scrip sebelum menjual lagi.";
+    public static final String BULK_NOTE = "Potongan bulk sudah masuk taksiran.";
+    public static final String ZERO_VALUE = "Barang bernilai 0 Scrip tidak ikut terjual.";
+    public static final String ITEM_AMOUNT = "%s ×%s";
+    public static final String ITEM_UNIT = "%s Scrip/unit";
+    public static final String ITEM_STAGED = "%s Scrip di baki";
+    public static final String ITEM_REFUSED = "Tidak dibeli";
+    public static final String ITEM_STAGE = "Masukkan ke baki";
+    public static final String ITEM_RETURN = "Kembalikan ke tas";
+    public static final String FULL = "Baki penuh (%s jenis). Kosongkan dulu atau jual isinya.";
+    public static final String WINDOW_TOO_SMALL = "Perbesar jendela untuk membuka baki jual.";
+    public static final String BALANCE = "Saldo %s Scrip";
+    public static final String RESULT_UNKNOWN = "Hasil tidak terbaca. Cek /scrip sebelum mencoba lagi.";
     public static final String CLOSE = "Tutup";
 
     /*

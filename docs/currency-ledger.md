@@ -2,7 +2,7 @@
 
 Status: implementasi fase 1 (code present), baseline GQ-056; documentation reconciled 2026-11-10. This is a scope/contract record, not a claim of deployed acceptance.
 
-Dokumen ini membatasi fase coding pertama setelah rencana Guild dan Quest disetujui. Fase ini membangun fondasi ekonomi yang akan dipakai guild, tax dan quest. Fase ini belum mengimplementasikan guild, quest, tax collection, shop, transfer antar pemain, atau halaman menu baru.
+Dokumen ini membatasi fase coding pertama setelah rencana Guild dan Quest disetujui. Fase ini membangun fondasi ekonomi yang akan dipakai guild, tax dan quest. Saat fase ini ditulis, guild, quest, tax collection, shop, transfer antar pemain, dan halaman menu belum ada; semuanya sudah menyusul di fase berikutnya, termasuk `/pay` dan halaman Profil (GQ-082).
 
 ## Kontrak yang dibawa dari rencana
 
@@ -53,11 +53,12 @@ Replay identity is the globally unique operation UUID plus player, signed delta,
 Fase ini menambahkan command berikut jika nama belum dipakai:
 
 - `/scrip`: membaca saldo pemain sendiri; permission `nusacore.currency.balance`;
-- `/scrip grant <player> <amount>`: admin grant positif; permission `nusacore.currency.admin.grant`.
+- `/scrip grant <player> <amount>`: admin grant positif; permission `nusacore.currency.admin.grant`;
+- `/pay <player> <amount>`: antar-pemain, dua langkah; permission `nusacore.currency.pay`.
 
 Grant hanya menerima amount positif. Command tidak memberi operator bypass; permission provider tetap default-deny. Target grant adalah pemain online pada fase ini. Admin grant memakai operation UUID server-generated per command execution. Storage loading/unavailable, success, overflow and other mutation outcomes are rendered through `core/message`; negative grant is rejected by the positive Brigadier argument.
 
-Tidak ada command `/pay` atau transfer antar pemain pada fase ini. Grant is online-target only. This phase does not implement tax collection or guild/quest reward delivery.
+`/pay <player> <amount>` moves Scrip between two online players. The first form prints the receiver's profile (name, NusaID, guild) and a clickable confirmation carrying a one-time operation id and the receiver's UUID; nothing is written until that click runs `/pay ... confirm <id> <uuid>`. The write is one transaction in `SqliteCurrencyRepository.transferNow`: the sender row (`TRANSFER_OUT`, reference `to:<uuid>`) and the receiver row (`TRANSFER_IN`, reference `from:<uuid>`) commit together with both wallets, and the receiver's operation id is derived from the sender's, so a retried click replays the original pair instead of moving Scrip twice. There is no amount cap and no fee (GQ-079, GQ-061). Self-payment and an offline target are refused before the write; insufficient funds and overflow roll the whole transaction back. In 0.4.1 the book uses its original bookmarks, so the player-facing entry point is `/pay` in chat.
 
 The later NusaHUD sidebar reads the same committed balance as `/scrip`, for the viewer only and only with both `nusacore.hud.land` and `nusacore.currency.balance`. It does not add wallet actions or modify the ledger.
 
@@ -70,7 +71,7 @@ The later NusaHUD sidebar reads the same committed balance as `/scrip`, for the 
 - harga guild, refund disband, title/description fee;
 - tax invoice, grace, suspended claim, atau autodebit;
 - PP, GP, quest reward delivery, item valuation;
-- guild wallet, treasury, shop, player transfer;
+- guild wallet, treasury, shop, player transfer di luar `/pay`;
 - Scrip UI di halaman Guild/Quest.
 
 ## Verification and limitations (2026-11-10)

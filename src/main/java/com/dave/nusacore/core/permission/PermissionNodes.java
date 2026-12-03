@@ -64,6 +64,12 @@ public final class PermissionNodes {
     /** Allows granting Scrip to an online player. */
     public static final String CURRENCY_ADMIN_GRANT = "nusacore.currency.admin.grant";
 
+    /** Node that opening the profile page requires. */
+    public static final String PROFILE_VIEW = "nusacore.profile.view";
+
+    /** Send Scrip to another online player with /pay. */
+    public static final String CURRENCY_PAY = "nusacore.currency.pay";
+
     /** Allows founding a guild and paying its configured price. */
     public static final String GUILD_CREATE = "nusacore.guild.create";
 
@@ -115,9 +121,17 @@ public final class PermissionNodes {
     public static final String SHOP_SELL = "nusacore.shop.sell";
     /** Allows placing and removing shop keepers. Grants no sale of its own. */
     public static final String SHOP_ADMIN = "nusacore.shop.admin";
+    /** Allows editing the shared purchase catalog, separate from NPC placement and selling. */
+    public static final String SHOP_CATALOG = "nusacore.shop.catalog";
 
     /** Skips the horse revival fee. For staff testing a horse without paying. */
     public static final String REVIVAL_EXEMPT = "nusacore.revival.exempt";
+
+    /** Reads one's own NusaID, and resolves someone else's by name. */
+    public static final String IDENTITY_VIEW = "nusacore.identity.view";
+
+    /** Moves an account link between identities, and revokes one. Deliberately not implied by any other node. */
+    public static final String IDENTITY_ADMIN = "nusacore.identity.admin";
 
     /** Skips the horse cap. For staff testing without releasing a horse first. */
     public static final String HORSE_CAP_EXEMPT = "nusacore.horse.exempt";

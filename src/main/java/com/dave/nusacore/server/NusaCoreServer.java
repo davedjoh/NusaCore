@@ -6,11 +6,13 @@ import com.dave.nusacore.core.revival.RevivalPolicy;
 import com.dave.nusacore.core.spawn.LobbyService;
 import com.dave.nusacore.server.claim.ClaimCommands;
 import com.dave.nusacore.server.claim.ClaimInspectRuntime;
+import com.dave.nusacore.server.currency.PayCommands;
 import com.dave.nusacore.server.currency.ScripCommands;
 import com.dave.nusacore.server.guild.GuildCommands;
 import com.dave.nusacore.server.quest.QuestCommands;
 import com.dave.nusacore.server.quest.QuestSignalRuntime;
 import com.dave.nusacore.server.shop.ShopCommands;
+import com.dave.nusacore.server.shop.ShopAdminRuntime;
 import com.dave.nusacore.server.shop.ShopMenuRuntime;
 import com.dave.nusacore.server.tax.TaxCommands;
 import com.dave.nusacore.server.protection.ProtectionHooks;
@@ -22,6 +24,7 @@ import com.dave.nusacore.server.spawn.SpawnRateConfigLoader;
 import com.dave.nusacore.server.storage.ClaimStorageLifecycle;
 import com.dave.nusacore.server.storage.CurrencyStorageLifecycle;
 import com.dave.nusacore.server.storage.GuildStorageLifecycle;
+import com.dave.nusacore.server.storage.IdentityStorageLifecycle;
 import com.dave.nusacore.server.storage.QuestStorageLifecycle;
 import com.dave.nusacore.server.storage.ShopStorageLifecycle;
 import com.dave.nusacore.server.storage.TaxStorageLifecycle;
@@ -61,6 +64,8 @@ public final class NusaCoreServer {
                 () -> ClaimStorageLifecycle.claimService().orElse(null));
         ScripCommands scripCommands = new ScripCommands(
                 () -> CurrencyStorageLifecycle.service().orElse(null));
+        PayCommands payCommands = new PayCommands(
+                () -> CurrencyStorageLifecycle.service().orElse(null));
         GuildCommands guildCommands = new GuildCommands(
                 () -> GuildStorageLifecycle.service().orElse(null));
         TaxCommands taxCommands = new TaxCommands(
@@ -73,10 +78,12 @@ public final class NusaCoreServer {
             registerSetLobby(dispatcher, new SetLobbyCommand());
             claimCommands.register(dispatcher);
             scripCommands.register(dispatcher);
+            payCommands.register(dispatcher);
             guildCommands.register(dispatcher);
             questCommands.register(dispatcher);
             taxCommands.register(dispatcher);
             ShopCommands.register(dispatcher);
+            com.dave.nusacore.server.identity.IdentityCommands.register(dispatcher);
             // One line at startup proves the tree a client receives is sendable; a bad argument type otherwise shows up
             // only as a refused join.
             com.dave.nusacore.server.command.CommandTreeCheck.verify(dispatcher);
@@ -96,7 +103,9 @@ public final class NusaCoreServer {
         QuestStorageLifecycle.install();
         TaxStorageLifecycle.install();
         ShopStorageLifecycle.install();
+        IdentityStorageLifecycle.install();
         ShopMenuRuntime.install();
+        ShopAdminRuntime.install();
         QuestSignalRuntime.install();
         // The revival fee is a passive cost, so it needs no command; the mixin asks it on the revive button.
         ServerLifecycleEvents.SERVER_STARTING.register(server ->

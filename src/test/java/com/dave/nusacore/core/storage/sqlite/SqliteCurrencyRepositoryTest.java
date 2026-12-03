@@ -3,6 +3,8 @@ package com.dave.nusacore.core.storage.sqlite;
 import com.dave.nusacore.core.currency.CurrencyMutation;
 import com.dave.nusacore.core.currency.CurrencyMutationResult;
 import com.dave.nusacore.core.currency.CurrencyReason;
+import com.dave.nusacore.core.currency.CurrencyTransfer;
+import com.dave.nusacore.core.currency.CurrencyTransferResult;
 import com.dave.nusacore.core.storage.StorageFailure;
 import com.dave.nusacore.core.storage.StorageResult;
 import org.junit.jupiter.api.Test;
@@ -22,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class SqliteCurrencyRepositoryTest {
     private static final UUID PLAYER = UUID.fromString("11111111-2222-3333-4444-555555555555");
+    private static final UUID OTHER = UUID.fromString("22222222-3333-4444-5555-666666666666");
     private static final UUID OPERATION = UUID.fromString("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
     private static final String WORKER = "nusacore-currency-storage-test";
     private static final Instant TIME = Instant.parse("2026-01-02T03:04:05Z");
@@ -121,6 +124,171 @@ class SqliteCurrencyRepositoryTest {
             assertEquals(CurrencyMutationResult.Status.OVERFLOW, overflow.status());
             assertEquals(Long.MAX_VALUE, await(repository.loadAll()).valueOrNull().balances().get(PLAYER));
         }
+    }
+
+    @Test
+    void transferMovesScripAndWritesBothLedgerRowsInOneCommit() throws Exception {
+        Path file = directory.resolve("transfer.db");
+        CurrencyTransfer transfer = new CurrencyTransfer(OPERATION, PLAYER, OTHER, 250, TIME);
+        try (var repository = SqliteCurrencyRepository.open(file, WORKER)) {
+            await(repository.apply(mutation(UUID.randomUUID(), 1_000)));
+            var result = await(repository.transfer(transfer)).valueOrNull();
+
+            assertEquals(CurrencyTransferResult.Status.APPLIED, result.status());
+            assertEquals(750, result.fromBalanceAfter());
+            assertEquals(250, result.toBalanceAfter());
+            assertTrue(result.outLedgerId() > 0);
+            assertTrue(result.inLedgerId() > result.outLedgerId());
+            var balances = await(repository.loadAll()).valueOrNull().balances();
+            assertEquals(750, balances.get(PLAYER));
+            assertEquals(250, balances.get(OTHER));
+
+            try (var connection = SqliteDataSourceFactory.create(file).getConnection();
+                    var statement = connection.prepareStatement(
+                            "SELECT operation_id, player_uuid, delta, reason, reference, occurred_at"
+                                    + " FROM currency_transactions ORDER BY id")) {
+                try (var rows = statement.executeQuery()) {
+                    assertTrue(rows.next());
+                    assertEquals(PLAYER.toString(), rows.getString(2), "the grant row comes first");
+                    assertTrue(rows.next());
+                    assertEquals(OPERATION.toString(), rows.getString(1));
+                    assertEquals(PLAYER.toString(), rows.getString(2));
+                    assertEquals(-250, rows.getLong(3));
+                    assertEquals(CurrencyReason.TRANSFER_OUT.name(), rows.getString(4));
+                    assertEquals("to:" + OTHER, rows.getString(5));
+                    assertEquals(TIME.toString(), rows.getString(6));
+                    assertTrue(rows.next());
+                    assertEquals(transfer.inboundOperationId().toString(), rows.getString(1),
+                            "the receiver row uses the derived id");
+                    assertEquals(OTHER.toString(), rows.getString(2));
+                    assertEquals(250, rows.getLong(3));
+                    assertEquals(CurrencyReason.TRANSFER_IN.name(), rows.getString(4));
+                    assertEquals("from:" + PLAYER, rows.getString(5));
+                    assertEquals(TIME.toString(), rows.getString(6), "both rows carry the same instant");
+                }
+            }
+        }
+    }
+
+    @Test
+    void transferReplayReturnsTheOriginalPairWithoutWritingAgain() throws Exception {
+        Path file = directory.resolve("transfer-replay.db");
+        CurrencyTransfer transfer = new CurrencyTransfer(OPERATION, PLAYER, OTHER, 250, TIME);
+        CurrencyTransferResult first;
+        try (var repository = SqliteCurrencyRepository.open(file, WORKER)) {
+            await(repository.apply(mutation(UUID.randomUUID(), 1_000)));
+            first = await(repository.transfer(transfer)).valueOrNull();
+        }
+        try (var repository = SqliteCurrencyRepository.open(file, WORKER)) {
+            var replay = await(repository.transfer(
+                    new CurrencyTransfer(OPERATION, PLAYER, OTHER, 250, TIME.plusSeconds(30)))).valueOrNull();
+            assertEquals(CurrencyTransferResult.Status.REPLAYED, replay.status());
+            assertEquals(first.fromBalanceBefore(), replay.fromBalanceBefore());
+            assertEquals(first.fromBalanceAfter(), replay.fromBalanceAfter());
+            assertEquals(first.toBalanceBefore(), replay.toBalanceBefore());
+            assertEquals(first.toBalanceAfter(), replay.toBalanceAfter());
+            var balances = await(repository.loadAll()).valueOrNull().balances();
+            assertEquals(750, balances.get(PLAYER));
+            assertEquals(250, balances.get(OTHER));
+            try (var connection = SqliteDataSourceFactory.create(file).getConnection();
+                    var statement = connection.createStatement();
+                    var rows = statement.executeQuery("SELECT COUNT(*) FROM currency_transactions")) {
+                assertTrue(rows.next());
+                assertEquals(3, rows.getInt(1), "one grant and one two-row transfer, nothing more");
+            }
+        }
+    }
+
+    @Test
+    void transferWithoutFundsWritesNothing() throws Exception {
+        Path file = directory.resolve("transfer-poor.db");
+        try (var repository = SqliteCurrencyRepository.open(file, WORKER)) {
+            var result = await(repository.transfer(
+                    new CurrencyTransfer(OPERATION, PLAYER, OTHER, 1, TIME))).valueOrNull();
+            assertEquals(CurrencyTransferResult.Status.INSUFFICIENT_FUNDS, result.status());
+            assertEquals(0, result.fromBalanceAfter());
+            assertEquals(0, result.toBalanceAfter());
+            assertTrue(await(repository.loadAll()).valueOrNull().balances().isEmpty());
+            try (var connection = SqliteDataSourceFactory.create(file).getConnection();
+                    var statement = connection.createStatement();
+                    var rows = statement.executeQuery("SELECT COUNT(*) FROM currency_transactions")) {
+                assertTrue(rows.next());
+                assertEquals(0, rows.getInt(1));
+            }
+        }
+    }
+
+    @Test
+    void transferOpensAReceiverWalletThatNeverHeldScrip() throws Exception {
+        try (var repository = SqliteCurrencyRepository.open(directory.resolve("transfer-new.db"), WORKER)) {
+            await(repository.apply(mutation(UUID.randomUUID(), 100)));
+            var result = await(repository.transfer(
+                    new CurrencyTransfer(OPERATION, PLAYER, OTHER, 40, TIME))).valueOrNull();
+            assertEquals(CurrencyTransferResult.Status.APPLIED, result.status());
+            assertEquals(0, result.toBalanceBefore());
+            assertEquals(40, result.toBalanceAfter());
+            assertEquals(60, await(repository.loadAll()).valueOrNull().balances().get(PLAYER));
+        }
+    }
+
+    @Test
+    void aChangedTransferIntentIsAConflictAndMovesNothing() throws Exception {
+        try (var repository = SqliteCurrencyRepository.open(directory.resolve("transfer-conflict.db"), WORKER)) {
+            await(repository.apply(mutation(UUID.randomUUID(), 100)));
+            await(repository.transfer(new CurrencyTransfer(OPERATION, PLAYER, OTHER, 40, TIME)));
+            var conflict = await(repository.transfer(
+                    new CurrencyTransfer(OPERATION, PLAYER, OTHER, 41, TIME))).valueOrNull();
+            assertEquals(CurrencyTransferResult.Status.IDEMPOTENCY_CONFLICT, conflict.status());
+            var third = UUID.fromString("33333333-4444-5555-6666-777777777777");
+            var otherReceiver = await(repository.transfer(
+                    new CurrencyTransfer(OPERATION, PLAYER, third, 40, TIME))).valueOrNull();
+            assertEquals(CurrencyTransferResult.Status.IDEMPOTENCY_CONFLICT, otherReceiver.status());
+            var balances = await(repository.loadAll()).valueOrNull().balances();
+            assertEquals(60, balances.get(PLAYER));
+            assertEquals(40, balances.get(OTHER));
+            assertNull(balances.get(third));
+        }
+    }
+
+    @Test
+    void aRejectedReceiverRowRollsBackTheSenderDebit() throws Exception {
+        Path file = directory.resolve("transfer-rollback.db");
+        CurrencyTransfer transfer = new CurrencyTransfer(OPERATION, PLAYER, OTHER, 40, TIME);
+        try (var repository = SqliteCurrencyRepository.open(file, WORKER)) {
+            await(repository.apply(mutation(UUID.randomUUID(), 100)));
+            // Occupy the id the receiver row needs, so the second insert fails after the sender's upsert ran.
+            try (var connection = SqliteDataSourceFactory.create(file).getConnection();
+                    var statement = connection.prepareStatement(
+                            "INSERT INTO currency_transactions(operation_id, player_uuid, delta, balance_before,"
+                                    + " balance_after, reason, reference, occurred_at)"
+                                    + " VALUES(?, ?, ?, ?, ?, ?, ?, ?)")) {
+                statement.setString(1, transfer.inboundOperationId().toString());
+                statement.setString(2, OTHER.toString());
+                statement.setLong(3, 1);
+                statement.setLong(4, 0);
+                statement.setLong(5, 1);
+                statement.setString(6, CurrencyReason.OTHER.name());
+                statement.setString(7, null);
+                statement.setString(8, TIME.toString());
+                statement.executeUpdate();
+            }
+
+            var result = await(repository.transfer(transfer));
+            assertEquals(StorageFailure.FAILURE, result.failureOrNull());
+            var balances = await(repository.loadAll()).valueOrNull().balances();
+            assertEquals(100, balances.get(PLAYER), "the debit must roll back with the failed credit");
+            assertNull(balances.get(OTHER));
+        }
+    }
+
+    @Test
+    void aTransferNeedsTwoDifferentPlayersAndAPositiveAmount() {
+        assertThrows(IllegalArgumentException.class,
+                () -> new CurrencyTransfer(OPERATION, PLAYER, PLAYER, 1, TIME));
+        assertThrows(IllegalArgumentException.class,
+                () -> new CurrencyTransfer(OPERATION, PLAYER, OTHER, 0, TIME));
+        assertThrows(IllegalArgumentException.class,
+                () -> new CurrencyTransfer(OPERATION, PLAYER, OTHER, -1, TIME));
     }
 
     @Test

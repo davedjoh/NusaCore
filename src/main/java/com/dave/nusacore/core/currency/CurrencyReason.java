@@ -18,5 +18,9 @@ public enum CurrencyReason {
     CLAIM_PURCHASE,
     /** A claim purchase returned because the claim could not be written. */
     CLAIM_REFUND,
+    /** Scrip leaving one player's wallet in a player-to-player payment. The matching TRANSFER_IN lands in the same commit. */
+    TRANSFER_OUT,
+    /** Scrip arriving in the receiver's wallet in a player-to-player payment. */
+    TRANSFER_IN,
     OTHER
 }

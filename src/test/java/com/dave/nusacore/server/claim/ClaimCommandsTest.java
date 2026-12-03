@@ -14,6 +14,7 @@ import com.dave.nusacore.core.storage.ClaimRepository;
 import com.dave.nusacore.core.storage.StorageFailure;
 import com.dave.nusacore.core.storage.StorageResult;
 
+import com.mojang.authlib.GameProfile;
 import com.mojang.brigadier.CommandDispatcher;
 
 import net.fabricmc.fabric.api.util.TriState;
@@ -22,10 +23,14 @@ import me.lucko.fabric.api.permissions.v0.PermissionCheckEvent;
 import net.minecraft.commands.CommandSource;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.players.PlayerList;
 import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
 
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.time.Clock;
@@ -42,6 +47,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
 /**
  * The claim commands driven through a real Brigadier dispatcher, the real permission gate, and the real
@@ -80,9 +86,29 @@ class ClaimCommandsTest {
             source -> new ClaimActor(OWNER, actorKey));
     private final CommandDispatcher<CommandSourceStack> dispatcher = new CommandDispatcher<>();
 
+    @BeforeAll
+    static void bootstrap() {
+        net.minecraft.SharedConstants.tryDetectVersion();
+        net.minecraft.server.Bootstrap.bootStrap();
+    }
+
     @AfterEach
     void clearPermissions() {
         GRANTED.set(Set.of());
+    }
+
+    @Test
+    void playerArgumentsSuggestOnlinePlayers() throws Exception {
+        commands.register(dispatcher);
+        MinecraftServer server = mock(MinecraftServer.class);
+        PlayerList players = mock(PlayerList.class);
+        ServerPlayer friend = mock(ServerPlayer.class);
+        when(friend.getGameProfile()).thenReturn(new GameProfile(FRIEND, "Budi"));
+        when(players.getPlayers()).thenReturn(List.of(friend));
+        when(server.getPlayerList()).thenReturn(players);
+
+        assertEquals(List.of("Budi"), suggestions("trust ", server), "trust suggests online players");
+        assertEquals(List.of("Budi"), suggestions("untrust ", server), "untrust suggests online players");
     }
 
     @Test
@@ -401,6 +427,13 @@ class ClaimCommandsTest {
         return dispatcher.execute(command, stack(source));
     }
 
+    private List<String> suggestions(String command, MinecraftServer server) throws Exception {
+        var parsed = dispatcher.parse(command, stack(new RecordingSource(), server));
+        return dispatcher.getCompletionSuggestions(parsed).join().getList().stream()
+                .map(com.mojang.brigadier.suggestion.Suggestion::getText)
+                .toList();
+    }
+
     private void loadEmpty() {
         assertTrue(store.load().join().ok());
         assertTrue(store.ready());
@@ -420,6 +453,10 @@ class ClaimCommandsTest {
     }
 
     private static CommandSourceStack stack(CommandSource source) {
+        return stack(source, null);
+    }
+
+    private static CommandSourceStack stack(CommandSource source, MinecraftServer server) {
         return new CommandSourceStack(
                 source,
                 Vec3.ZERO,
@@ -428,7 +465,7 @@ class ClaimCommandsTest {
                 0,
                 "test",
                 Component.literal("test"),
-                null,
+                server,
                 null);
     }
 

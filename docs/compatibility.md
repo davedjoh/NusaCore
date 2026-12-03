@@ -1,5 +1,19 @@
 ﻿# Compatibility evidence
 
+## 0.4.2-dev: Penjual catalog editor
+
+- `gradlew.bat build --offline` on Java 21 passed 801 tests in 99 suites. Tests cover denied edits, stale admin revisions, conflicting file changes, and the seller's quote when a base price changes. Both the player-facing selling screen and the book UI are unchanged from 0.4.1.
+- A local Fabric 1.21.1 client and dedicated server with LuckPerms denied `/shop admin` without the catalog node and opened it after the grant. The smoke run exercised search, pagination, keyboard price entry, resize to 320×240 GUI units, adding sponge, and canceling then confirming its removal.
+- The live test shop quoted and paid 84 Scrip for two diamonds and three raw iron without restarting. After shutdown, the JSON retained the diamond price change from 25 to 30 and no other changes. SQLite held sale rows of 60 and 24 Scrip and a balance of 84. The development build was not deployed to production.
+
+## 0.4.1: restore the book and fix claim release
+
+- `gradlew.bat build` on Java 21 passed 787 tests in 94 suites, including a click regression that used to collapse the claim instead of arming release. The 0.4.1 jar contains the same four book textures as the deployed 0.3.6 jar.
+- A local Fabric 1.21.1 client joined a dedicated test server running the packaged 0.4.1 jar and LuckPerms. It opened and reopened the book, switched to Quest and Guild, and typed into the claim access form. At 320×240 GUI units, the first release click left both test claims intact. Confirming removed only the selected rectangle; the client displayed `Klaim dilepas.` and reopening SQLite after shutdown showed only the other claim.
+- A second local run exercised the Penjual counter: refused bread, quote-gated sale, keyboard staging, resize to 320×240, close and reopen. The server quoted and paid 591 Scrip for 20 diamonds and 12 raw iron; SQLite ended with a 1,071 wallet and exactly two `SHOP_SALE` rows.
+- The book and panel now share the server-issued menu ID. Their page request uses `nusacore:panel_request_v2`, so update both the client and server.
+- On 2026-12-03 PROD-telcraft was stopped, backed up to `.nusacore-rollbacks/20261203-035011-0.4.0-to-0.4.1.tDBEKN` (0.4.0 jar plus claims and currency DBs), and started on 0.4.1 (`sha256 920056170abd8947b9053c0b2264900d88034157cefcc8f05400fee0ac7b2239`). The startup log shows `nusacore 0.4.1` and `Done (13.236s)`; AutoModpack's projection serves `mods/nusacore-0.4.1.jar` (sha1 `4de4e702a365352c45d91a6ccd5caf728119c21d`). Two-account production acceptance and the hour-long bulk-recovery check remain manual.
+
 ## Minecraft 1.21.1 port status
 
 `main` targets **Minecraft 1.21.1**, using Java 21, official Mojang mappings, Fabric Loader `0.20.1`, Fabric API `0.116.18+1.21.1`, Permissions API `0.3.1` and SQLite JDBC `3.53.4.0`. The Gradle pins are Loom `1.17.21` and Gradle `9.8.2`; see [`gradle.properties`](../gradle.properties). The earlier 26.2 and 1.21.11 work is preserved on branch `port-1.21.11-wip` and is not a build target. [`LuckPerms 5.4.140`](https://modrinth.com/plugin/luckperms/version/v5.4.140-fabric) lists Fabric 1.21.1 support and is the optional permission provider for the test setup; live grants were not part of the smoke check.

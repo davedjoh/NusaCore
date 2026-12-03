@@ -1,6 +1,6 @@
 package com.dave.nusacore.server.storage;
 
-import com.dave.nusacore.core.shop.ShopConfig;
+import com.dave.nusacore.core.shop.ShopCatalogFile;
 import com.dave.nusacore.core.shop.ShopRepository;
 import com.dave.nusacore.core.shop.ShopService;
 import com.dave.nusacore.core.storage.StorageResult;
@@ -17,7 +17,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 final class ShopStorageSession {
     private final Path database;
     private final ShopRepository repository;
-    private final ShopConfig config;
+    private final ShopCatalogFile catalogFile;
     private final CompletableFuture<StorageResult<Path>> openFuture;
     private final ShopService service;
     private final CompletableFuture<StorageResult<ShopRepository.ShopSnapshot>> load;
@@ -26,13 +26,14 @@ final class ShopStorageSession {
     private volatile boolean loadFinished;
     private final AtomicBoolean closed = new AtomicBoolean();
 
-    ShopStorageSession(Path database, ShopRepository repository, ShopConfig config,
+    ShopStorageSession(Path database, ShopRepository repository, ShopCatalogFile catalogFile,
             CompletableFuture<StorageResult<Path>> openFuture) {
         this.database = Objects.requireNonNull(database, "database");
         this.repository = Objects.requireNonNull(repository, "repository");
-        this.config = Objects.requireNonNull(config, "config");
+        this.catalogFile = catalogFile;
         this.openFuture = Objects.requireNonNull(openFuture, "openFuture");
-        this.service = new ShopService(repository, config.configured().orElse(null), Clock.systemUTC());
+        this.service = new ShopService(repository,
+                catalogFile == null ? null : catalogFile.config().configured().orElse(null), Clock.systemUTC());
         this.load = service.load().whenComplete((loaded, loadFailure) -> {
             result = loaded;
             failure = loadFailure;
@@ -41,7 +42,7 @@ final class ShopStorageSession {
     }
 
     Path database() { return database; }
-    ShopConfig config() { return config; }
+    ShopCatalogFile catalogFile() { return catalogFile; }
     ShopService service() { return service; }
     CompletableFuture<StorageResult<Path>> openFuture() { return openFuture; }
     CompletableFuture<StorageResult<ShopRepository.ShopSnapshot>> load() { return load; }

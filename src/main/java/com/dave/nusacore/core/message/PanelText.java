@@ -21,6 +21,7 @@ public final class PanelText {
     public static final String GUILD_PREFIX = "nusacore.panel.guild.";
     public static final String TAX_PREFIX = "nusacore.panel.tax.";
     public static final String CLAIM_PREFIX = "nusacore.panel.claim.";
+    public static final String PAY_PREFIX = "nusacore.panel.pay.";
 
     /* rail */
     public static final String PAGE_LAND = "Tanah";
@@ -29,6 +30,19 @@ public final class PanelText {
     public static final String PAGE_GUILD = "Guild";
     public static final String PAGE_QUEST = "Quest";
     public static final String PAGE_TAX = "Pajak";
+    public static final String PAGE_PROFILE = "Profil";
+
+    /* profile page */
+    public static final String PROFILE_BALANCE = "Saldo %s Scrip";
+    public static final String PROFILE_GUILD = "Guild %s";
+    public static final String PROFILE_NO_GUILD = "tanpa guild";
+    public static final String PROFILE_CLAIMS = "Klaim %s / %s blok";
+    public static final String PROFILE_NUSAID = "NusaID %s";
+    public static final String PROFILE_NO_NUSAID = "NusaID belum tercatat";
+    public static final String PROFILE_PLAYERS = "Pemain online";
+    public static final String PROFILE_NO_PLAYERS = "Tidak ada pemain lain yang online.";
+    public static final String PROFILE_PAY = "Bayar";
+    public static final String PROFILE_PAY_AMOUNT = "Jumlah Scrip";
 
     /* claim page */
     public static final String CLAIMS_ALLOWANCE = "Jatah %s / %s blok";
@@ -114,6 +128,7 @@ public final class PanelText {
     public static final String CLAIMS_SUSPENDED = "Ditangguhkan: tunggakan %s Scrip";
     public static final String CLAIMS_OPEN_TAX = "Buka Pajak";
     public static final String CLAIMS_RELEASE = "Lepas klaim";
+    public static final String CLAIMS_RELEASE_CONFIRM = "Yakin?";
     public static final String CLAIMS_MANAGE = "Atur akses";
     public static final String CLAIM_CHUNK = "chunk %s, %s";
     public static final String CLAIM_CREATED = "Dibuat %s";
@@ -143,10 +158,16 @@ public final class PanelText {
         return CLAIM_PREFIX + outcome;
     }
 
+    /** The key the server sends for a profile payment outcome. */
+    public static String payKey(String outcome) {
+        return PAY_PREFIX + outcome;
+    }
+
     /** The sentence for a key, or empty when the panel has none (which a test forbids for real outcomes). */
     public static Optional<String> result(String key, Object... arguments) {
+        if (key == null) return Optional.empty();
         String template = template(key);
-        if (template == null) return Optional.empty();
+        if (template == null) return ClaimMenuText.result(key, arguments);
         try {
             return Optional.of(String.format(template, arguments));
         } catch (java.util.IllegalFormatException malformed) {
@@ -156,7 +177,7 @@ public final class PanelText {
 
     /** True when the panel has a sentence for this key, whatever its placeholders. */
     public static boolean hasText(String key) {
-        return template(key) != null;
+        return template(key) != null || (key != null && ClaimMenuText.resultKeys().contains(key));
     }
 
     private static String template(String key) {
@@ -164,6 +185,7 @@ public final class PanelText {
         if (key.startsWith(GUILD_PREFIX)) return guildTemplate(key.substring(GUILD_PREFIX.length()));
         if (key.startsWith(TAX_PREFIX)) return taxTemplate(key.substring(TAX_PREFIX.length()));
         if (key.startsWith(CLAIM_PREFIX)) return claimTemplate(key.substring(CLAIM_PREFIX.length()));
+        if (key.startsWith(PAY_PREFIX)) return payTemplate(key.substring(PAY_PREFIX.length()));
         return switch (key) {
             case com.dave.nusacore.network.PanelActionResultPayload.INVALID_REQUEST ->
                     "Permintaan tidak valid. Buka ulang halaman ini.";
@@ -243,11 +265,31 @@ public final class PanelText {
             case "trusted" -> "%s sekarang dipercaya di klaim itu.";
             case "untrusted" -> "Akses %s dicabut.";
             case "not_owner" -> "Hanya pemilik klaim yang bisa melakukan itu.";
+            case "no_permission" -> "Kamu tidak punya izin untuk aksi ini.";
             case "unknown_claim" -> "Klaim itu tidak ada lagi.";
             case "target_not_found" -> "Pemain %s tidak ditemukan.";
-            case "storage_error" -> "Perubahan tidak tersimpan. Coba lagi.";
-            case "arrears" -> "Klaim masih punya tunggakan %s Scrip. Lunasi dulu dari strip Pajak di bawah.";
+            case "lookup_timeout" -> "Pencarian %s terlalu lama. Coba lagi.";
+            case "storage_error" -> "Hasilnya belum pasti. Cek ulang klaimmu.";
+            case "arrears" -> "Lunasi %s Scrip pajak sebelum melepas klaim.";
             case "not_ready" -> "Data klaim masih dimuat. Coba lagi sebentar lagi.";
+            case "unavailable" -> "Penyimpanan klaim tidak tersedia.";
+            default -> null;
+        };
+    }
+
+    /** A profile payment outcome: how much moved, or why nothing did. */
+    private static String payTemplate(String suffix) {
+        return switch (suffix) {
+            case "sent" -> "%s Scrip terkirim ke %s. Saldo kamu %s Scrip.";
+            case "not_enough" -> "Saldo tidak cukup: butuh %s Scrip, tersedia %s.";
+            case "overflow" -> "Saldo penerima akan melewati batas. Tidak ada yang berpindah.";
+            case "offline" -> "Pemain itu sudah offline. Tidak ada yang berpindah.";
+            case "self" -> "Kamu tidak bisa membayar dirimu sendiri.";
+            case "invalid" -> "Jumlah Scrip tidak valid.";
+            case "no_permission" -> "Kamu tidak punya izin mengirim Scrip.";
+            case "not_ready" -> "Data Scrip masih dimuat. Coba lagi sebentar lagi.";
+            case "conflict" -> "Permintaan bentrok dengan yang sebelumnya. Tidak ada yang berpindah.";
+            case "storage_error" -> "Pembayaran tidak bisa dipastikan. Cek saldo kamu sebelum mencoba lagi.";
             default -> null;
         };
     }

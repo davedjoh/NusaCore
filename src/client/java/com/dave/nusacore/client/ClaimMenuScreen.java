@@ -42,6 +42,7 @@ import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FormattedCharSequence;
 import org.lwjgl.glfw.GLFW;
 import org.slf4j.LoggerFactory;
@@ -56,10 +57,10 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 
-import static com.dave.nusacore.client.MenuPalette.*;
+import static com.dave.nusacore.client.BookPalette.*;
 
 /**
- * Native widgets on one stone work surface; the server owns every mutation and displayed land value.
+ * Native widgets on a book; the server owns every mutation and displayed land value.
  *
  * <p>The content area is an owo-ui component tree, so a row's position is decided by the flow it sits in instead of by
  * arithmetic on a running {@code y}. The frame — scrim, panel, navigation tabs, portrait, footer — is still drawn
@@ -75,6 +76,10 @@ final class ClaimMenuScreen extends Screen {
     /** A tall space used to measure the content's natural height; it is never the size the screen renders at. */
     private static final int MEASURE_HEIGHT = 10_000;
     private enum Tone { NORMAL, PRIMARY, DANGER, SELECTED }
+    private static final ResourceLocation ICON_LAND = icon("tanah");
+    private static final ResourceLocation ICON_TRUST = icon("dipercaya");
+    private static final ResourceLocation ICON_GUILD = icon("guild");
+    private static final ResourceLocation ICON_QUEST = icon("quest");
     private record ContentWidget(AbstractWidget widget, BooleanSupplier enabled) { }
 
     private ClaimMenuPayload snapshot;
@@ -104,6 +109,7 @@ final class ClaimMenuScreen extends Screen {
     private String feedback = "";
     private boolean feedbackFailure;
     private boolean modelFailed;
+    private int drawnOffset;
 
     ClaimMenuScreen(ClaimMenuPayload snapshot) {
         super(Component.literal(ClaimMenuText.TITLE));
@@ -117,7 +123,7 @@ final class ClaimMenuScreen extends Screen {
         observeLocation();
         boolean awaitingResultView = state.pending() || state.awaitingSnapshot();
         if (!state.acceptSnapshot(value.menuId(), value.revision(), location(value))) return;
-        if (!awaitingResultView && !snapshot.view().equals(value.view())) feedback = "";
+        if (!page.isPanel() && !awaitingResultView && !snapshot.view().equals(value.view())) feedback = "";
         snapshot = value;
         if (state.form() != Form.NONE && !allowed(formAction())) {
             state.clearForm();
@@ -140,14 +146,14 @@ final class ClaimMenuScreen extends Screen {
 
     /** A page snapshot arrived: keep it and redraw the page it belongs to. */
     void acceptPanel(PanelPayload payload) {
-        PanelClient.accept(payload);
-        if (payload.pageKind() != page) return;
+        if (payload.pageKind() != page || !PanelClient.accept(payload)) return;
         refresh(false);
         triggerImmediateNarration(false);
     }
 
     /** A panel action answered: the sentence goes to the strip, never into the page's content. */
     void acceptPanelResult(PanelActionResultPayload result) {
+        if (result.page() != page.ordinal()) return;
         feedback = PanelText.result(result.messageKey(), result.arguments().toArray())
                 .orElse(result.messageKey());
         feedbackFailure = !result.success();
@@ -223,16 +229,20 @@ final class ClaimMenuScreen extends Screen {
         contentRoot.clearChildren();
         if (resetScroll) scroll = 0;
         addChrome("close", layout.close(), ClaimMenuText.CLOSE, Tone.NORMAL, this::onClose);
-        // One rail row per page. The rail is the short list, not every enum value, so the row index is positional.
+        // One bookmark per page. The rail is the short list, not every enum value, so the slot is positional.
+        int pages = PanelPage.RAIL.size();
         int railRow = 0;
         for (PanelPage value : PanelPage.RAIL) {
-            addChrome("page-" + value.name().toLowerCase(java.util.Locale.ROOT), layout.tab(railRow++),
-                    label(value), page == value ? Tone.SELECTED : Tone.NORMAL, () -> select(value));
+            VanillaButton bookmark = addChrome("page-" + value.name().toLowerCase(java.util.Locale.ROOT),
+                    layout.tab(railRow, pages), label(value), page == value ? Tone.SELECTED : Tone.NORMAL,
+                    () -> select(value));
+            bookmark.asBookmark(iconFor(value));
+            railRow++;
         }
 
         if (page.isPanel()) {
             // Drawn straight onto the frame by PanelPages; the owo tree stays empty for these pages.
-            if (PanelClient.snapshot(page) == null) PanelClient.open(page);
+            PanelClient.open(menuId(), page);
             if (panelPages.formOpen()) buildPanelForm();
         } else if (state.form() != Form.NONE) {
             buildForm();
@@ -252,7 +262,7 @@ final class ClaimMenuScreen extends Screen {
         scroll = Math.min(scroll, layout.scrollLimit(contentHeight));
         syncWidgets();
         AbstractWidget focus = allWidgets().stream().filter(w -> focusId.equals(focusId(w)) && w.active).findFirst().orElse(null);
-        if (focus != null) {
+        if (focus != null && !panelPages.formOpen()) {
             setFocused(focus);
             reveal(focus);
         }
@@ -267,6 +277,7 @@ final class ClaimMenuScreen extends Screen {
             case GUILD -> PanelText.PAGE_GUILD;
             case QUEST -> PanelText.PAGE_QUEST;
             case TAX -> PanelText.PAGE_TAX;
+            case PROFILE -> PanelText.PAGE_PROFILE;
         };
     }
 
@@ -285,6 +296,7 @@ final class ClaimMenuScreen extends Screen {
         int y = content.y() + content.height() / 2 - height / 2;
         EditBox field = new EditBox(font, x, y, width, height, Component.literal(panelPages.formLabel()));
         field.setMaxLength(panelPages.formAction() == PanelAction.GUILD_DESCRIBE ? 128 : 24);
+        if (panelPages.formAction() == PanelAction.CLAIM_TRUST) field.setFilter(value -> !value.contains("|"));
         field.setValue(panelPages.formValue());
         field.setResponder(panelPages::formValue);
         chrome.add(addWidget(field));
@@ -567,10 +579,9 @@ final class ClaimMenuScreen extends Screen {
     private void select(PanelPage next) {
         if (state.pending()) return;
         state.clearForm();
-        panelPages.closeForm();
+        panelPages.leavePage();
         if (next != page) feedback = "";
         page = next;
-        if (next.isPanel()) PanelClient.open(next);
         refresh(true);
     }
 
@@ -578,7 +589,7 @@ final class ClaimMenuScreen extends Screen {
 
     private boolean observeLocation() {
         boolean changed = state.observeLocation(liveLocation());
-        if (changed) feedback = "";
+        if (changed && !page.isPanel()) feedback = "";
         return changed;
     }
 
@@ -650,15 +661,20 @@ final class ClaimMenuScreen extends Screen {
         Rect panel = layout.panel();
         // A single 140 ms panel reveal establishes the overlay; content and navigation never stagger or loop.
         float progress = Math.min(1f, (System.nanoTime() - openedAt) / 140_000_000f);
-        int offset = Math.round((1 - progress) * 5);
+        int offset = drawnOffset = Math.round((1 - progress) * 5);
         g.pose().pushPose();
         g.pose().translate(0, offset, 0);
         g.enableScissor(panel.x(), panel.y(), panel.right(), panel.bottom());
-        g.fill(panel.x(), panel.y(), panel.right(), panel.bottom(), PANEL);
-        border(g, panel.x(), panel.y(), panel.width(), panel.height(), BORDER);
-        g.fill(panel.x() + 1, panel.y() + 1, panel.right() - 1, panel.y() + 2, HIGHLIGHT);
-        g.fill(panel.x() + 1, panel.y() + 1, panel.x() + 2, panel.bottom() - 1, HIGHLIGHT);
-        g.drawString(font, ClaimMenuText.TITLE, layout.rail().x(), panel.y() + 19, INK, false);
+        drawBook(g);
+        Rect body = layout.body();
+        g.drawString(font, ClaimMenuText.TITLE, body.x() + 8, body.y() + 3, COVER_TEXT, false);
+        // Page headings: the running head on the content page, and the player's page on the left. The space was
+        // reserved by the layout, so leaving it blank read as a page that had failed to load.
+        g.drawString(font, label(page), layout.rightPage().x() + 12, layout.rightPage().y() + 7, SECONDARY, false);
+        if (layout.showsTwoPages()) {
+            g.drawString(font, ClaimMenuText.SIDEBAR_PLAYER, layout.leftPage().x() + 12,
+                    layout.leftPage().y() + 7, SECONDARY, false);
+        }
         if (page.isPanel()) {
             if (!PanelClient.supported()) {
                 // An older server: say so instead of sending a payload it would close the connection over.
@@ -670,15 +686,34 @@ final class ClaimMenuScreen extends Screen {
         } else {
             drawContent(g, mouseX, mouseY - offset, delta);
         }
-        // Chrome last, so the rail and an open text field sit above whatever the page drew.
-        for (AbstractWidget widget : chrome) widget.render(g, mouseX, mouseY - offset, delta);
-        drawPortrait(g, mouseX, mouseY - offset);
         drawStrip(g);
         String footer = layout.panel().width() >= 420
                 ? ClaimMenuText.FOOTER_WIDE : ClaimMenuText.FOOTER_COMPACT;
-        g.drawString(font, trim(footer, layout.footer().width()), layout.footer().x(), layout.footer().y(), SECONDARY, false);
+        g.drawString(font, trim(footer, layout.footer().width()), layout.footer().x(), layout.footer().y(), COVER_MUTED, false);
+        // Chrome last, so the bookmarks and an open text field sit above whatever the page drew.
+        for (AbstractWidget widget : chrome) widget.render(g, mouseX, mouseY - offset, delta);
+        drawPortrait(g, mouseX, mouseY - offset);
         g.disableScissor();
         g.pose().popPose();
+    }
+
+    /** The leather cover, its two parchment pages and the spine between them. */
+    private void drawBook(GuiGraphics g) {
+        Rect body = layout.body();
+        g.fill(body.x(), body.y(), body.right(), body.bottom(), COVER);
+        border(g, body.x(), body.y(), body.width(), body.height(), INK);
+        g.fill(body.x() + 1, body.y() + 1, body.right() - 1, body.y() + 2, COVER_MUTED);
+        if (layout.showsTwoPages()) {
+            drawPage(g, layout.leftPage());
+            g.fill(layout.spine().x(), layout.spine().y(), layout.spine().right(), layout.spine().bottom(), SPINE);
+        }
+        drawPage(g, layout.rightPage());
+    }
+
+    private static void drawPage(GuiGraphics g, Rect page) {
+        if (page.width() <= 0) return;
+        g.fill(page.x(), page.y(), page.right(), page.bottom(), PANEL);
+        border(g, page.x(), page.y(), page.width(), page.height(), BORDER);
     }
 
     /** The panel behind an open text field, with its label and the two keys that end it. */
@@ -798,13 +833,16 @@ final class ClaimMenuScreen extends Screen {
     @Override public boolean mouseClicked(double mouseX, double mouseY, int button) {
         if (observeLocation()) refresh(true);
         syncWidgets();
+        mouseY -= drawnOffset;
         for (AbstractWidget widget : List.copyOf(chrome)) if (widget.mouseClicked(mouseX, mouseY, button)) {
             if (children().contains(widget)) setFocused(widget);
             return true;
         }
         if (page.isPanel()) {
             // A panel page draws itself, so its clicks are hit-tested against what was drawn, not recomputed.
-            return panelPages.click(mouseX, mouseY) || layout.panel().contains(mouseX, mouseY);
+            boolean handled = button == 0 && panelPages.click(mouseX, mouseY);
+            if (handled && panelPages.formOpen()) refresh(false);
+            return handled || layout.panel().contains(mouseX, mouseY);
         }
         if (layout.content().contains(mouseX, mouseY) && content != null) {
             if (!content.mouseClicked(mouseX, mouseY, button)) return false;
@@ -965,6 +1003,20 @@ final class ClaimMenuScreen extends Screen {
 
     private static long now() { return System.nanoTime() / 1_000_000L; }
 
+    /** Page icons drawn on the bookmarks. Only pages the rail shows need one. */
+    private static ResourceLocation iconFor(PanelPage page) {
+        return switch (page) {
+            case CLAIMS -> ICON_LAND;
+            case GUILD -> ICON_GUILD;
+            case QUEST -> ICON_QUEST;
+            default -> ICON_LAND;
+        };
+    }
+
+    private static ResourceLocation icon(String name) {
+        return ResourceLocation.fromNamespaceAndPath("nusacore", "textures/gui/book/" + name + ".png");
+    }
+
     private static void border(GuiGraphics g, int x, int y, int w, int h, int color) {
         g.fill(x, y, x + w, y + 1, color);
         g.fill(x, y + h - 1, x + w, y + h, color);
@@ -977,6 +1029,8 @@ final class ClaimMenuScreen extends Screen {
         private final Tone tone;
         private final Runnable action;
         private Component narration;
+        private ResourceLocation icon;
+        private boolean bookmark;
 
         private VanillaButton(String id, int x, int y, int w, int h, String label, Tone tone, Runnable action) {
             super(x, y, w, h, Component.literal(label));
@@ -986,21 +1040,55 @@ final class ClaimMenuScreen extends Screen {
             if (font.width(label) > w - 10) setTooltip(Tooltip.create(Component.literal(label)));
         }
 
+        /** Draws this control as a bookmark: an icon over the label, both centred in a narrow slot. */
+        private VanillaButton asBookmark(ResourceLocation icon) {
+            this.bookmark = true;
+            this.icon = icon;
+            return this;
+        }
+
         @Override public void onPress() { if (active) action.run(); }
 
         @Override protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float delta) {
-            boolean primary = tone == Tone.PRIMARY && active;
-            int surface = primary ? ACCENT : (isHoveredOrFocused() && active ? HIGHLIGHT : tone == Tone.SELECTED || !active ? INSET : PANEL);
-            int ink = primary ? ACCENT_TEXT : tone == Tone.DANGER && active ? DANGER : INK;
+            if (!bookmark) {
+                boolean primary = tone == Tone.PRIMARY && active;
+                int surface = primary ? ACCENT : (isHoveredOrFocused() && active ? HIGHLIGHT : tone == Tone.SELECTED || !active ? INSET : PANEL);
+                int ink = primary ? ACCENT_TEXT : tone == Tone.DANGER && active ? DANGER : INK;
+                g.fill(getX(), getY(), getRight(), getBottom(), surface);
+                border(g, getX(), getY(), width, height, BORDER);
+                if (isFocused()) {
+                    border(g, getX() + 2, getY() + 2, width - 4, height - 4, primary ? ACCENT_TEXT : INK);
+                } else if (active && tone != Tone.SELECTED) {
+                    g.fill(getX() + 1, getY() + 1, getRight() - 1, getY() + 2, primary ? ACCENT : HIGHLIGHT);
+                }
+                String label = trim(getMessage().getString(), width - 10);
+                g.drawString(font, label, getX() + (width - font.width(label)) / 2, getY() + (height - font.lineHeight) / 2, ink, false);
+                return;
+            }
+            // Bookmark: a leather tab on the edge of the cover. The selected page gets the parchment tone and an ink
+            // stripe, so the reader sees which page the book is open at without reading a label.
+            boolean selected = tone == Tone.SELECTED;
+            int surface = selected ? PANEL : (isHoveredOrFocused() && active ? HIGHLIGHT : TAB_IDLE);
+            int ink = selected ? INK : TAB_IDLE_INK;
             g.fill(getX(), getY(), getRight(), getBottom(), surface);
             border(g, getX(), getY(), width, height, BORDER);
-            if (isFocused()) {
-                border(g, getX() + 2, getY() + 2, width - 4, height - 4, primary ? ACCENT_TEXT : INK);
-            } else if (active && tone != Tone.SELECTED) {
-                g.fill(getX() + 1, getY() + 1, getRight() - 1, getY() + 2, primary ? ACCENT : HIGHLIGHT);
+            if (selected) g.fill(getX() + 1, getY() + 2, getX() + 3, getBottom() - 2, INK);
+            if (isFocused()) border(g, getX() + 2, getY() + 2, width - 4, height - 4, INK);
+            // Bookmark slots are taller than their contents once there are only a few pages, so the icon-and-label
+            // block is centred rather than pinned to the top, which read as a second tab hanging off the first.
+            int iconSize = 16;
+            String label = trim(getMessage().getString(), width - 4);
+            boolean showIcon = icon != null && height >= iconSize + 4;
+            boolean showLabel = height >= (showIcon ? iconSize + font.lineHeight + 2 : font.lineHeight);
+            int blockHeight = (showIcon ? iconSize + 1 : 0) + (showLabel ? font.lineHeight : 0);
+            int y = getY() + Math.max(2, (height - blockHeight) / 2);
+            if (showIcon) {
+                g.blit(icon, getX() + (width - iconSize) / 2, y, 0, 0, iconSize, iconSize, iconSize, iconSize);
+                y += iconSize + 1;
             }
-            String label = trim(getMessage().getString(), width - 10);
-            g.drawString(font, label, getX() + (width - font.width(label)) / 2, getY() + (height - font.lineHeight) / 2, ink, false);
+            if (showLabel) {
+                g.drawString(font, label, getX() + (width - font.width(label)) / 2, y, ink, false);
+            }
         }
 
         @Override protected void updateWidgetNarration(NarrationElementOutput output) { defaultButtonNarrationText(output); }

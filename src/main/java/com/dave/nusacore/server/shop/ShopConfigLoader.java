@@ -1,19 +1,22 @@
 package com.dave.nusacore.server.shop;
 
-import com.dave.nusacore.core.shop.ShopConfig;
+import com.dave.nusacore.core.shop.ShopCatalog;
+import com.dave.nusacore.core.shop.ShopCatalogFile;
 
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Optional;
 
 /**
- * Reads the shop prices and bulk parameters once, when the server starts.
+ * Reads the shop configuration at startup, keeping the original file contents for safe catalog edits.
  *
  * <p>The file is optional. When it is absent or unreadable the server still starts and the shop buys nothing; no price
  * is guessed. That is the same rule the tax and guild configs follow, and for the same reason: GQ-074 settles one set
@@ -30,21 +33,22 @@ public final class ShopConfigLoader {
     private ShopConfigLoader() {
     }
 
-    /** Loads the config, or an unconfigured one with a log line explaining why. */
-    public static ShopConfig load(MinecraftServer server) {
+    public static Optional<ShopCatalogFile> load(MinecraftServer server) {
         Path file = server.getFile(FILE_NAME);
         if (!Files.isRegularFile(file)) {
             LOGGER.warn("The shop is disabled: {} does not exist. It needs bulkThreshold, bulkDropPercentPerUnit,"
                     + " bulkFloorPercent, bulkRecoveryPercentPerHour, and a prices object.",
                     FILE_NAME);
-            return ShopConfig.unconfigured();
+            return Optional.empty();
         }
         try {
-            ShopConfig config = ShopConfig.parse(Files.readString(file, StandardCharsets.UTF_8));
+            var source = ShopCatalogFile.load(file);
+            var config = source.config();
             if (!config.complete()) {
                 LOGGER.warn("The shop is disabled: {} is missing {}", FILE_NAME, config.firstMissingKey());
             } else {
                 var catalog = config.catalog().get();
+                reportUnknownIds(catalog);
                 if (catalog.buysEverything()) {
                     LOGGER.info("Shop is active: {} item(s) priced by name, and everything else at {} Scrip;"
                                     + " bulk threshold {} units",
@@ -54,10 +58,29 @@ public final class ShopConfigLoader {
                             catalog.size(), config.pricing().get().threshold());
                 }
             }
-            return config;
+            return Optional.of(source);
         } catch (IOException | RuntimeException failure) {
             LOGGER.error("Shop config {} could not be read, so the shop is disabled", FILE_NAME, failure);
-            return ShopConfig.unconfigured();
+            return Optional.empty();
         }
+    }
+
+    /**
+     * Names every priced id that no item is registered under.
+     *
+     * <p>This is a log line rather than a load failure on purpose. A server that has removed a mod still needs to
+     * start, and a single stale line in the price table must not disable the whole shop; the owner sees the id, fixes
+     * or deletes one entry, and reloads. It runs once at startup, after the item registry is frozen, so the lookup is
+     * a map read per priced id and never touches the tick loop.
+     */
+    private static void reportUnknownIds(ShopCatalog catalog) {
+        var registry = BuiltInRegistries.ITEM;
+        java.util.List<String> unknown = catalog.unknownIds(id -> {
+            ResourceLocation key = ResourceLocation.tryParse(id);
+            return key != null && registry.containsKey(key);
+        });
+        if (unknown.isEmpty()) return;
+        LOGGER.warn("Shop prices name {} item(s) that are not registered, so nobody can sell them: {}",
+                unknown.size(), String.join(", ", unknown));
     }
 }

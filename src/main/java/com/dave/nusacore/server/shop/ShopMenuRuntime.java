@@ -31,6 +31,7 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -53,8 +54,8 @@ import java.util.function.Consumer;
  * may already have been paid. That ordering is the only one where a crash can cost a player items they can get back,
  * never Scrip they cannot.
  *
- * <p>The preview and the sale price through the same {@code ShopService.quote}, so the total under the box and the
- * total the sale pays cannot disagree — the screen never does that arithmetic itself.
+ * <p>The preview and sale use the same pricing function. The sale accepts a preview only while its quoted catalog
+ * prices still apply; an already accepted batch keeps those catalog prices until all its lines finish.
  *
  * <p>The screen is refreshed every second while it is open, which is what makes the price a player sees the price they
  * will be paid: a sale by anyone in the same guild, or the hourly recovery, changes the number on the row.
@@ -80,9 +81,17 @@ public final class ShopMenuRuntime {
         private long revision = 1;
         private long lastRequestId;
         private boolean pending;
+        private QuoteBasis preview;
 
         private Session(long menuId) {
             this.menuId = menuId;
+        }
+    }
+
+    record QuoteBasis(ShopCatalog catalog, List<ShopLine> lines) {
+        boolean matches(ShopCatalog current, List<ShopLine> requested) {
+            return current != null && lines.equals(requested)
+                    && lines.stream().allMatch(line -> catalog.price(line.itemId()).equals(current.price(line.itemId())));
         }
     }
 
@@ -163,6 +172,14 @@ public final class ShopMenuRuntime {
         ServerPlayNetworking.send(player, snapshot(player, service, session));
     }
 
+    /** Give a changed catalog a new snapshot revision before processing further sale requests. */
+    void catalogChanged(MinecraftServer server) {
+        for (UUID id : List.copyOf(sessions.keySet())) {
+            var player = server.getPlayerList().getPlayer(id);
+            if (player != null && ServerPlayNetworking.canSend(player, ShopPayload.TYPE)) refresh(player);
+        }
+    }
+
     private void close(UUID playerId, long menuId) {
         Session session = sessions.get(playerId);
         if (session != null && session.menuId == menuId) sessions.remove(playerId);
@@ -217,11 +234,12 @@ public final class ShopMenuRuntime {
     /**
      * Prices the staging box without selling anything.
      *
-     * <p>No session flag is touched: a preview writes nothing, so it can never make a sale stale or be answered out of
-     * order. A request against a menu the server no longer recognises is answered as not fresh, which tells the screen
-     * to wait for the next snapshot instead of showing a total for a state that has moved.
+     * <p>Keep the quote's catalog and selection in the session, without touching inventory or storage. A request
+     * against an old snapshot cannot replace that quote.
      */
-    private void preview(ServerPlayer player, ShopPreviewRequest request) {
+    void preview(ServerPlayer player, ShopPreviewRequest request) {
+        if (request.protocolVersion() != ShopProtocol.PREVIEW_VERSION || request.requestId() < 1
+                || !ServerPlayNetworking.canSend(player, ShopPreviewPayload.TYPE)) return;
         Session session = sessions.get(player.getUUID());
         ShopService service = ShopStorageLifecycle.service().orElse(null);
         if (session == null || service == null || request.menuId() != session.menuId
@@ -233,15 +251,19 @@ public final class ShopMenuRuntime {
         }
         List<ShopLine> lines = ShopLine.clamp(request.lines(), carriedIds(player));
         List<ShopPreviewPayload.Quote> quotes = new ArrayList<>(lines.size());
+        var catalog = service.catalog().orElse(null);
+        Instant at = service.now();
         long total = 0;
         for (ShopLine line : lines) {
-            Optional<SaleQuote> quote = service.quote(player.getUUID(), line.itemId(), line.count(), service.now());
+            var quote = service.quote(catalog, player.getUUID(), line.itemId(), line.count(), at);
             if (quote.isEmpty()) continue;
             SaleQuote priced = quote.get();
             quotes.add(new ShopPreviewPayload.Quote(line.itemId(), line.count(), priced.total(),
                     priced.effectivePercent()));
             total += priced.total();
         }
+        session.preview = total > 0 && lines.equals(request.lines()) && quotes.size() == lines.size()
+                ? new QuoteBasis(catalog, lines) : null;
         ServerPlayNetworking.send(player, new ShopPreviewPayload(ShopProtocol.PREVIEW_VERSION, session.menuId,
                 request.requestId(), true, quotes, total));
     }
@@ -251,7 +273,8 @@ public final class ShopMenuRuntime {
     // ---------------------------------------------------------------------------------------------------------
 
     /** The sale itself: one path, taken by the screen's Jual button and by nothing else. */
-    private void sell(ServerPlayer player, ShopActionRequest request) {
+    void sell(ServerPlayer player, ShopActionRequest request) {
+        if (request.requestId() < 1 || !ServerPlayNetworking.canSend(player, ShopActionResultPayload.TYPE)) return;
         Session session = sessions.get(player.getUUID());
         if (session == null || session.menuId != request.menuId()) {
             send(player, ShopActionResultPayload.STALE_MENU, request.requestId(), false, true, "");
@@ -263,6 +286,7 @@ public final class ShopMenuRuntime {
         }
         if (request.revision() != session.revision) {
             send(player, ShopActionResultPayload.STALE_MENU, request.requestId(), false, true, "");
+            refresh(player);
             return;
         }
         if (session.pending) {
@@ -284,6 +308,12 @@ public final class ShopMenuRuntime {
             send(player, Messages.NO_PERMISSION, request.requestId(), false, true, "");
             return;
         }
+        var catalog = service.catalog().orElse(null);
+        if (session.preview == null || !session.preview.matches(catalog, request.lines())) {
+            send(player, ShopActionResultPayload.STALE_MENU, request.requestId(), false, true, "");
+            refresh(player);
+            return;
+        }
 
         List<ShopLine> lines = ShopLine.clamp(request.lines(), carriedIds(player));
         if (lines.isEmpty()) {
@@ -291,9 +321,11 @@ public final class ShopMenuRuntime {
             return;
         }
         session.pending = true;
+        session.preview = null;
         long requestId = request.requestId();
-        sellLines(player, service, lines, 0, new SaleTally(), tally -> {
+        sellLines(player, service, catalog, service.now(), lines, 0, new SaleTally(), tally -> {
             session.pending = false;
+            if (sessions.get(player.getUUID()) != session) return;
             ShopResult answer = tally.answer(balanceOf(player.getUUID()));
             send(player, answer.messageKey(), requestId, answer.ok(), answer.definite(), argumentsOf(answer));
             refresh(player);
@@ -306,8 +338,8 @@ public final class ShopMenuRuntime {
      * <p>Sequential on purpose: two lines of the same type cannot be priced against each other's penalty, and a line
      * that fails leaves the later ones untouched rather than dragging them down with it.
      */
-    private void sellLines(ServerPlayer player, ShopService service, List<ShopLine> lines, int index, SaleTally tally,
-            Consumer<SaleTally> done) {
+    private void sellLines(ServerPlayer player, ShopService service, ShopCatalog catalog, Instant at, List<ShopLine> lines,
+            int index, SaleTally tally, Consumer<SaleTally> done) {
         if (index >= lines.size()) {
             done.accept(tally);
             return;
@@ -315,21 +347,23 @@ public final class ShopMenuRuntime {
         ShopLine line = lines.get(index);
         Optional<Item> item = ShopInventory.itemOf(line.itemId());
         Optional<SaleQuote> quoted = item.isEmpty() ? Optional.empty()
-                : service.quote(player.getUUID(), line.itemId(), line.count(), service.now());
+                : service.quote(catalog, player.getUUID(), line.itemId(), line.count(), at);
         if (quoted.isEmpty()) {
             tally.failed(Messages.SHOP_ITEM_NOT_BUYABLE, line.itemId());
-            sellLines(player, service, lines, index + 1, tally, done);
+            sellLines(player, service, catalog, at, lines, index + 1, tally, done);
             return;
         }
         List<ItemStack> taken = ShopInventory.remove(player, item.get(), line.count());
-        if (taken.isEmpty()) {
+        if (taken.stream().mapToInt(ItemStack::getCount).sum() != line.count()) {
+            // Inventory may have changed while an earlier line of the batch was committing.
+            ShopInventory.giveBack(player, taken);
             tally.failed(Messages.SHOP_NOTHING_TO_SELL, line.itemId());
-            sellLines(player, service, lines, index + 1, tally, done);
+            sellLines(player, service, catalog, at, lines, index + 1, tally, done);
             return;
         }
         SaleQuote quote = quoted.get();
         MinecraftServer server = player.getServer();
-        service.sell(player.getUUID(), line.itemId(), line.count()).whenComplete((result, failure) -> {
+        service.sell(catalog, player.getUUID(), line.itemId(), line.count(), at).whenComplete((result, failure) -> {
             if (server == null) return;
             server.execute(() -> {
                 if (failure != null || result == null) {
@@ -341,7 +375,7 @@ public final class ShopMenuRuntime {
                     else if (result.definite()) tally.failed(result.messageKey(), line.itemId());
                     else tally.unknown();
                 }
-                sellLines(player, service, lines, index + 1, tally, done);
+                sellLines(player, service, catalog, at, lines, index + 1, tally, done);
             });
         });
     }

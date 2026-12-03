@@ -17,10 +17,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-import static com.dave.nusacore.client.MenuPalette.*;
+import static com.dave.nusacore.client.BookPalette.*;
 
 /**
- * Draws the four /menu pages that are not the land under the player, and turns clicks into actions.
+ * Draws the /menu pages that are not the land under the player, and turns clicks into actions.
  *
  * <p>Everything here reads a {@link PanelPayload} and nothing else: no price, no role, no "may I" decision is made on
  * this side. A button is drawn only where the payload says the action applies, and pressing it sends an intent the
@@ -31,8 +31,8 @@ import static com.dave.nusacore.client.MenuPalette.*;
  * version of this class ended up with an "Terima" button whose clickable area sat twenty pixels above the button, and a
  * kick button that was not clickable at all. A control that is not drawn is not clickable, by construction.
  *
- * <p>Lists page rather than scroll. Four member rows, four quest rows, five invoices — the sizes are chosen so the page
- * fits the panel at the smallest window the frame supports, which is the same rule the shop's chest follows.
+ * <p>Lists page rather than scroll. Four member rows, four quest rows, five invoices, four payees — the sizes are chosen
+ * so the page fits the panel at the smallest window the frame supports, which is the same rule the shop's chest follows.
  */
 final class PanelPages {
     interface Actions {
@@ -44,6 +44,9 @@ final class PanelPages {
 
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.forLanguageTag("id-ID"));
     private static final int ROW = 20;
+    private static final int CLAIM_ROW = 38;
+    private static final int CLAIM_ROW_OPEN = 66;
+    private static final int CLAIM_ROW_GAP = 4;
     private static final int MEMBER_ROWS = 4;
     private static final int QUEST_ROWS = 4;
     private static final int INVOICE_ROWS = 5;
@@ -86,6 +89,7 @@ final class PanelPages {
     }
 
     void openForm(PanelAction action, String targetPrefix) {
+        releaseConfirm = "";
         formAction = action;
         formValue = "";
         formTarget = targetPrefix;
@@ -94,6 +98,7 @@ final class PanelPages {
             case GUILD_DESCRIBE -> PanelText.GUILD_DESCRIPTION_HINT;
             case GUILD_INVITE, GUILD_KICK, GUILD_TRANSFER -> PanelText.GUILD_TARGET_HINT;
             case CLAIM_TRUST -> PanelText.CLAIMS_TRUST_HINT;
+            case PAY_SEND -> PanelText.PROFILE_PAY_AMOUNT;
             default -> "";
         };
     }
@@ -101,16 +106,21 @@ final class PanelPages {
     void formValue(String value) { formValue = value; }
     void closeForm() { formAction = null; formValue = ""; formLabel = ""; formTarget = ""; }
 
+    void leavePage() {
+        targets.clear();
+        confirm = null;
+        releaseConfirm = "";
+        closeForm();
+    }
+
     void reset() {
+        leavePage();
         memberPage = 0;
         questPage = 0;
         invoicePage = 0;
         manageOpen = false;
-        confirm = null;
         selectedClaim = "";
-        releaseConfirm = "";
         questTab = 0;
-        closeForm();
     }
 
     // ---------------------------------------------------------------------------------------------------------
@@ -142,6 +152,7 @@ final class PanelPages {
             case QUEST -> drawQuest(g, font, layout, payload.quest(), mouseX, mouseY);
             case TAX -> drawTax(g, font, layout, payload.tax(), mouseX, mouseY);
             case CLAIMS -> drawClaims(g, font, layout, payload.claims(), mouseX, mouseY);
+            case PROFILE -> drawProfile(g, font, layout, payload.profile(), mouseX, mouseY);
             default -> { }
         }
     }
@@ -302,9 +313,52 @@ final class PanelPages {
         else openForm(action);
     }
 
-    private void drawQuest(GuiGraphics g, Font font, MenuLayout layout, PanelPayload.Quest quest, int mouseX,
+    private void drawProfile(GuiGraphics g, Font font, MenuLayout layout, PanelPayload.Profile profile, int mouseX,
             int mouseY) {
         MenuLayout.Rect content = layout.content();
+        int y = content.y();
+
+        String identity = profile.nusaId().isEmpty()
+                ? PanelText.PROFILE_NO_NUSAID
+                : String.format(PanelText.PROFILE_NUSAID, profile.nusaId());
+        String guildFact = profile.guild().isEmpty()
+                ? PanelText.PROFILE_NO_GUILD
+                : String.format(PanelText.PROFILE_GUILD, profile.guild());
+        String facts = guildFact + "    " + String.format(PanelText.PROFILE_BALANCE, profile.balance());
+        String claims = String.format(PanelText.PROFILE_CLAIMS, profile.claimedBlocks(), profile.freeBlocks());
+        y = card(g, font, content, y, profile.name(), clip(font, facts, content.width() - 12),
+                clip(font, identity + "    " + claims, content.width() - 12), INK);
+        y += 2;
+        y = section(g, font, content, y, PanelText.PROFILE_PLAYERS);
+
+        if (profile.players().isEmpty()) {
+            g.drawString(font, PanelText.PROFILE_NO_PLAYERS, content.x() + 4, y, SECONDARY, false);
+            return;
+        }
+        for (PanelPayload.Payee payee : profile.players()) {
+            if (y + ROW > content.bottom()) break;
+            MenuLayout.Rect row = new MenuLayout.Rect(content.x(), y, content.width(), ROW);
+            g.fill(row.x(), row.y(), row.right(), row.y() + 1, BORDER);
+            MenuLayout.Rect pay = button(row.right() - 50, row.y() + 3, 46, 15);
+            int textRight = profile.payEnabled() ? pay.x() - 6 : row.right() - 4;
+            g.drawString(font, payee.name(), row.x() + 4, row.y() + 2, INK, false);
+            String payeeGuild = payee.guild().isEmpty() ? PanelText.PROFILE_NO_GUILD : payee.guild();
+            String detail = (payee.nusaId().isEmpty()
+                    ? PanelText.PROFILE_NO_NUSAID
+                    : String.format(PanelText.PROFILE_NUSAID, payee.nusaId())) + "    " + payeeGuild;
+            g.drawString(font, clip(font, detail, textRight - row.x() - 8),
+                    row.x() + 4, row.y() + 11, SECONDARY, false);
+            if (profile.payEnabled()) {
+                drawButton(g, font, pay, PanelText.PROFILE_PAY, true, true, mouseX, mouseY,
+                        () -> openForm(PanelAction.PAY_SEND,
+                                payee.name() + "|" + payee.playerId() + "|"));
+            }
+            y += ROW;
+        }
+    }
+
+    private void drawQuest(GuiGraphics g, Font font, MenuLayout layout, PanelPayload.Quest quest, int mouseX,
+            int mouseY) {        MenuLayout.Rect content = layout.content();
         int y = content.y();
 
         // Two tabs, one page. The server splits the lists, so this is a switch, not a filter.
@@ -438,10 +492,21 @@ final class PanelPages {
             g.drawString(font, PanelText.CLAIMS_EMPTY, content.x() + 4, y + 4, INK, false);
             g.drawString(font, PanelText.CLAIMS_EMPTY_HINT, content.x() + 4, y + 16, SECONDARY, false);
         } else {
-            for (PanelPayload.Claim claim : claims.rows()) {
+            // Keep a selected row's full action strip on the page, even if it was the last collapsed row that fit.
+            int start = 0;
+            if (!selectedClaim.isEmpty()) {
+                for (int i = 0; i < claims.rows().size(); i++) {
+                    if (!claimTarget(claims.rows().get(i)).equals(selectedClaim)) continue;
+                    int preceding = Math.max(0, (listBottom - y - CLAIM_ROW_OPEN) / (CLAIM_ROW + CLAIM_ROW_GAP));
+                    start = Math.max(0, i - preceding);
+                    break;
+                }
+            }
+            for (int i = start; i < claims.rows().size(); i++) {
+                PanelPayload.Claim claim = claims.rows().get(i);
                 String target = claimTarget(claim);
                 boolean open = target.equals(selectedClaim);
-                int height = open ? 66 : 38;
+                int height = open ? CLAIM_ROW_OPEN : CLAIM_ROW;
                 if (y + height > listBottom) break;
                 MenuLayout.Rect box = new MenuLayout.Rect(content.x(), y, content.width(), height);
                 g.fill(box.x(), box.y(), box.right(), box.bottom(), claim.suspended() ? 0xFFEDE3D6 : HIGHLIGHT);
@@ -461,6 +526,11 @@ final class PanelPages {
                     g.drawString(font, String.format(PanelText.CLAIMS_SUSPENDED, claim.arrears()),
                             box.x() + 5, box.y() + 27, DANGER, false);
                 }
+                // The card is behind its buttons, so register it first for reverse-order hit testing.
+                target(box, () -> {
+                    selectedClaim = open ? "" : target;
+                    releaseConfirm = "";
+                });
                 if (open) {
                     int actionsY = box.y() + 40;
                     MenuLayout.Rect trust = button(box.x() + 5, actionsY, 96, 16);
@@ -468,21 +538,18 @@ final class PanelPages {
                             () -> openForm(PanelAction.CLAIM_TRUST, target + "|"));
                     boolean asking = target.equals(releaseConfirm);
                     MenuLayout.Rect release = button(trust.right() + 6, actionsY, 70, 16);
-                    drawButton(g, font, release, asking ? PanelText.GUILD_CONFIRM : PanelText.CLAIMS_RELEASE,
+                    drawButton(g, font, release, asking ? PanelText.CLAIMS_RELEASE_CONFIRM : PanelText.CLAIMS_RELEASE,
                             false, true, mouseX, mouseY, () -> {
                                 if (!asking) {
                                     releaseConfirm = target;
                                     return;
                                 }
+                                if (!target.equals(releaseConfirm)) return;
                                 releaseConfirm = "";
                                 panel(PanelAction.CLAIM_RELEASE, target);
                             });
                 }
-                target(box, () -> {
-                    selectedClaim = open ? "" : target;
-                    releaseConfirm = "";
-                });
-                y += height + 4;
+                y += height + CLAIM_ROW_GAP;
             }
         }
 
@@ -527,13 +594,15 @@ final class PanelPages {
      * one a player sees under the cursor.
      */
     boolean click(double mouseX, double mouseY) {
+        if (formOpen()) return false;
         for (int index = targets.size() - 1; index >= 0; index--) {
             Target target = targets.get(index);
             if (!target.rect().contains(mouseX, mouseY)) continue;
             target.action().run();
             return true;
         }
-        if (confirm != null) confirm = null;
+        confirm = null;
+        releaseConfirm = "";
         return false;
     }
 
@@ -607,6 +676,7 @@ final class PanelPages {
     }
 
     private void panel(PanelAction action, String value) {
+        releaseConfirm = "";
         if (actions != null) actions.panel(action, value);
     }
 

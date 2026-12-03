@@ -120,6 +120,8 @@ public final class ClaimCommands {
     public LiteralArgumentBuilder<CommandSourceStack> trustBuilder() {
         return literal(TRUST)
                 .then(argumentOf("player")
+                        .suggests(com.dave.nusacore.server.command.Suggestions.onlinePlayers(
+                                CommandSourceStack::getServer))
                         .executes(context -> trust(context, ALL_TRUST))
                         .then(scopedArgument(this::trustWithScope)));
     }
@@ -128,6 +130,8 @@ public final class ClaimCommands {
     public LiteralArgumentBuilder<CommandSourceStack> untrustBuilder() {
         return literal(UNTRUST)
                 .then(argumentOf("player")
+                        .suggests(com.dave.nusacore.server.command.Suggestions.onlinePlayers(
+                                CommandSourceStack::getServer))
                         .executes(context -> untrust(context, null))
                         .then(scopedArgument(this::untrustWithScope)));
     }

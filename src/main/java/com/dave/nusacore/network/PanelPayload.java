@@ -13,10 +13,10 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * One /menu page that is not the land under the player: claims, guild, quests, or tax.
+ * One /menu page that is not the land under the player: claims, guild, quests, tax, or profile.
  *
- * <p>One channel for four pages, because they share a lifecycle: a player opens a page, the server sends it, and the
- * page refreshes while it is open. A channel per page would mean four subscriptions, four close paths, and four
+ * <p>One channel for five pages, because they share a lifecycle: a player opens a page, the server sends it, and the
+ * page refreshes while it is open. A channel per page would mean five subscriptions, five close paths, and five
  * protocol versions for the same idea.
  *
  * <p>The payload carries only the section its {@code page} names. That keeps a guild page from shipping quest rows and
@@ -35,7 +35,8 @@ public record PanelPayload(
         Guild guild,
         Quest quest,
         Tax tax,
-        Claims claims) implements CustomPacketPayload {
+        Claims claims,
+        Profile profile) implements CustomPacketPayload {
 
     /** Ready to render. */
     public static final byte READY = 0;
@@ -56,6 +57,7 @@ public record PanelPayload(
     public static final int MAX_QUESTS = 32;
     public static final int MAX_INVOICES = 16;
     public static final int MAX_CLAIMS = 8;
+    public static final int MAX_PAYEES = 4;
 
     public static final Type<PanelPayload> TYPE = new Type<>(
             ResourceLocation.fromNamespaceAndPath("nusacore", "panel_v1"));
@@ -68,8 +70,15 @@ public record PanelPayload(
         Objects.requireNonNull(quest, "quest");
         Objects.requireNonNull(tax, "tax");
         Objects.requireNonNull(claims, "claims");
+        Objects.requireNonNull(profile, "profile");
         if (menuId < 1 || revision < 1) throw new IllegalArgumentException("Bad panel identity");
         if (page < 0 || page >= PanelPage.values().length) throw new IllegalArgumentException("Bad panel page");
+    }
+
+    /** Keeps every page that does not carry a profile readable at its old call shape. */
+    public PanelPayload(int protocolVersion, long menuId, long revision, byte page, byte readiness, Guild guild,
+            Quest quest, Tax tax, Claims claims) {
+        this(protocolVersion, menuId, revision, page, readiness, guild, quest, tax, claims, Profile.empty());
     }
 
     public PanelPage pageKind() { return PanelPage.of(page); }
@@ -95,6 +104,7 @@ public record PanelPayload(
             case QUEST -> value.quest().write(buf);
             case TAX -> value.tax().write(buf);
             case CLAIMS -> value.claims().write(buf);
+            case PROFILE -> value.profile().write(buf);
             default -> { }
         }
     }
@@ -109,14 +119,16 @@ public record PanelPayload(
         Quest quest = Quest.empty();
         Tax tax = Tax.empty();
         Claims claims = Claims.empty();
+        Profile profile = Profile.empty();
         switch (PanelPage.of(page)) {
             case GUILD -> guild = Guild.read(buf);
             case QUEST -> quest = Quest.read(buf);
             case TAX -> tax = Tax.read(buf);
             case CLAIMS -> claims = Claims.read(buf);
+            case PROFILE -> profile = Profile.read(buf);
             default -> { }
         }
-        return new PanelPayload(version, menu, revision, page, readiness, guild, quest, tax, claims);
+        return new PanelPayload(version, menu, revision, page, readiness, guild, quest, tax, claims, profile);
     }
 
     // ---------------------------------------------------------------------------------------------------------
@@ -431,5 +443,84 @@ public record PanelPayload(
 
         /** Area in blocks, which is what the allowance is spent by. */
         public long area() { return (long) width() * depth(); }
+    }
+
+    /**
+     * The viewer's own identity plus the players they can pay right now.
+     *
+     * <p>A payee is online by construction: the list is the server's player list, so it never offers a name that a
+     * payment could not reach. The NusaID may be empty for a player whose join record has not landed yet; the page
+     * shows that honestly instead of inventing an id.
+     *
+     * @param payEnabled whether the viewer holds the node /pay checks, which decides if a button is drawn at all
+     */
+    public record Profile(String name, String nusaId, String guild, long balance, long claimedBlocks, int freeBlocks,
+            boolean payEnabled, List<Payee> players) {
+        public Profile {
+            Objects.requireNonNull(name, "name");
+            Objects.requireNonNull(nusaId, "nusaId");
+            Objects.requireNonNull(guild, "guild");
+            players = List.copyOf(players);
+            if (name.length() > MAX_NAME) throw new IllegalArgumentException("Bad profile name");
+            if (nusaId.length() > MAX_NAME || guild.length() > MAX_NAME) {
+                throw new IllegalArgumentException("Profile text too long");
+            }
+            if (balance < 0 || claimedBlocks < 0 || freeBlocks < 0) {
+                throw new IllegalArgumentException("Negative profile figure");
+            }
+            if (players.size() > MAX_PAYEES) throw new IllegalArgumentException("Too many payees");
+        }
+
+        public static Profile empty() {
+            return new Profile("", "", "", 0L, 0L, 0, false, List.of());
+        }
+
+        void write(RegistryFriendlyByteBuf buf) {
+            buf.writeUtf(name, MAX_NAME);
+            buf.writeUtf(nusaId, MAX_NAME);
+            buf.writeUtf(guild, MAX_NAME);
+            buf.writeLong(balance);
+            buf.writeLong(claimedBlocks);
+            buf.writeVarInt(freeBlocks);
+            buf.writeBoolean(payEnabled);
+            buf.writeByte(players.size());
+            for (Payee payee : players) {
+                buf.writeUtf(payee.name(), MAX_NAME);
+                buf.writeUtf(payee.nusaId(), MAX_NAME);
+                buf.writeUtf(payee.guild(), MAX_NAME);
+                buf.writeUUID(payee.playerId());
+            }
+        }
+
+        static Profile read(RegistryFriendlyByteBuf buf) {
+            String name = buf.readUtf(MAX_NAME);
+            String nusaId = buf.readUtf(MAX_NAME);
+            String guild = buf.readUtf(MAX_NAME);
+            long balance = buf.readLong();
+            long claimedBlocks = buf.readLong();
+            int freeBlocks = buf.readVarInt();
+            boolean payEnabled = buf.readBoolean();
+            int count = buf.readUnsignedByte();
+            List<Payee> players = new ArrayList<>(count);
+            for (int index = 0; index < count; index++) {
+                players.add(new Payee(buf.readUtf(MAX_NAME), buf.readUtf(MAX_NAME), buf.readUtf(MAX_NAME),
+                        buf.readUUID()));
+            }
+            return new Profile(name, nusaId, guild, balance, claimedBlocks, freeBlocks, payEnabled, players);
+        }
+    }
+
+    /** One player the viewer may pay, as the page lists them. The UUID is the address; the name is display text. */
+    public record Payee(String name, String nusaId, String guild, UUID playerId) {
+        public Payee {
+            Objects.requireNonNull(name, "name");
+            Objects.requireNonNull(nusaId, "nusaId");
+            Objects.requireNonNull(guild, "guild");
+            Objects.requireNonNull(playerId, "playerId");
+            if (name.isEmpty() || name.length() > MAX_NAME) throw new IllegalArgumentException("Bad payee name");
+            if (nusaId.length() > MAX_NAME || guild.length() > MAX_NAME) {
+                throw new IllegalArgumentException("Payee text too long");
+            }
+        }
     }
 }

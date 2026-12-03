@@ -4,68 +4,61 @@ import com.dave.nusacore.core.message.Messages;
 import com.dave.nusacore.core.message.ShopMenuText;
 import com.dave.nusacore.core.shop.BulkPricing;
 import com.dave.nusacore.core.shop.ShopLine;
-import com.dave.nusacore.core.ui.MenuLayout;
+import com.dave.nusacore.core.ui.MenuLayout.Rect;
 import com.dave.nusacore.core.ui.ShopLayout;
 import com.dave.nusacore.network.ShopActionResultPayload;
 import com.dave.nusacore.network.ShopPayload;
 import com.dave.nusacore.network.ShopPreviewPayload;
 
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.AbstractButton;
+import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
-import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
-import static com.dave.nusacore.client.MenuPalette.*;
+import static com.dave.nusacore.client.BookPalette.*;
 
-/**
- * The shop as a chest: a staging box, the player's bag, and one action strip. Nothing scrolls.
- *
- * <p>The screen exists because a list of forty priced rows made a player scroll to find what they were carrying. A
- * chest removes the list: the player stages what they want to sell, and the box shows what that pays. The amount is
- * therefore a choice, not "everything the server can find", which is also why one click can no longer empty a stack by
- * accident.
- *
- * <p>Every number comes from the server. The unit price and the standing penalty arrive in the snapshot; the total
- * under the box arrives in a preview priced by the same function the sale uses. The screen never multiplies anything,
- * so the number the player reads is the number the sale pays.
- *
- * <p>Staging is client-side and keyed by item type, one slot per type. It survives a snapshot refresh and is pruned to
- * what the player still carries, so a sale that moved items cannot leave a phantom count behind.
- */
+/** The keeper's counter. Staging is a view of the bag, not an inventory mutation. */
 final class ShopScreen extends Screen {
     private static final int STAGING_SLOTS = ShopLayout.COLUMNS * ShopLayout.STAGING_ROWS;
     private static final int BAG_SLOTS = ShopLayout.COLUMNS * ShopLayout.BAG_ROWS;
-    private static final int BUTTON_HEIGHT = 20;
-    private static final int SELL_WIDTH = 78;
-    private static final int CLEAR_WIDTH = 68;
+    private static final Locale NUMBERS = Locale.forLanguageTag("id-ID");
+
+    private record Stock(String id, ItemStack stack, int count) { }
 
     private final long menuId;
     private ShopPayload snapshot;
     private ShopLayout layout;
-    private Map<String, ShopPayload.Entry> prices = Map.of();
-    /** What the shop pays for an item it did not name, or 0 when it buys only the named ones. */
-    private long defaultPrice;
-
-    /** What the player staged, in the order they staged it. One entry per item type. */
+    private Map<String, ShopPayload.Entry> prices;
     private final Map<String, Integer> staged = new LinkedHashMap<>();
-    /** The last preview the server sent, and the staged set it was computed for. */
-    private List<ShopPreviewPayload.Quote> quotes = List.of();
-    private List<ShopLine> previewed = List.of();
-    /** The set the last preview request carried; the reply is trusted only against this, not against the live box. */
-    private List<ShopLine> requested = List.of();
-    private long previewTotal;
-    private long previewCounter;
-    private long lastPreviewRequestId;
+    private final List<SlotButton> trayButtons = new ArrayList<>(STAGING_SLOTS);
+    private final List<SlotButton> bagButtons = new ArrayList<>(BAG_SLOTS);
+    private CounterButton sellButton;
+    private CounterButton clearButton;
+    private String inspectedId;
+    private SlotButton activeInspection;
 
+    private List<ShopLine> requested = List.of();
+    private ShopPreviewPayload quote;
+    private long previewCounter;
+    private long previewRequest;
+    private int previewTicks;
+    private boolean quoteUnavailable;
+
+    private long saleRequest;
+    private long waitForRevision;
+    private int saleTicks;
     private String feedback = "";
     private int feedbackTone = INK;
     private boolean closed;
@@ -83,47 +76,99 @@ final class ShopScreen extends Screen {
 
     @Override protected void init() {
         layout = ShopLayout.at(width, height);
-        requestPreview();
+        trayButtons.clear();
+        bagButtons.clear();
+        if (layout.close().width() > 0) {
+            CounterButton close = addRenderableWidget(new CounterButton(layout.close(), ShopMenuText.CLOSE, "×",
+                    false, true, this::onClose));
+            close.setTooltip(Tooltip.create(Component.literal(ShopMenuText.CLOSE)));
+        }
+        if (!layout.fits()) return;
+        for (int i = 0; i < STAGING_SLOTS; i++) {
+            trayButtons.add(addRenderableWidget(new SlotButton(layout.slotRect(layout.stagingGrid(), i), true)));
+        }
+        for (int i = 0; i < BAG_SLOTS; i++) {
+            bagButtons.add(addRenderableWidget(new SlotButton(layout.slotRect(layout.bagGrid(), i), false)));
+        }
+        sellButton = addRenderableWidget(new CounterButton(layout.sell(), ShopMenuText.SELL, ShopMenuText.SELL,
+                true, false, this::sellStaged));
+        clearButton = addRenderableWidget(new CounterButton(layout.clear(), ShopMenuText.CLEAR, ShopMenuText.CLEAR,
+                false, false, this::clear));
+        syncControls();
     }
 
     void update(ShopPayload value) {
+        if (value.revision() <= snapshot.revision()) return;
+        var before = snapshot;
+        var formerPrices = prices;
         snapshot = value;
         prices = index(value);
-        defaultPrice = value.defaultPrice();
+        if (saleRequest != 0 || waitForRevision >= value.revision()) {
+            syncControls();
+            return;
+        }
+        waitForRevision = 0;
         prune();
-        requestPreview();
+        if (!sameQuoteAs(before, formerPrices)) requestPreview();
+        syncControls();
+    }
+
+    private boolean sameQuoteAs(ShopPayload before, Map<String, ShopPayload.Entry> formerPrices) {
+        if (!ready() || (quote == null && previewRequest == 0) || !requested.equals(stagedLines())
+                || before.threshold() != snapshot.threshold() || before.dropPercent() != snapshot.dropPercent()) {
+            return false;
+        }
+        // An unchanged named price stays usable across balance-only refreshes. A default-priced item has no penalty
+        // in the snapshot, so it always needs a new quote.
+        return requested.stream().allMatch(line -> prices.containsKey(line.itemId())
+                && prices.get(line.itemId()).equals(formerPrices.get(line.itemId())));
     }
 
     void acceptPreview(ShopPreviewPayload payload) {
-        if (payload.requestId() != lastPreviewRequestId) return;
-        if (!payload.fresh()) {
-            // The server no longer recognises this menu; the next snapshot decides what the box may show.
-            quotes = List.of();
-            previewed = List.of();
-            previewTotal = 0;
-            return;
+        if (previewRequest == 0 || payload.requestId() != previewRequest || busy()) return;
+        previewRequest = 0;
+        quoteUnavailable = !payload.fresh() || !matchesRequest(payload);
+        quote = quoteUnavailable ? null : payload;
+        syncControls();
+    }
+
+    private boolean matchesRequest(ShopPreviewPayload payload) {
+        if (requested.size() != payload.quotes().size()) return false;
+        for (int i = 0; i < requested.size(); i++) {
+            var line = requested.get(i);
+            var quoted = payload.quotes().get(i);
+            if (!line.itemId().equals(quoted.itemId()) || line.count() != quoted.count()) return false;
         }
-        quotes = payload.quotes();
-        previewTotal = payload.total();
-        // The reply describes what was asked, not what the box holds now; if the player changed the box meanwhile,
-        // previewed stays behind and the strip keeps saying it is counting.
-        previewed = requested;
+        return true;
     }
 
     void acceptResult(ShopActionResultPayload result) {
+        if (result.requestId() != saleRequest) return;
+        saleRequest = 0;
+        // The result can arrive before the server's inventory and balance updates.
+        waitForRevision = snapshot.revision();
         feedback = ShopMenuText.result(result.messageKey(), result.arguments().toArray())
-                .orElse(result.messageKey());
-        feedbackTone = result.success() ? INK : (result.definite() ? DANGER : SECONDARY);
-        if (result.success()) {
+                .orElse(ShopMenuText.RESULT_UNKNOWN);
+        feedbackTone = result.success() ? INK : DANGER;
+        if (result.success() || !result.definite() || Messages.SHOP_SOLD_BATCH_PARTIAL.equals(result.messageKey())) {
+            // A partial result has no per-type breakdown. Don't stage fresh stock under an already sold type.
             staged.clear();
-            quotes = List.of();
-            previewed = List.of();
-            previewTotal = 0;
+            inspectedId = null;
         }
-        requestPreview();
+        quote = null;
+        previewRequest = 0;
+        syncControls();
     }
 
-    /** Called on disconnect: the server is gone, so no close packet is sent. */
+    @Override public void tick() {
+        if (saleRequest != 0) saleTicks++;
+        if (previewRequest != 0 && ++previewTicks >= 60) {
+            previewRequest = 0;
+            quoteUnavailable = true;
+        }
+        syncControls();
+    }
+
     void detach() {
         closed = true;
     }
@@ -138,553 +183,491 @@ final class ShopScreen extends Screen {
     }
 
     @Override public Component getNarrationMessage() {
-        String state;
-        if (snapshot.readiness() == ShopPayload.READY) {
-            state = staged.size() + " " + ShopMenuText.STAGING + ", "
-                    + (isComputing() ? ShopMenuText.COMPUTING : previewTotal + " Scrip");
-        } else {
-            state = ShopMenuText.result(snapshot.readiness() == ShopPayload.NOT_CONFIGURED
-                    ? Messages.SHOP_MENU_NOT_CONFIGURED : Messages.SHOP_MENU_NOT_READY)
-                    .orElse(ShopMenuText.RULE_UNKNOWN);
-        }
-        return Component.literal(ShopMenuText.TITLE + ". " + state + ". " + feedback);
+        return Component.literal(ShopMenuText.TITLE + ". " + totalText() + ". " + statusText());
     }
-
-    // ---------------------------------------------------------------------------------------------------------
-    // Staging
-    // ---------------------------------------------------------------------------------------------------------
 
     private static Map<String, ShopPayload.Entry> index(ShopPayload value) {
-        Map<String, ShopPayload.Entry> map = new HashMap<>();
-        for (ShopPayload.Entry entry : value.entries()) map.put(entry.itemId(), entry);
-        return Map.copyOf(map);
+        Map<String, ShopPayload.Entry> entries = new HashMap<>();
+        for (var entry : value.entries()) entries.put(entry.itemId(), entry);
+        return Map.copyOf(entries);
     }
 
-    /** True when the shop pays for this item: either it is named, or a default price covers everything. */
-    private boolean buys(String itemId) {
-        return prices.containsKey(itemId) || defaultPrice > 0;
+    private boolean ready() {
+        return snapshot.readiness() == ShopPayload.READY;
     }
 
-    private void prune() {        staged.entrySet().removeIf(entry -> {
-            int carried = carried(entry.getKey());
-            if (carried < 1) return true;
-            entry.setValue(Math.min(entry.getValue(), carried));
+    private boolean busy() {
+        return saleRequest != 0 || waitForRevision != 0;
+    }
+
+    private boolean buys(String id) {
+        return prices.containsKey(id) || snapshot.defaultPrice() > 0;
+    }
+
+    private boolean canSell() {
+        return ready() && !busy() && quote != null && quote.total() > 0;
+    }
+
+    private void prune() {
+        staged.entrySet().removeIf(entry -> {
+            int count = carried(entry.getKey());
+            if (count == 0 || !buys(entry.getKey())) return true;
+            entry.setValue(Math.min(entry.getValue(), count));
             return false;
         });
     }
 
     private List<ShopLine> stagedLines() {
-        List<ShopLine> lines = new ArrayList<>(staged.size());
-        for (Map.Entry<String, Integer> entry : staged.entrySet()) {
-            int count = Math.min(entry.getValue(), BulkPricing.MAX_UNITS);
-            if (count < 1) continue;
-            lines.add(new ShopLine(entry.getKey(), count));
-        }
-        return List.copyOf(lines);
-    }
-
-    private boolean isComputing() {
-        return !staged.isEmpty() && !previewed.equals(stagedLines());
+        return staged.entrySet().stream().map(entry -> new ShopLine(entry.getKey(), entry.getValue())).toList();
     }
 
     private void requestPreview() {
-        List<ShopLine> lines = stagedLines();
-        if (lines.isEmpty()) {
-            quotes = List.of();
-            previewed = List.of();
-            requested = List.of();
-            previewTotal = 0;
-            return;
+        quote = null;
+        quoteUnavailable = false;
+        previewRequest = 0;
+        requested = stagedLines();
+        if (!ready() || busy() || requested.isEmpty()) return;
+        previewTicks = 0;
+        previewRequest = ++previewCounter;
+        if (!ShopClient.preview(menuId, snapshot.revision(), previewRequest, requested)) {
+            previewRequest = 0;
+            quoteUnavailable = true;
         }
-        if (snapshot == null || snapshot.readiness() != ShopPayload.READY) return;
-        lastPreviewRequestId = ++previewCounter;
-        // Until the answer lands the box says it is counting, rather than showing a total for an older set.
-        requested = lines;
-        previewed = List.of();
-        ShopClient.preview(menuId, snapshot.revision(), lastPreviewRequestId, lines);
     }
 
-    private void stage(int bagIndex) {
-        ItemStack stack = bagStack(bagIndex);
-        if (stack.isEmpty()) return;
-        String id = idOf(stack);
-        if (!buys(id)) {
-            feedback = ShopMenuText.TOOLTIP_NOT_BUY;
+    private void move(Stock stock, boolean fromTray) {
+        if (!ready() || busy() || stock == null) return;
+        String id = stock.id();
+        if (!fromTray && !buys(id)) {
+            inspectedId = id;
+            feedback = ShopMenuText.result(Messages.SHOP_ITEM_NOT_BUYABLE, stock.stack().getHoverName().getString())
+                    .orElseThrow();
             feedbackTone = DANGER;
             return;
         }
-        int carried = carried(id);
-        int current = staged.getOrDefault(id, 0);
-        if (current < 1 && staged.size() >= STAGING_SLOTS) {
-            feedback = String.format(ShopMenuText.FULL, STAGING_SLOTS);
-            feedbackTone = DANGER;
-            return;
+        if (fromTray) {
+            staged.remove(id);
+        } else {
+            int current = staged.getOrDefault(id, 0);
+            if (current == 0 && staged.size() >= STAGING_SLOTS) {
+                feedback = String.format(ShopMenuText.FULL, STAGING_SLOTS);
+                feedbackTone = DANGER;
+                return;
+            }
+            int carrying = carried(id);
+            int next = Math.min(BulkPricing.MAX_UNITS,
+                    Math.min(carrying, hasShiftDown() ? carrying : current + stock.count()));
+            if (next <= current) return;
+            staged.put(id, next);
         }
-        int add = hasShiftDown() ? carried : stack.getCount();
-        int next = Math.min(carried, current + add);
-        if (next <= current) return;
-        staged.put(id, next);
+        inspectedId = id;
         feedback = "";
         requestPreview();
+        syncControls();
+        if (getFocused() instanceof SlotButton focus && !focus.active) {
+            var destination = fromTray ? bagButtons : trayButtons;
+            destination.stream().filter(button -> button.stock != null && button.stock.id().equals(id))
+                    .findFirst().ifPresent(this::setFocused);
+        }
     }
 
-    private void unstage(int stagingIndex) {
-        int index = 0;
-        for (String id : List.copyOf(staged.keySet())) {
-            if (index++ != stagingIndex) continue;
-            staged.remove(id);
-            feedback = "";
-            requestPreview();
-            return;
-        }
+    private void clear() {
+        if (!ready() || busy() || staged.isEmpty()) return;
+        staged.clear();
+        inspectedId = null;
+        feedback = ShopMenuText.CLEARED;
+        feedbackTone = INK;
+        requestPreview();
+        syncControls();
     }
 
     private void sellStaged() {
-        if (staged.isEmpty() || snapshot.readiness() != ShopPayload.READY) return;
-        ShopClient.sell(menuId, snapshot.revision(), stagedLines());
+        if (!canSell()) return;
+        if (requested.stream().anyMatch(line -> carried(line.itemId()) < line.count())) {
+            prune();
+            requestPreview();
+            syncControls();
+            return;
+        }
+        saleRequest = ShopClient.sell(menuId, snapshot.revision(), requested);
+        saleTicks = 0;
+        if (saleRequest == 0) {
+            feedback = ShopMenuText.SELL_WAIT;
+            feedbackTone = DANGER;
+        } else {
+            feedback = "";
+        }
+        syncControls();
     }
 
-    // ---------------------------------------------------------------------------------------------------------
-    // Rendering
-    // ---------------------------------------------------------------------------------------------------------
+    private void syncControls() {
+        if (layout == null || !layout.fits()) return;
+        boolean interactive = ready() && !busy();
+        sellButton.active = canSell();
+        clearButton.active = interactive && !staged.isEmpty();
+
+        int slot = 0;
+        for (var entry : staged.entrySet()) {
+            var button = trayButtons.get(slot++);
+            var existing = button.stock;
+            ItemStack stack = existing != null && existing.id().equals(entry.getKey())
+                    ? existing.stack() : stackOf(entry.getKey());
+            button.display(stack.isEmpty() ? null : new Stock(entry.getKey(), stack, entry.getValue()), interactive);
+        }
+        for (; slot < trayButtons.size(); slot++) trayButtons.get(slot).display(null, false);
+
+        // Show the unreserved tail of each stack, in the same slot order used by the server when it takes a sale.
+        Map<String, Integer> reserved = new HashMap<>(staged);
+        for (int i = 0; i < bagButtons.size(); i++) {
+            ItemStack stack = bagStack(i);
+            Stock stock = null;
+            if (!stack.isEmpty()) {
+                String id = idOf(stack);
+                int waiting = reserved.getOrDefault(id, 0);
+                int moved = Math.min(waiting, stack.getCount());
+                if (moved > 0) reserved.put(id, waiting - moved);
+                int remaining = stack.getCount() - moved;
+                if (remaining > 0) stock = new Stock(id, stack, remaining);
+            }
+            bagButtons.get(i).display(stock, interactive);
+        }
+    }
+
+    @Override public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float delta) {
+        // Screen.render calls this after the counter is drawn. Its vanilla blur would blur the receipt too.
+    }
 
     @Override public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
         if (layout == null) return;
         g.fill(0, 0, width, height, 0x90000000);
-        MenuLayout.Rect panel = layout.frame().panel();
-        g.fill(panel.x(), panel.y(), panel.right(), panel.bottom(), PANEL);
-        border(g, panel, BORDER);
-        g.fill(panel.x() + 1, panel.y() + 1, panel.right() - 1, panel.y() + 2, HIGHLIGHT);
-        g.fill(panel.x() + 1, panel.y() + 1, panel.x() + 2, panel.bottom() - 1, HIGHLIGHT);
+        fill(g, layout.panel(), PANEL);
+        fill(g, layout.header(), COVER);
+        border(g, layout.panel(), COVER);
+        drawHeader(g);
+        if (layout.fits()) {
+            drawGrid(g, layout.staging(), ShopMenuText.STAGING, String.format(ShopMenuText.STAGING_COUNT, staged.size()));
+            drawGrid(g, layout.bag(), ShopMenuText.BAG, ready() ? ShopMenuText.REFUSED_LEGEND : "");
+            drawLines(g, layout.hint(), ShopMenuText.BAG_HINT, SECONDARY);
+            activeInspection = ready() ? inspected(mouseX, mouseY) : null;
+            drawReceipt(g, activeInspection);
+        }
+        String status = statusText();
+        fill(g, layout.strip(), INSET);
+        Rect strip = layout.strip();
+        g.fill(strip.x(), strip.y(), strip.right(), strip.y() + 1, BORDER);
+        Rect message = new Rect(strip.x() + 5, strip.y() + 3, Math.max(0, strip.width() - 10),
+                Math.max(0, strip.height() - 5));
+        boolean clipped = drawLines(g, message, status, feedback.isEmpty() ? INK : feedbackTone);
+        super.render(g, mouseX, mouseY, delta);
+        if (clipped && strip.contains(mouseX, mouseY)) {
+            g.renderTooltip(font, font.split(Component.literal(status), Math.max(1, Math.min(250, width - 24))),
+                    mouseX, mouseY);
+        }
+    }
 
-        drawHeader(g, mouseX, mouseY);
-        drawRail(g);
-        if (snapshot.readiness() == ShopPayload.READY) {
-            drawZone(g, layout.staging());
-            drawZone(g, layout.bag());
-            drawGrid(g, layout.stagingGrid(), ShopLayout.STAGING_ROWS, true);
-            drawGrid(g, layout.bagGrid(), ShopLayout.BAG_ROWS, false);
-            drawZoneLabels(g);
+    private void drawHeader(GuiGraphics g) {
+        Rect r = layout.header();
+        if (r.height() < font.lineHeight + 4) return;
+        int right = layout.close().width() == 0 ? r.right() - 6 : layout.close().x() - 6;
+        drawScaled(g, ShopMenuText.TITLE, r.x() + 9, r.y() + (r.height() - 13) / 2,
+                Math.max(0, right - r.x() - 9), 1.35f, COVER_TEXT);
+        if (!ready()) return;
+        String label = String.format(ShopMenuText.BALANCE, number(snapshot.balance()));
+        int max = right - r.x() - 83;
+        if (max <= 14) return;
+        label = ellipsis(label, max - 10);
+        int w = font.width(label) + 10;
+        Rect badge = new Rect(right - w, r.y() + (r.height() - 16) / 2, w, 16);
+        fill(g, badge, INSET);
+        g.drawString(font, label, badge.x() + 5, badge.y() + 4, INK, false);
+    }
+
+    private void drawGrid(GuiGraphics g, Rect r, String label, String trailing) {
+        fill(g, r, ZONE);
+        border(g, r, BORDER);
+        g.drawString(font, label, r.x() + 4, r.y() + 4, INK, false);
+        int trailingRoom = r.width() - font.width(label) - 12;
+        if (font.width(trailing) <= trailingRoom) {
+            g.drawString(font, trailing, r.right() - 4 - font.width(trailing), r.y() + 4, SECONDARY, false);
+        }
+    }
+
+    private void drawReceipt(GuiGraphics g, SlotButton inspected) {
+        Rect r = layout.receipt();
+        Rect details = layout.details();
+        Rect total = layout.total();
+        fill(g, r, HIGHLIGHT);
+        border(g, r, BORDER);
+        g.drawString(font, ShopMenuText.QUOTE, details.x(), r.y() + 7, INK, false);
+        rule(g, details.x(), r.y() + 18, details.right());
+        rule(g, total.x(), total.y() - 3, total.right());
+
+        if (!ready() || inspected == null) {
+            drawLines(g, details, ready() ? ShopMenuText.EMPTY_STAGING : readinessText(), SECONDARY);
         } else {
-            drawNotReady(g);
+            Stock stock = inspected.stock;
+            int icon = Math.min(19, details.height());
+            drawItem(g, stock.stack(), new Rect(details.x(), details.y(), icon, icon));
+            int x = details.x() + icon + 4;
+            String title = String.format(ShopMenuText.ITEM_AMOUNT, stock.stack().getHoverName().getString(),
+                    number(stock.count()));
+            g.drawString(font, ellipsis(title, details.right() - x), x, details.y(), INK, false);
+            String subtitle = itemValue(stock, inspected.inTray);
+            g.drawString(font, ellipsis(subtitle, details.right() - x), x, details.y() + 11, SECONDARY, false);
         }
-        drawStrip(g);
-        drawFooter(g);
-        drawTooltip(g, mouseX, mouseY);
+        if (quote != null) {
+            String note = quote.quotes().stream().anyMatch(line -> line.paid() == 0) ? ShopMenuText.ZERO_VALUE
+                    : quote.quotes().stream().anyMatch(line -> line.effectivePercent() < 100)
+                    ? ShopMenuText.BULK_NOTE : "";
+            if (!note.isEmpty()) drawLines(g, new Rect(details.x(), details.y() + 25, details.width(),
+                    Math.max(0, details.height() - 25)), note, DANGER);
+        }
+        g.drawString(font, ShopMenuText.TOTAL_LABEL, total.x(), total.y(), SECONDARY, false);
+        drawScaled(g, totalText(), total.x(), total.y() + 12, total.width(), quote == null ? 1f : 1.55f,
+                quote == null ? SECONDARY : INK);
     }
 
-    private void drawHeader(GuiGraphics g, int mouseX, int mouseY) {
-        MenuLayout.Rect panel = layout.frame().panel();
-        g.pose().pushPose();
-        g.pose().translate(panel.x() + 14, panel.y() + 9, 0);
-        g.pose().scale(1.35f, 1.35f, 1f);
-        g.drawString(font, ShopMenuText.TITLE, 0, 0, INK, false);
-        g.pose().popPose();
-
-        MenuLayout.Rect close = closeRect();
-        String balance = String.format(ShopMenuText.BALANCE, snapshot.balance());
-        int chipWidth = font.width(balance) + 16;
-        int chipX = close.x() - 6 - chipWidth;
-        int chipY = close.y() + 1;
-        // The subtitle gives way to the balance chip rather than running underneath it.
-        int subtitleRoom = chipX - 8 - (panel.x() + 14);
-        String subtitle = ShopMenuText.SUBTITLE;
-        if (font.width(subtitle) > subtitleRoom) {
-            subtitle = font.plainSubstrByWidth(subtitle, Math.max(0, subtitleRoom - font.width("..."))) + "...";
+    private SlotButton inspected(int x, int y) {
+        int tray = layout.slotAt(layout.stagingGrid(), x, y, ShopLayout.STAGING_ROWS);
+        if (tray >= 0 && trayButtons.get(tray).stock != null) return trayButtons.get(tray);
+        int bag = layout.slotAt(layout.bagGrid(), x, y, ShopLayout.BAG_ROWS);
+        if (bag >= 0 && bagButtons.get(bag).stock != null) return bagButtons.get(bag);
+        if (getFocused() instanceof SlotButton focused && focused.stock != null && focused.isFocused()) return focused;
+        for (var button : trayButtons) {
+            if (button.stock != null && button.stock.id().equals(inspectedId)) return button;
         }
-        if (subtitleRoom > 20) g.drawString(font, subtitle, panel.x() + 14, panel.y() + 26, SECONDARY, false);
-        g.fill(chipX, chipY, chipX + chipWidth, chipY + 18, INSET);
-        border(g, new MenuLayout.Rect(chipX, chipY, chipWidth, 18), BORDER);
-        g.fill(chipX + 4, chipY + 6, chipX + 10, chipY + 12, ACCENT);
-        g.drawString(font, balance, chipX + 13, chipY + 5, INK, false);
-
-        g.fill(close.x(), close.y(), close.right(), close.bottom(), close.contains(mouseX, mouseY) ? HIGHLIGHT : PANEL);
-        border(g, close, BORDER);
-        String cross = "X";
-        g.drawString(font, cross, close.x() + (close.width() - font.width(cross)) / 2,
-                close.y() + (close.height() - font.lineHeight) / 2 + 1, INK, false);
+        return trayButtons.getFirst().stock == null ? null : trayButtons.getFirst();
     }
 
-    private void drawRail(GuiGraphics g) {
-        MenuLayout.Rect rail = layout.frame().rail();
-        if (rail.width() < 40) return;
-        g.fill(rail.x(), rail.y(), rail.right(), rail.bottom(), ZONE);
-        border(g, rail, BORDER);
-
-        int cardHeight = 48;
-        g.fill(rail.x() + 1, rail.y() + 1, rail.right() - 1, rail.y() + 1 + cardHeight, INSET);
-        drawKeeperFace(g, rail.x() + rail.width() / 2, rail.y() + 5);
-        g.drawString(font, ShopMenuText.TITLE, rail.x() + (rail.width() - font.width(ShopMenuText.TITLE)) / 2,
-                rail.y() + 26, INK, false);
-        String kinds = snapshot.buysEverything()
-                ? ShopMenuText.KINDS_ALL
-                : String.format(ShopMenuText.KINDS, snapshot.totalPriced());
-        g.drawString(font, kinds, rail.x() + (rail.width() - font.width(kinds)) / 2, rail.y() + 37, SECONDARY, false);
-
-        int y = rail.y() + cardHeight + 8;
-        g.drawString(font, ShopMenuText.HOW_TITLE, rail.x() + 4, y, SECONDARY, false);
-        y += 11;
-        for (String line : List.of(ShopMenuText.HOW_CLICK, ShopMenuText.HOW_SHIFT, ShopMenuText.HOW_BACK)) {
-            for (var wrapped : font.split(Component.literal(line), rail.width() - 8)) {
-                g.drawString(font, wrapped, rail.x() + 4, y, INK, false);
-                y += font.lineHeight + 1;
+    private String itemValue(Stock stock, boolean inTray) {
+        if (!buys(stock.id())) return ShopMenuText.ITEM_REFUSED;
+        if (inTray) {
+            if (quote == null) return quoteUnavailable ? ShopMenuText.NO_QUOTE : ShopMenuText.COMPUTING;
+            for (var line : quote.quotes()) {
+                if (stock.id().equals(line.itemId())) return String.format(ShopMenuText.ITEM_STAGED, number(line.paid()));
             }
-            y += 3;
+            return ShopMenuText.NO_QUOTE;
         }
-
-        // The bulk rule sits at the bottom, where it is read once rather than competing with the box.
-        String rule = snapshot.hasPricing()
-                ? ShopMenuText.rule(snapshot.dropPercent(), snapshot.threshold(), snapshot.recoveryPercent())
-                : ShopMenuText.RULE_UNKNOWN;
-        var lines = font.split(Component.literal(rule), rail.width() - 8);
-        int ruleHeight = lines.size() * (font.lineHeight + 1);
-        int ruleTop = rail.bottom() - 5 - ruleHeight;
-        g.fill(rail.x() + 1, ruleTop - 5, rail.right() - 1, ruleTop - 4, BORDER);
-        int lineY = ruleTop;
-        for (var wrapped : lines) {
-            g.drawString(font, wrapped, rail.x() + 4, lineY, SECONDARY, false);
-            lineY += font.lineHeight + 1;
-        }
+        var known = prices.get(stock.id());
+        long unit = known == null ? snapshot.defaultPrice() : known.effectivePrice();
+        return String.format(ShopMenuText.ITEM_UNIT, number(unit));
     }
 
-    private void drawKeeperFace(GuiGraphics g, int centreX, int top) {
-        int x = centreX - 8;
-        g.fill(x, top, x + 16, top + 16, 0xFFC9A07A);
-        g.fill(x, top, x + 16, top + 5, 0xFF8A6A4A);
-        g.fill(x + 3, top + 8, x + 5, top + 10, 0xFF2C2A26);
-        g.fill(x + 11, top + 8, x + 13, top + 10, 0xFF2C2A26);
-        g.fill(x + 7, top + 9, x + 9, top + 16, 0xFFA87F5C);
-        border(g, new MenuLayout.Rect(x - 1, top - 1, 18, 18), BORDER);
+    private String totalText() {
+        if (!ready() || quoteUnavailable) return ShopMenuText.NO_QUOTE;
+        if (staged.isEmpty()) return String.format(ShopMenuText.TOTAL, "0");
+        return quote == null ? ShopMenuText.COMPUTING : String.format(ShopMenuText.TOTAL, number(quote.total()));
     }
 
-    private void drawZone(GuiGraphics g, MenuLayout.Rect zone) {
-        g.fill(zone.x(), zone.y(), zone.right(), zone.bottom(), ZONE);
-        border(g, zone, BORDER);
+    private String readinessText() {
+        String key = switch (snapshot.readiness()) {
+            case ShopPayload.NOT_CONFIGURED -> Messages.SHOP_MENU_NOT_CONFIGURED;
+            case ShopPayload.UNAVAILABLE -> Messages.SHOP_STORAGE_UNAVAILABLE;
+            default -> Messages.SHOP_STORAGE_LOADING;
+        };
+        return ShopMenuText.result(key).orElseThrow();
     }
 
-    private void drawZoneLabels(GuiGraphics g) {
-        MenuLayout.Rect staging = layout.staging();
-        MenuLayout.Rect bag = layout.bag();
-        g.drawString(font, ShopMenuText.STAGING, staging.x() + 4, staging.y() + 2, INK, false);
-        String stagedLabel = String.format(ShopMenuText.STAGING_COUNT, staged.size(), STAGING_SLOTS);
-        g.drawString(font, stagedLabel, staging.right() - 4 - font.width(stagedLabel), staging.y() + 2, SECONDARY, false);
-        g.drawString(font, ShopMenuText.BAG, bag.x() + 4, bag.y() + 2, INK, false);
-        String bagLabel = String.format(ShopMenuText.BAG_COUNT, BAG_SLOTS);
-        g.drawString(font, bagLabel, bag.right() - 4 - font.width(bagLabel), bag.y() + 2, SECONDARY, false);
+    private String statusText() {
+        if (layout != null && !layout.fits()) return ShopMenuText.WINDOW_TOO_SMALL;
+        if (saleRequest != 0) return saleTicks >= 200 ? ShopMenuText.SELL_WAIT : ShopMenuText.SELLING;
+        if (!feedback.isEmpty()) return feedback;
+        if (!ready()) return readinessText();
+        if (waitForRevision != 0) return ShopMenuText.SYNCING;
+        if (quoteUnavailable) return ShopMenuText.QUOTE_UNAVAILABLE;
+        return staged.isEmpty() ? ShopMenuText.EMPTY_STAGING : ShopMenuText.STAGED;
     }
 
-    private void drawGrid(GuiGraphics g, MenuLayout.Rect grid, int rows, boolean staging) {
-        for (int index = 0; index < ShopLayout.COLUMNS * rows; index++) {
-            MenuLayout.Rect r = layout.slotRect(grid, index);
-            ItemStack stack = staging ? stagedStack(index) : bagStack(index);
-            drawSlot(g, r);
-            if (stack.isEmpty()) {
-                if (staging && index == 0 && staged.isEmpty()) {
-                    g.drawString(font, ShopMenuText.EMPTY_STAGING, r.right() + 8, r.y() + 4, SECONDARY, false);
-                }
-                continue;
-            }
-            boolean buyable = buys(idOf(stack));
-            drawItem(g, r, stack, buyable);
-            drawCount(g, r, staging ? stagedCount(index) : stack.getCount());
-            if (staging) drawPaid(g, r, idOf(stack));
-        }
+    @Override public boolean mouseClicked(double x, double y, int button) {
+        return super.mouseClicked(x, y, button) || (layout != null && layout.panel().contains(x, y));
     }
 
-    private void drawSlot(GuiGraphics g, MenuLayout.Rect r) {
-        g.fill(r.x(), r.y(), r.right(), r.bottom(), SLOT);
-        g.fill(r.x(), r.y(), r.right(), r.y() + 1, SLOT_DARK);
-        g.fill(r.x(), r.y(), r.x() + 1, r.bottom(), SLOT_DARK);
-        g.fill(r.x(), r.bottom() - 1, r.right(), r.bottom(), SLOT_LIGHT);
-        g.fill(r.right() - 1, r.y(), r.right(), r.bottom(), SLOT_LIGHT);
-    }
-
-    private void drawItem(GuiGraphics g, MenuLayout.Rect r, ItemStack stack, boolean buyable) {
-        float scale = Math.min(1f, (r.width() - 2) / 16f);
-        float drawn = 16f * scale;
-        float inset = (r.width() - drawn) / 2f;
-        g.pose().pushPose();
-        g.pose().translate(r.x() + inset, r.y() + inset, 0);
-        g.pose().scale(scale, scale, 1f);
-        g.renderItem(stack, 0, 0);
-        g.pose().popPose();
-        if (!buyable) {
-            // A wash rather than alpha on the item: an unreadable icon is worse than a dimmed one.
-            g.fill(r.x() + 1, r.y() + 1, r.right() - 1, r.bottom() - 1, 0x99D0D1C9);
-        }
-    }
-
-    private void drawCount(GuiGraphics g, MenuLayout.Rect r, int count) {
-        if (count <= 1) return;
-        String text = String.valueOf(count);
-        g.drawString(font, text, r.right() - 1 - font.width(text), r.bottom() - 9, 0xFFFFFFFF, true);
-    }
-
-    private void drawPaid(GuiGraphics g, MenuLayout.Rect r, String itemId) {
-        if (isComputing()) return;
-        long paid = paidFor(itemId);
-        if (paid <= 0) return;
-        // A tag inside the slot's top-left corner: the price belongs to the item, and a badge above the slot would sit
-        // on the grid's label.
-        String text = String.valueOf(paid);
-        int width = Math.min(r.width(), font.width(text) + 4);
-        g.fill(r.x() + 1, r.y() + 1, r.x() + 1 + width, r.y() + 8, ACCENT);
-        g.drawString(font, text, r.x() + 2, r.y() + 1, ACCENT_TEXT, false);
-    }
-
-    private void drawNotReady(GuiGraphics g) {
-        MenuLayout.Rect content = layout.frame().content();
-        String text = ShopMenuText.result(snapshot.readiness() == ShopPayload.NOT_CONFIGURED
-                ? Messages.SHOP_MENU_NOT_CONFIGURED : Messages.SHOP_MENU_NOT_READY)
-                .orElse(ShopMenuText.RULE_UNKNOWN);
-        int y = content.y() + content.height() / 2 - 6;
-        for (var wrapped : font.split(Component.literal(text), content.width() - 8)) {
-            g.drawString(font, wrapped, content.x() + 4, y, SECONDARY, false);
-            y += font.lineHeight + 2;
-        }
-    }
-
-    private void drawStrip(GuiGraphics g) {
-        MenuLayout.Rect strip = layout.strip();
-        g.fill(strip.x(), strip.y(), strip.right(), strip.bottom(), INSET);
-        border(g, strip, BORDER);
-
-        MenuLayout.Rect sell = sellButton();
-        MenuLayout.Rect clear = clearButton();
-        boolean ready = snapshot.readiness() == ShopPayload.READY;
-        boolean hasStaged = ready && !staged.isEmpty();
-        drawButton(g, clear, ShopMenuText.CLEAR, false, hasStaged);
-        drawButton(g, sell, ShopMenuText.SELL, true, hasStaged);
-
-        String total = isComputing() ? ShopMenuText.COMPUTING : String.format(ShopMenuText.TOTAL, previewTotal);
-        int totalRight = clear.x() - 10;
-        g.drawString(font, ShopMenuText.TOTAL_LABEL, totalRight - font.width(ShopMenuText.TOTAL_LABEL),
-                strip.y() + 7, SECONDARY, false);
-        float scale = 1.25f;
-        g.pose().pushPose();
-        g.pose().translate(totalRight - font.width(total) * scale, strip.y() + 18, 0);
-        g.pose().scale(scale, scale, 1f);
-        g.drawString(font, total, 0, 0, isComputing() ? SECONDARY : INK, false);
-        g.pose().popPose();
-
-        int textRight = totalRight - Math.max(70, (int) (font.width(total) * scale) + 8);
-        int lineY = strip.y() + 6;
-        String headline = feedback.isEmpty() ? String.format(ShopMenuText.SUMMARY, staged.size()) : feedback;
-        int tone = feedback.isEmpty() ? INK : feedbackTone;
-        for (var wrapped : font.split(Component.literal(headline), Math.max(40, textRight - strip.x() - 6))) {
-            g.drawString(font, wrapped, strip.x() + 6, lineY, tone, false);
-            lineY += font.lineHeight + 1;
-            if (lineY > strip.y() + strip.height() - 11) break;
-        }
-        String note = penaltyNote();
-        if (!note.isEmpty() && lineY <= strip.y() + strip.height() - 11) {
-            g.drawString(font, note, strip.x() + 6, lineY, DANGER, false);
-        }
-    }
-
-    private String penaltyNote() {
-        if (staged.isEmpty() || isComputing() || !snapshot.hasPricing()) return "";
-        for (ShopPreviewPayload.Quote quote : quotes) {
-            if (quote.effectivePercent() >= 100) continue;
-            ItemStack stack = stackOf(quote.itemId());
-            String name = stack.isEmpty() ? quote.itemId() : stack.getHoverName().getString();
-            return String.format(ShopMenuText.PENALTY_NOTE, name, quote.count(), 100 - quote.effectivePercent(),
-                    snapshot.threshold());
-        }
-        return "";
-    }
-
-    private void drawButton(GuiGraphics g, MenuLayout.Rect r, String label, boolean primary, boolean active) {
-        int surface = !active ? INSET : primary ? ACCENT : HIGHLIGHT;
-        int ink = !active ? SECONDARY : primary ? ACCENT_TEXT : INK;
-        g.fill(r.x(), r.y(), r.right(), r.bottom(), surface);
-        border(g, r, active ? BORDER : ZONE);
-        if (active && !primary) g.fill(r.x() + 1, r.y() + 1, r.right() - 1, r.y() + 2, SLOT_LIGHT);
-        String text = font.width(label) > r.width() - 8
-                ? font.plainSubstrByWidth(label, r.width() - 12) + "..." : label;
-        g.drawString(font, text, r.x() + (r.width() - font.width(text)) / 2,
-                r.y() + (r.height() - font.lineHeight) / 2 + 1, ink, false);
-    }
-
-    private void drawFooter(GuiGraphics g) {
-        MenuLayout.Rect footer = layout.frame().footer();
-        String hint = layout.frame().panel().width() >= 420 ? ShopMenuText.FOOTER : ShopMenuText.FOOTER_COMPACT;
-        g.drawString(font, hint, footer.x(), footer.y(), SECONDARY, false);
-        String state = snapshot.readiness() == ShopPayload.READY ? ShopMenuText.SYNCED : ShopMenuText.WAITING;
-        g.drawString(font, state, footer.right() - font.width(state), footer.y(), SECONDARY, false);
-    }
-
-    private void drawTooltip(GuiGraphics g, int mouseX, int mouseY) {
-        if (snapshot.readiness() != ShopPayload.READY) return;
-        int staging = layout.slotAt(layout.stagingGrid(), mouseX, mouseY, ShopLayout.STAGING_ROWS);
-        if (staging >= 0) {
-            ItemStack stack = stagedStack(staging);
-            if (!stack.isEmpty()) g.renderComponentTooltip(font, tooltipFor(stack, true), mouseX, mouseY);
-            return;
-        }
-        int bag = layout.slotAt(layout.bagGrid(), mouseX, mouseY, ShopLayout.BAG_ROWS);
-        if (bag < 0) return;
-        ItemStack stack = bagStack(bag);
-        if (!stack.isEmpty()) g.renderComponentTooltip(font, tooltipFor(stack, false), mouseX, mouseY);
-    }
-
-    private List<Component> tooltipFor(ItemStack stack, boolean inStaging) {
-        String id = idOf(stack);
-        ShopPayload.Entry entry = prices.get(id);
-        List<Component> lines = new ArrayList<>();
-        lines.add(stack.getHoverName());
-        if (entry == null && defaultPrice <= 0) {
-            lines.add(Component.literal(ShopMenuText.TOOLTIP_NOT_BUY));
-            return lines;
-        }
-        long unit = entry == null ? defaultPrice : entry.effectivePrice();
-        lines.add(Component.literal(String.format(ShopMenuText.TOOLTIP_BUY, unit)));
-        int stagedCount = staged.getOrDefault(id, 0);
-        if (inStaging && stagedCount > 0) {
-            if (!isComputing()) {
-                long paid = paidFor(id);
-                lines.add(Component.literal(paid > 0
-                        ? String.format(ShopMenuText.TOOLTIP_STAGED, stagedCount, paid)
-                        : ShopMenuText.TOOLTIP_WORTHLESS));
-            }
-            lines.add(Component.literal(ShopMenuText.TOOLTIP_BACK));
-        } else if (!inStaging) {
-            lines.add(Component.literal(hasShiftDown() ? ShopMenuText.TOOLTIP_SHIFT : ShopMenuText.TOOLTIP_CLICK));
-        }
-        return lines;
-    }
-
-    private long paidFor(String itemId) {
-        for (ShopPreviewPayload.Quote quote : quotes) {
-            if (quote.itemId().equals(itemId)) return quote.paid();
-        }
-        return 0L;
-    }
-
-    // ---------------------------------------------------------------------------------------------------------
-    // Input
-    // ---------------------------------------------------------------------------------------------------------
-
-    @Override public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (button != 0) return super.mouseClicked(mouseX, mouseY, button);
-        if (closeRect().contains(mouseX, mouseY)) {
-            onClose();
-            return true;
-        }
-        if (clearButton().contains(mouseX, mouseY)) {
-            if (!staged.isEmpty()) {
-                staged.clear();
-                feedback = "";
-                requestPreview();
-            }
-            return true;
-        }
-        if (sellButton().contains(mouseX, mouseY)) {
-            sellStaged();
-            return true;
-        }
-        if (snapshot.readiness() == ShopPayload.READY) {
-            int bag = layout.slotAt(layout.bagGrid(), mouseX, mouseY, ShopLayout.BAG_ROWS);
-            if (bag >= 0) {
-                stage(bag);
-                return true;
-            }
-            int staging = layout.slotAt(layout.stagingGrid(), mouseX, mouseY, ShopLayout.STAGING_ROWS);
-            if (staging >= 0) {
-                unstage(staging);
-                return true;
-            }
-        }
-        // A click inside the panel never reaches the world behind it.
-        return layout.frame().panel().contains(mouseX, mouseY);
-    }
-
-    @Override public boolean mouseScrolled(double mouseX, double mouseY, double horizontal, double vertical) {
-        // There is nothing to scroll: the box and the bag are always whole. Swallowing the wheel also keeps the hotbar
-        // from changing behind an open screen.
-        return layout != null && layout.frame().panel().contains(mouseX, mouseY);
-    }
-
-    @Override public boolean keyPressed(int key, int scancode, int modifiers) {
-        if (key == GLFW.GLFW_KEY_ESCAPE) {
-            onClose();
-            return true;
-        }
-        return super.keyPressed(key, scancode, modifiers);
-    }
-
-    // ---------------------------------------------------------------------------------------------------------
-    // Geometry and inventory helpers
-    // ---------------------------------------------------------------------------------------------------------
-
-    private MenuLayout.Rect closeRect() {
-        MenuLayout.Rect panel = layout.frame().panel();
-        return new MenuLayout.Rect(panel.right() - 26, panel.y() + 10, 18, 18);
-    }
-
-    private MenuLayout.Rect sellButton() {
-        MenuLayout.Rect strip = layout.strip();
-        return new MenuLayout.Rect(strip.right() - 6 - SELL_WIDTH, strip.y() + (strip.height() - BUTTON_HEIGHT) / 2,
-                SELL_WIDTH, BUTTON_HEIGHT);
-    }
-
-    private MenuLayout.Rect clearButton() {
-        MenuLayout.Rect strip = layout.strip();
-        int sellX = strip.right() - 6 - SELL_WIDTH;
-        return new MenuLayout.Rect(sellX - 4 - CLEAR_WIDTH, strip.y() + (strip.height() - BUTTON_HEIGHT) / 2,
-                CLEAR_WIDTH, BUTTON_HEIGHT);
+    @Override public boolean mouseScrolled(double x, double y, double horizontal, double vertical) {
+        return layout != null && layout.panel().contains(x, y);
     }
 
     private ItemStack bagStack(int index) {
         if (minecraft == null || minecraft.player == null) return ItemStack.EMPTY;
         var items = minecraft.player.getInventory().items;
-        return index >= 0 && index < items.size() ? items.get(index) : ItemStack.EMPTY;
+        return index < items.size() ? items.get(index) : ItemStack.EMPTY;
     }
 
-    private ItemStack stagedStack(int index) {
-        int cursor = 0;
-        for (Map.Entry<String, Integer> entry : staged.entrySet()) {
-            if (cursor++ != index) continue;
-            ItemStack stack = stackOf(entry.getKey());
-            if (stack.isEmpty()) return ItemStack.EMPTY;
-            stack.setCount(Math.min(entry.getValue(), 99));
-            return stack;
+    private int carried(String id) {
+        int count = 0;
+        for (int i = 0; i < BAG_SLOTS; i++) {
+            ItemStack stack = bagStack(i);
+            if (!stack.isEmpty() && id.equals(idOf(stack))) count += stack.getCount();
         }
-        return ItemStack.EMPTY;
-    }
-
-    /** The real staged amount, which may be more than one stack's worth. */
-    private int stagedCount(int index) {
-        int cursor = 0;
-        for (Map.Entry<String, Integer> entry : staged.entrySet()) {
-            if (cursor++ == index) return entry.getValue();
-        }
-        return 0;
+        return count;
     }
 
     private static String idOf(ItemStack stack) {
         return BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
     }
 
-    private ItemStack stackOf(String itemId) {
-        ResourceLocation key = ResourceLocation.tryParse(itemId);
-        if (key == null || !BuiltInRegistries.ITEM.containsKey(key)) return ItemStack.EMPTY;
-        return new ItemStack(BuiltInRegistries.ITEM.get(key));
+    private static ItemStack stackOf(String id) {
+        ResourceLocation key = ResourceLocation.tryParse(id);
+        return key != null && BuiltInRegistries.ITEM.containsKey(key)
+                ? new ItemStack(BuiltInRegistries.ITEM.get(key)) : ItemStack.EMPTY;
     }
 
-    private int carried(String itemId) {
-        int total = 0;
-        for (int index = 0; index < BAG_SLOTS; index++) {
-            ItemStack stack = bagStack(index);
-            if (!stack.isEmpty() && itemId.equals(idOf(stack))) total += stack.getCount();
+    private final class SlotButton extends AbstractButton {
+        private final Rect rect;
+        private final boolean inTray;
+        private Stock stock;
+
+        SlotButton(Rect rect, boolean inTray) {
+            super(rect.x(), rect.y(), rect.width(), rect.height(), Component.empty());
+            this.rect = rect;
+            this.inTray = inTray;
         }
-        return total;
+
+        void display(Stock next, boolean interactive) {
+            if (next != null && (stock == null || next.count() != stock.count() || next.stack() != stock.stack())) {
+                String name = String.format(ShopMenuText.ITEM_AMOUNT, next.stack().getHoverName().getString(), next.count());
+                String action = inTray ? ShopMenuText.ITEM_RETURN : buys(next.id()) ? ShopMenuText.ITEM_STAGE
+                        : ShopMenuText.ITEM_REFUSED;
+                setMessage(Component.literal(name + ". " + action));
+            }
+            stock = next;
+            active = interactive && next != null;
+        }
+
+        @Override public void onPress() {
+            if (active) move(stock, inTray);
+        }
+
+        @Override protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float delta) {
+            int dark = inTray ? BORDER : SLOT_DARK;
+            int light = inTray ? HIGHLIGHT : SLOT_LIGHT;
+            fill(g, rect, inTray ? SPINE : SLOT);
+            g.fill(rect.x(), rect.y(), rect.right(), rect.y() + 1, dark);
+            g.fill(rect.x(), rect.y(), rect.x() + 1, rect.bottom(), dark);
+            g.fill(rect.x(), rect.bottom() - 1, rect.right(), rect.bottom(), light);
+            g.fill(rect.right() - 1, rect.y(), rect.right(), rect.bottom(), light);
+            if (stock == null) return;
+            drawItem(g, stock.stack(), rect);
+            g.pose().pushPose();
+            g.pose().translate(0, 0, 210);
+            if (ready() && !buys(stock.id())) {
+                fill(g, new Rect(rect.x() + 1, rect.y() + 1, rect.width() - 2, rect.height() - 2), 0x8878736A);
+                fill(g, new Rect(rect.x() + 1, rect.y() + 1, 8, 8), DANGER);
+                g.drawString(font, "×", rect.x() + 2, rect.y() + 1, ACCENT_TEXT, false);
+            }
+            if (stock.count() > 1) {
+                String count = Integer.toString(stock.count());
+                if (font.width(count) > rect.width() - 4) count = "…";
+                Rect badge = new Rect(rect.right() - font.width(count) - 3, rect.bottom() - 9,
+                        font.width(count) + 2, 8);
+                fill(g, badge, SLOT_DARK);
+                g.drawString(font, count, badge.x() + 1, badge.y(), 0xFFFFFFFF, false);
+            }
+            if (active && (isHoveredOrFocused() || this == activeInspection)) {
+                border(g, rect, isFocused() ? SLOT_LIGHT : ACCENT);
+            }
+            if (active && isFocused()) border(g, new Rect(rect.x() + 1, rect.y() + 1, rect.width() - 2,
+                    rect.height() - 2), INK);
+            g.pose().popPose();
+        }
+
+        @Override protected void updateWidgetNarration(NarrationElementOutput output) {
+            defaultButtonNarrationText(output);
+        }
     }
 
-    private static void border(GuiGraphics g, MenuLayout.Rect r, int colour) {
-        g.fill(r.x(), r.y(), r.right(), r.y() + 1, colour);
-        g.fill(r.x(), r.bottom() - 1, r.right(), r.bottom(), colour);
-        g.fill(r.x(), r.y(), r.x() + 1, r.bottom(), colour);
-        g.fill(r.right() - 1, r.y(), r.right(), r.bottom(), colour);
+    private final class CounterButton extends AbstractButton {
+        private final Rect rect;
+        private final String label;
+        private final boolean primary;
+        private final boolean inHeader;
+        private final Runnable action;
+
+        CounterButton(Rect rect, String narration, String label, boolean primary, boolean inHeader, Runnable action) {
+            super(rect.x(), rect.y(), rect.width(), rect.height(), Component.literal(narration));
+            this.rect = rect;
+            this.label = label;
+            this.primary = primary;
+            this.inHeader = inHeader;
+            this.action = action;
+        }
+
+        @Override public void onPress() {
+            if (active) action.run();
+        }
+
+        @Override protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float delta) {
+            int surface = !active ? INSET : primary ? (isHovered() ? 0xFF374A27 : ACCENT)
+                    : isHoveredOrFocused() || inHeader ? PANEL : INSET;
+            int ink = active && primary ? ACCENT_TEXT : active ? INK : SECONDARY;
+            fill(g, rect, surface);
+            border(g, rect, isFocused() && primary && active ? ACCENT_TEXT : active ? INK : BORDER);
+            if (active && isFocused()) {
+                border(g, new Rect(rect.x() + 2, rect.y() + 2, rect.width() - 4, rect.height() - 4), ink);
+            }
+            String text = ellipsis(label, rect.width() - 8);
+            g.drawString(font, text, rect.x() + (rect.width() - font.width(text)) / 2,
+                    rect.y() + (rect.height() - font.lineHeight) / 2 + 1, ink, false);
+        }
+
+        @Override protected void updateWidgetNarration(NarrationElementOutput output) {
+            defaultButtonNarrationText(output);
+        }
+    }
+
+    private static void drawItem(GuiGraphics g, ItemStack stack, Rect r) {
+        int size = Math.max(1, Math.min(20, Math.min(r.width(), r.height()) - 2));
+        g.pose().pushPose();
+        g.pose().translate(r.x() + (r.width() - size) / 2, r.y() + (r.height() - size) / 2, 0);
+        g.pose().scale(size / 16f, size / 16f, 1f);
+        g.renderItem(stack, 0, 0);
+        g.pose().popPose();
+    }
+
+    private static String number(long value) {
+        return String.format(NUMBERS, "%,d", value);
+    }
+
+    private String ellipsis(String text, int room) {
+        if (room <= 0) return "";
+        if (font.width(text) <= room) return text;
+        return room < font.width("…") ? "" : font.plainSubstrByWidth(text, room - font.width("…")) + "…";
+    }
+
+    private void drawScaled(GuiGraphics g, String text, int x, int y, int width, float preferred, int ink) {
+        if (width <= 0 || text.isEmpty()) return;
+        float scale = Math.min(preferred, width / (float) font.width(text));
+        g.pose().pushPose();
+        g.pose().translate(x, y, 0);
+        g.pose().scale(scale, scale, 1f);
+        g.drawString(font, text, 0, 0, ink, false);
+        g.pose().popPose();
+    }
+
+    private boolean drawLines(GuiGraphics g, Rect r, String text, int ink) {
+        if (text.isEmpty()) return false;
+        if (r.width() <= 0 || r.height() < font.lineHeight) return true;
+        int y = r.y();
+        for (var line : font.split(Component.literal(text), r.width())) {
+            if (y + font.lineHeight > r.bottom()) return true;
+            g.drawString(font, line, r.x(), y, ink, false);
+            y += font.lineHeight + 1;
+        }
+        return false;
+    }
+
+    private static void fill(GuiGraphics g, Rect r, int color) {
+        g.fill(r.x(), r.y(), r.right(), r.bottom(), color);
+    }
+
+    private static void rule(GuiGraphics g, int x, int y, int right) {
+        for (int left = x; left < right; left += 7) g.fill(left, y, Math.min(left + 4, right), y + 1, BORDER);
+    }
+
+    private static void border(GuiGraphics g, Rect r, int color) {
+        if (r.width() < 1 || r.height() < 1) return;
+        g.fill(r.x(), r.y(), r.right(), r.y() + 1, color);
+        g.fill(r.x(), r.bottom() - 1, r.right(), r.bottom(), color);
+        g.fill(r.x(), r.y(), r.x() + 1, r.bottom(), color);
+        g.fill(r.right() - 1, r.y(), r.right(), r.bottom(), color);
     }
 }

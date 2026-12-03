@@ -75,12 +75,26 @@ public final class Messages {
     public static final String CLAIM_BORDER_ON = "nusacore.claim.border.on";
     public static final String CLAIM_BORDER_OFF = "nusacore.claim.border.off";
 
-    public static final String CURRENCY_BALANCE = "nusacore.currency.balance";    public static final String CURRENCY_GRANTED = "nusacore.currency.granted";
+    public static final String CURRENCY_BALANCE = "nusacore.currency.balance";
+    public static final String CURRENCY_GRANTED = "nusacore.currency.granted";
     public static final String CURRENCY_STORAGE_LOADING = "nusacore.currency.storage.loading";
     public static final String CURRENCY_STORAGE_UNAVAILABLE = "nusacore.currency.storage.unavailable";
     public static final String CURRENCY_STORAGE_ERROR = "nusacore.currency.storage.error";
     public static final String CURRENCY_TARGET_OFFLINE = "nusacore.currency.target.offline";
     public static final String CURRENCY_GRANT_OVERFLOW = "nusacore.currency.grant.overflow";
+    public static final String CURRENCY_PAY_PROMPT = "nusacore.currency.pay.prompt";
+    public static final String CURRENCY_PAY_PROFILE = "nusacore.currency.pay.profile";
+    public static final String CURRENCY_PAY_PROFILE_GUILD = "nusacore.currency.pay.profile.guild";
+    public static final String CURRENCY_PAY_NO_GUILD = "nusacore.currency.pay.no_guild";
+    public static final String CURRENCY_PAY_SEND = "nusacore.currency.pay.send";
+    public static final String CURRENCY_PAY_CANCEL_HINT = "nusacore.currency.pay.cancel";
+    public static final String CURRENCY_PAY_SENT = "nusacore.currency.pay.sent";
+    public static final String CURRENCY_PAY_RECEIVED = "nusacore.currency.pay.received";
+    public static final String CURRENCY_PAY_SELF = "nusacore.currency.pay.self";
+    public static final String CURRENCY_PAY_NOT_ENOUGH = "nusacore.currency.pay.not_enough";
+    public static final String CURRENCY_PAY_OVERFLOW = "nusacore.currency.pay.overflow";
+    public static final String CURRENCY_PAY_CONFLICT = "nusacore.currency.pay.conflict";
+    public static final String CURRENCY_PAY_INVALID_CONFIRM = "nusacore.currency.pay.invalid_confirm";
 
     // --- Guild: outcomes --------------------------------------------------------------------------------------
     public static final String GUILD_CREATED = "nusacore.guild.created";
@@ -144,6 +158,19 @@ public final class Messages {
     public static final String QUEST_NOT_A_MEMBER = "nusacore.quest.not_a_member";
     public static final String QUEST_BELOW_THRESHOLD = "nusacore.quest.below_threshold";
     public static final String QUEST_AMOUNT_INVALID = "nusacore.quest.amount.invalid";
+
+    // --- Identity (NusaID) ----------------------------------------------------
+    public static final String IDENTITY_OWN = "nusacore.identity.own";
+    public static final String IDENTITY_LOOKUP = "nusacore.identity.lookup";
+    public static final String IDENTITY_LOOKUP_MISS = "nusacore.identity.lookup.miss";
+    public static final String IDENTITY_LOOKUP_RESULT = "nusacore.identity.lookup.result";
+    public static final String IDENTITY_CREATED = "nusacore.identity.created";
+    public static final String IDENTITY_REVOKED = "nusacore.identity.revoked";
+    public static final String IDENTITY_REVOKE_NOOP = "nusacore.identity.revoke.noop";
+    public static final String IDENTITY_RELINKED = "nusacore.identity.relinked";
+    public static final String IDENTITY_RELINK_MISS = "nusacore.identity.relink.miss";
+    public static final String IDENTITY_UNAVAILABLE = "nusacore.identity.unavailable";
+    public static final String IDENTITY_INVALID = "nusacore.identity.invalid";
 
     // --- Quest: views ---------------------------------------------------------
     public static final String QUEST_LIST_EMPTY = "nusacore.quest.list.empty";
@@ -217,6 +244,7 @@ public final class Messages {
     public static final String SHOP_NPC_NONE = "nusacore.shop.npc.none";
     public static final String SHOP_USE_KEEPER = "nusacore.shop.use.keeper";
     public static final String SHOP_CLIENT_REQUIRED = "nusacore.shop.client.required";
+    public static final String SHOP_ADMIN_CLIENT_REQUIRED = "nusacore.shop.admin.client_required";
     public static final String SHOP_MENU_TITLE = "nusacore.shop.menu.title";
     public static final String SHOP_MENU_BALANCE = "nusacore.shop.menu.balance";
     public static final String SHOP_MENU_NOT_CONFIGURED = "nusacore.shop.menu.not_configured";

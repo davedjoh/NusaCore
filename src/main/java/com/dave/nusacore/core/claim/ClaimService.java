@@ -315,14 +315,25 @@ public final class ClaimService {
      * is the only order that does not move the debt onto someone else.
      */
     public CompletableFuture<ClaimResult> unclaimPlayer(UUID player, ClaimKey key) {
+        return unclaim(player, key, false);
+    }
+
+    /** Removes the exact rectangle selected in a claim list, not a later plot covering the same corner. */
+    public CompletableFuture<ClaimResult> unclaimExact(UUID player, ClaimKey key) {
+        return unclaim(player, key, true);
+    }
+
+    private CompletableFuture<ClaimResult> unclaim(UUID player, ClaimKey key, boolean exact) {
         Objects.requireNonNull(player, "player");
         Objects.requireNonNull(key, "key");
         return serialized(key, () -> {
-            ClaimResult refused = commonExistingChecks(key);
-            if (refused != null) {
-                return CompletableFuture.completedFuture(refused);
+            if (!store.ready()) {
+                return CompletableFuture.completedFuture(ClaimResult.failure(Messages.CLAIM_STORAGE_NOT_READY));
             }
-            Claim claim = store.findCached(key).orElseThrow();
+            Claim claim = store.findCached(key).orElse(null);
+            if (claim == null || (exact && !claim.key().equals(key))) {
+                return CompletableFuture.completedFuture(ClaimResult.failure(Messages.CLAIM_NOT_CLAIMED));
+            }
             if (!(claim.owner() instanceof ClaimOwner.Player owner) || !owner.uuid().equals(player)) {
                 return CompletableFuture.completedFuture(ClaimResult.failure(Messages.CLAIM_NOT_OWNER));
             }

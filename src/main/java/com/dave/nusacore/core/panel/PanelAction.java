@@ -26,7 +26,9 @@ public enum PanelAction {
     /** Trust one player on one claim. The target is {@code key|name}. */
     CLAIM_TRUST,
     /** Remove one player's trust on one claim. The target is {@code key|name}. */
-    CLAIM_UNTRUST;
+    CLAIM_UNTRUST,
+    /** Send Scrip to another player from the profile page. The target is {@code name|playerId|amount}. */
+    PAY_SEND;
 
     public static PanelAction of(int ordinal) {
         PanelAction[] values = values();
@@ -42,7 +44,8 @@ public enum PanelAction {
     /** True when the action needs a free-text value in the request's target. */
     public boolean needsText() {
         return this == GUILD_RENAME || this == GUILD_DESCRIBE || this == GUILD_CREATE
-                || this == CLAIM_RELEASE || this == CLAIM_TRUST || this == CLAIM_UNTRUST;
+                || this == CLAIM_RELEASE || this == CLAIM_TRUST || this == CLAIM_UNTRUST
+                || this == PAY_SEND;
     }
 
     /** True when the action spends Scrip and must name its price before the click. */
@@ -57,5 +60,11 @@ public enum PanelAction {
     /** True when the action belongs to the claim page. */
     public boolean isClaim() {
         return this == CLAIM_NEW || this == CLAIM_RELEASE || this == CLAIM_TRUST || this == CLAIM_UNTRUST;
+    }
+
+    public boolean belongsTo(PanelPage page) {
+        if (isClaim()) return page == PanelPage.CLAIMS;
+        if (isTax()) return page == PanelPage.CLAIMS || page == PanelPage.TAX;
+        return page == (this == PAY_SEND ? PanelPage.PROFILE : PanelPage.GUILD);
     }
 }

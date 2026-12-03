@@ -4,6 +4,8 @@ import com.dave.nusacore.core.currency.CurrencyMutation;
 import com.dave.nusacore.core.currency.CurrencyMutationResult;
 import com.dave.nusacore.core.currency.CurrencyReason;
 import com.dave.nusacore.core.currency.CurrencyRepository;
+import com.dave.nusacore.core.currency.CurrencyTransfer;
+import com.dave.nusacore.core.currency.CurrencyTransferResult;
 import com.dave.nusacore.core.storage.StorageFailure;
 import com.dave.nusacore.core.storage.StorageResult;
 import org.sqlite.SQLiteDataSource;
@@ -122,6 +124,12 @@ public final class SqliteCurrencyRepository implements CurrencyRepository {
     }
 
     @Override
+    public CompletableFuture<StorageResult<CurrencyTransferResult>> transfer(CurrencyTransfer transfer) {
+        Objects.requireNonNull(transfer, "transfer");
+        return submit(() -> transferNow(transfer));
+    }
+
+    @Override
     public void close() {
         if (!closed.compareAndSet(false, true)) return;
         java.util.List<Runnable> queued;
@@ -221,6 +229,94 @@ public final class SqliteCurrencyRepository implements CurrencyRepository {
             } catch (SQLException failure) {
                 connection.rollback();
                 throw failure;
+            }
+        }
+    }
+
+    private StorageResult<CurrencyTransferResult> transferNow(CurrencyTransfer transfer) throws SQLException {
+        try (Connection connection = source.getConnection()) {
+            connection.setAutoCommit(false);
+            try {
+                CurrencyTransferResult replay = existingTransfer(connection, transfer);
+                if (replay != null) {
+                    connection.rollback();
+                    return StorageResult.success(replay);
+                }
+                long fromBefore = balance(connection, transfer.fromPlayerId());
+                long toBefore = balance(connection, transfer.toPlayerId());
+                if (fromBefore < transfer.amount()) {
+                    connection.rollback();
+                    return StorageResult.success(new CurrencyTransferResult(
+                            CurrencyTransferResult.Status.INSUFFICIENT_FUNDS, transfer.operationId(),
+                            transfer.fromPlayerId(), transfer.toPlayerId(), transfer.amount(),
+                            fromBefore, fromBefore, toBefore, toBefore, 0L, 0L));
+                }
+                long fromAfter = fromBefore - transfer.amount();
+                long toAfter;
+                try {
+                    toAfter = Math.addExact(toBefore, transfer.amount());
+                } catch (ArithmeticException overflow) {
+                    connection.rollback();
+                    return StorageResult.success(new CurrencyTransferResult(
+                            CurrencyTransferResult.Status.OVERFLOW, transfer.operationId(),
+                            transfer.fromPlayerId(), transfer.toPlayerId(), transfer.amount(),
+                            fromBefore, fromBefore, toBefore, toBefore, 0L, 0L));
+                }
+                upsertBalance(connection, transfer.fromPlayerId(), fromAfter);
+                upsertBalance(connection, transfer.toPlayerId(), toAfter);
+                long outLedgerId = insertTransaction(connection, transfer.outbound(), fromBefore, fromAfter);
+                long inLedgerId = insertTransaction(connection, transfer.inbound(), toBefore, toAfter);
+                connection.commit();
+                return StorageResult.success(new CurrencyTransferResult(CurrencyTransferResult.Status.APPLIED,
+                        transfer.operationId(), transfer.fromPlayerId(), transfer.toPlayerId(), transfer.amount(),
+                        fromBefore, fromAfter, toBefore, toAfter, outLedgerId, inLedgerId));
+            } catch (SQLException failure) {
+                connection.rollback();
+                throw failure;
+            }
+        }
+    }
+
+    /**
+     * The original result of a transfer already in the ledger, or {@code null} when it has never run.
+     *
+     * <p>Both rows are read here, not just the sender's: the pair is one intent, and a stored pair whose receiver row
+     * disagrees must be reported as a conflict rather than silently replayed.
+     */
+    private static CurrencyTransferResult existingTransfer(Connection connection, CurrencyTransfer transfer)
+            throws SQLException {
+        CurrencyMutationResult out = existing(connection, transfer.outbound());
+        if (out == null) return null;
+        if (out.status() == CurrencyMutationResult.Status.IDEMPOTENCY_CONFLICT) {
+            return new CurrencyTransferResult(CurrencyTransferResult.Status.IDEMPOTENCY_CONFLICT,
+                    transfer.operationId(), transfer.fromPlayerId(), transfer.toPlayerId(), transfer.amount(),
+                    out.balanceBefore(), out.balanceAfter(), 0L, 0L, 0L, 0L);
+        }
+        try (PreparedStatement statement = connection.prepareStatement(
+                "SELECT player_uuid, delta, reason, reference, balance_before, balance_after"
+                        + " FROM currency_transactions"
+                        + " WHERE operation_id = ?")) {
+            statement.setString(1, transfer.inboundOperationId().toString());
+            try (ResultSet result = statement.executeQuery()) {
+                // The two rows were committed together, so a missing receiver row means the pair was edited outside
+                // this repository. Replaying it would claim money that is not there.
+                if (!result.next()) {
+                    return new CurrencyTransferResult(CurrencyTransferResult.Status.IDEMPOTENCY_CONFLICT,
+                            transfer.operationId(), transfer.fromPlayerId(), transfer.toPlayerId(), transfer.amount(),
+                            out.balanceBefore(), out.balanceAfter(), 0L, 0L, 0L, 0L);
+                }
+                boolean same = transfer.toPlayerId().toString().equals(result.getString(1))
+                        && transfer.amount() == result.getLong(2)
+                        && CurrencyReason.TRANSFER_IN.name().equals(result.getString(3))
+                        && Objects.equals(transfer.inbound().reference(), result.getString(4));
+                if (!same) {
+                    return new CurrencyTransferResult(CurrencyTransferResult.Status.IDEMPOTENCY_CONFLICT,
+                            transfer.operationId(), transfer.fromPlayerId(), transfer.toPlayerId(), transfer.amount(),
+                            out.balanceBefore(), out.balanceAfter(), 0L, 0L, 0L, 0L);
+                }
+                return new CurrencyTransferResult(CurrencyTransferResult.Status.REPLAYED,
+                        transfer.operationId(), transfer.fromPlayerId(), transfer.toPlayerId(), transfer.amount(),
+                        out.balanceBefore(), out.balanceAfter(), result.getLong(5), result.getLong(6), 0L, 0L);
             }
         }
     }

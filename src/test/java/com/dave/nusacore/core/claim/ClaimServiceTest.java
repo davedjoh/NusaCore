@@ -20,8 +20,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -414,37 +412,23 @@ class ClaimServiceTest {
     }
 
     @Test
-    void concurrentCreatesForOneOwnerCommitOneClaimPerKeyAndNeverDuplicate() throws Exception {
+    void aHeldCreateRefusesAnotherPlotAndSerializesADuplicate() {
         loadEmpty();
         repository.holdCreates = true;
-        ExecutorService pool = Executors.newFixedThreadPool(8);
+        var first = service.claimPlayer(OWNER, OVERWORLD);
+        CompletableFuture<ClaimResult> duplicate;
         try {
-            CountDownLatch start = new CountDownLatch(1);
-            List<CompletableFuture<ClaimResult>> results = new ArrayList<>();
-            for (int i = 0; i < 8; i++) {
-                ClaimKey key = i % 2 == 0 ? NETHER : OVERWORLD;
-                results.add(CompletableFuture.supplyAsync(() -> {
-                    awaitQuietly(start);
-                    return service.claimPlayer(OWNER, key).join();
-                }, pool));
-            }
-            start.countDown();
-            repository.releaseCreates();
-            pool.shutdown();
-            assertTrue(pool.awaitTermination(10, TimeUnit.SECONDS));
-
-            long succeeded = results.stream().filter(future -> future.join().ok()).count();
-            assertEquals(1, succeeded,
-                    "one create in flight per player: the rest are refused rather than racing the allowance");
-
-            long owned = cache.snapshot().stream()
-                    .filter(claim -> claim.owner() instanceof ClaimOwner.Player player
-                            && player.uuid().equals(OWNER))
-                    .count();
-            assertEquals(1, owned, "the cache holds exactly one committed claim, never a duplicate");
+            assertFalse(first.isDone());
+            assertEquals(Messages.CLAIM_CREATE_BUSY, service.claimPlayer(OWNER, NETHER).join().messageKey());
+            duplicate = service.claimPlayer(OWNER, OVERWORLD);
+            assertFalse(duplicate.isDone(), "the same key must wait for the held write");
         } finally {
-            pool.shutdownNow();
+            repository.releaseCreates();
         }
+        assertTrue(first.orTimeout(5, TimeUnit.SECONDS).join().ok());
+        assertEquals(Messages.CLAIM_CHUNK_TAKEN, duplicate.orTimeout(5, TimeUnit.SECONDS).join().messageKey());
+        assertEquals(List.of(OVERWORLD), service.ownedClaims(OWNER).stream().map(Claim::key).toList());
+        assertEquals(List.of("load:ready", "create:" + OVERWORLD), repository.log());
     }
 
     @Test
@@ -467,14 +451,6 @@ class ClaimServiceTest {
 
         assertTrue(service.claimPlayer(OTHER, OVERWORLD).join().ok(),
                 "the next player must not be blocked behind the failed request");
-    }
-
-    private void awaitQuietly(CountDownLatch latch) {
-        try {
-            latch.await(5, TimeUnit.SECONDS);
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-        }
     }
 
     /** Runs the production initial load so a cache miss means "unclaimed" rather than "not loaded yet". */

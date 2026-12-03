@@ -103,4 +103,23 @@ class ShopWireTest {
         assertFalse(bare.hasPricing());
         assertFalse(bare.buysEverything(), "no default price means only the named items are bought");
     }
+
+    @Test
+    void catalogWireCarriesRevisionSelectionAndCommittedEntries() {
+        var request = new ShopAdminRequest(1, 2, 3, ShopAdminRequest.Operation.UPDATE, "minecraft:diamond", 30);
+        var snapshot = new ShopAdminPayload(1, 3, 3, ShopAdminPayload.State.READY, ShopAdminPayload.Result.SAVED,
+                List.of(new ShopAdminPayload.Entry("minecraft:diamond", 30, true),
+                        new ShopAdminPayload.Entry("minecraft:sponge", 0, true)));
+        var buf = buffer();
+        try {
+            ShopAdminRequest.CODEC.encode(buf, request);
+            ShopAdminPayload.CODEC.encode(buf, snapshot);
+            assertEquals(request, ShopAdminRequest.CODEC.decode(buf));
+            assertEquals(snapshot, ShopAdminPayload.CODEC.decode(buf));
+            assertEquals(0, buf.readableBytes());
+            assertFalse(new ShopAdminRequest(1, 2, 3, ShopAdminRequest.Operation.UPDATE, "diamond", 30).valid());
+        } finally {
+            buf.release();
+        }
+    }
 }

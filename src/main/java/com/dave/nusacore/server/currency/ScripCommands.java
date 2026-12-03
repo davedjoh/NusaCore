@@ -8,6 +8,7 @@ import com.dave.nusacore.core.message.Messages;
 import com.dave.nusacore.core.permission.PermissionNodes;
 import com.dave.nusacore.core.storage.StorageFailure;
 import com.dave.nusacore.core.storage.StorageResult;
+import com.dave.nusacore.server.command.Suggestions;
 
 import com.mojang.brigadier.Command;
 import com.mojang.brigadier.CommandDispatcher;
@@ -72,6 +73,7 @@ public final class ScripCommands {
                 .then(LiteralArgumentBuilder.<CommandSourceStack>literal("grant")
                         .then(com.mojang.brigadier.builder.RequiredArgumentBuilder
                                 .<CommandSourceStack, String>argument("player", word())
+                                .suggests(Suggestions.onlinePlayers(CommandSourceStack::getServer))
                                 .then(com.mojang.brigadier.builder.RequiredArgumentBuilder
                                         .<CommandSourceStack, Long>argument("amount", LongArgumentType.longArg(1))
                                         .executes(this::grant))));

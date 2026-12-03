@@ -95,6 +95,11 @@ class ClaimHudRuntimeTest {
                 com.dave.nusacore.core.currency.CurrencyMutation mutation) {
             return nextMutation;
         }
+        @Override public CompletableFuture<StorageResult<com.dave.nusacore.core.currency.CurrencyTransferResult>> transfer(
+                com.dave.nusacore.core.currency.CurrencyTransfer transfer) {
+            return CompletableFuture.completedFuture(StorageResult.failure(
+                    com.dave.nusacore.core.storage.StorageFailure.FAILURE, "this fake does not implement transfers"));
+        }
         @Override public void close() { }
     }
 }
