@@ -132,6 +132,36 @@ class PanelPayloadTest {
     }
 
     @Test
+    void aProfilePageRoundTripsItsIdentityAndPayees() {
+        var profile = new PanelPayload.Profile("Dave", "NUSA-AAAA-BBBB", "Nusa", 1_284L, 256L, 400, true,
+                List.of(new PanelPayload.Payee("Budi", "NUSA-CCCC-DDDD", "Nusa", UUID.randomUUID()),
+                        new PanelPayload.Payee("Sari", "", "", UUID.randomUUID())));
+        var original = new PanelPayload(PanelProtocol.PROTOCOL_VERSION, 7L, 9L, (byte) PanelPage.PROFILE.ordinal(),
+                PanelPayload.READY, PanelPayload.Guild.empty(), PanelPayload.Quest.empty(), PanelPayload.Tax.empty(),
+                PanelPayload.Claims.empty(), profile);
+        var buf = buffer();
+        try {
+            PanelPayload.CODEC.encode(buf, original);
+            var decoded = PanelPayload.CODEC.decode(buf);
+            assertEquals(original, decoded);
+            assertEquals(2, decoded.profile().players().size());
+            assertTrue(decoded.profile().payEnabled());
+            assertEquals("NUSA-CCCC-DDDD", decoded.profile().players().get(0).nusaId());
+            assertEquals(0, buf.readableBytes());
+        } finally {
+            buf.release();
+        }
+        assertThrows(IllegalArgumentException.class, () -> new PanelPayload.Profile("Dave", "", "", 0L, 0L, 0,
+                true, List.of(
+                        new PanelPayload.Payee("A", "", "", UUID.randomUUID()),
+                        new PanelPayload.Payee("B", "", "", UUID.randomUUID()),
+                        new PanelPayload.Payee("C", "", "", UUID.randomUUID()),
+                        new PanelPayload.Payee("D", "", "", UUID.randomUUID()),
+                        new PanelPayload.Payee("E", "", "", UUID.randomUUID()))),
+                "the page carries at most four payees");
+    }
+
+    @Test
     void aRequestNamesOnePageAndZeroMeansOpenASession() {
         var fresh = new PanelRequest(PanelProtocol.PROTOCOL_VERSION, 0L, 0L, (byte) PanelPage.GUILD.ordinal());
         assertTrue(fresh.fresh());
@@ -158,6 +188,10 @@ class PanelPayloadTest {
                 (byte) PanelAction.GUILD_RENAME.ordinal(), "   ").valid(), "a rename needs text");
         assertTrue(new PanelActionRequest(PanelProtocol.ACTION_VERSION, 9L, 4L, 1L,
                 (byte) PanelAction.GUILD_LEAVE.ordinal(), "").valid(), "leave needs no target");
+        assertTrue(new PanelActionRequest(PanelProtocol.ACTION_VERSION, 9L, 4L, 1L,
+                (byte) PanelAction.PAY_SEND.ordinal(), "Budi|" + UUID.randomUUID() + "|40").valid());
+        assertFalse(new PanelActionRequest(PanelProtocol.ACTION_VERSION, 9L, 4L, 1L,
+                (byte) PanelAction.PAY_SEND.ordinal(), "   ").valid(), "a payment needs an amount");
     }
 
     @Test
@@ -168,6 +202,7 @@ class PanelPayloadTest {
         assertTrue(PanelPage.GUILD.isPanel());
         assertTrue(PanelPage.QUEST.isPanel());
         assertTrue(PanelPage.TAX.isPanel());
+        assertTrue(PanelPage.PROFILE.isPanel());
         for (PanelPage page : PanelPage.values()) {
             assertEquals(page, PanelPage.of(page.ordinal()));
         }

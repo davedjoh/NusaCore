@@ -1,7 +1,7 @@
 # The /menu pages
 
-`/menu` is the mod's front door: one frame, six pages, one rail. This note is the contract for that frame and for the
-four pages that are not the land under the player. It replaces the earlier two-page plan in this file, which proposed a
+`/menu` is the mod's front door: one frame, seven pages, one rail. This note is the contract for that frame and for the
+pages that are not the land under the player. It replaces the earlier two-page plan in this file, which proposed a
 single `guild_menu_v1` channel for Guild and Quest only.
 
 ## The frame
@@ -13,17 +13,19 @@ single `guild_menu_v1` channel for Guild and Quest only.
 | strip | under the content | the last result or refusal, always in the same place |
 | footer | bottom | key hints and sync state |
 
-The rail replaced four horizontal tabs because the menu now carries six pages, and because a rail has room to show a
+The rail replaced four horizontal tabs because the menu now carries seven pages, and because a rail has room to show a
 count beside each page — members, quests, unpaid invoices. The strip exists for one reason: a result must never be
 appended to the content and scrolled into view, because that moves the page a player is reading. `MenuLayoutTest` walks
 six viewports and fails if any part leaves the panel or the rows overlap.
 
-Pages, in rail order: **Tanah**, **Akses**, **Klaim**, **Guild**, **Quest**, **Pajak**.
+Rail pages, in order: **Klaim**, **Quest**, **Guild**, **Profil**. `LAND`, `ACCESS` and `TAX` keep their ordinals
+because the claim channel and the tax strip use them, but they are not rail rows: the claim detail and the tax summary
+live inside the Klaim page.
 
 ## Two channels, one screen
 
 `LAND` and `ACCESS` describe one chunk and travel on the claim channel (`nusacore:claim_menu_v3`), which is unchanged.
-The other four describe something else and travel on `nusacore:panel_v1`:
+The other five describe something else and travel on `nusacore:panel_v1`:
 
 ```
 PanelPayload
@@ -44,16 +46,24 @@ ships a member list. Every list is bounded and every string clipped before it go
 | `Quest` | points, rows (32): title, scope, kind, target, progress, reward chip, completed, guild |
 | `Tax` | arrears, autodebit, suspendedClaims, invoices (16): kind, label, amount, due, overdue |
 | `Claims` | allowance, rows (8): dimension, chunk, createdAt, trusted, arrears, suspended |
+| `Profile` | name, nusaId, guild, balance, claimedBlocks, freeBlocks, payEnabled, payees (4): name, nusaId, guild, playerId |
 
 A quest row's progress is capped at its target before it is encoded, so a stale row can never read 7/5 — the record
 refuses to be constructed that way.
 
 ## Actions
 
-`PanelAction` is the guild and tax intent set: `GUILD_CREATE`, `GUILD_INVITE`, `GUILD_ACCEPT`, `GUILD_LEAVE`,
-`GUILD_KICK`, `GUILD_TRANSFER`, `GUILD_RENAME`, `GUILD_DESCRIBE`, `GUILD_DISBAND`, `TAX_PAY`, `TAX_AUTODEBIT_ON`,
-`TAX_AUTODEBIT_OFF`. Each request carries `menuId`, `revision`, `requestId`, the action and one target (a player name, a
-guild name, or new text).
+`PanelAction` is the guild, tax, claim and profile intent set: `GUILD_CREATE`, `GUILD_INVITE`, `GUILD_ACCEPT`,
+`GUILD_LEAVE`, `GUILD_KICK`, `GUILD_TRANSFER`, `GUILD_RENAME`, `GUILD_DESCRIBE`, `GUILD_DISBAND`, `TAX_PAY`,
+`TAX_AUTODEBIT_ON`, `TAX_AUTODEBIT_OFF`, `CLAIM_NEW`, `CLAIM_RELEASE`, `CLAIM_TRUST`, `CLAIM_UNTRUST`, `PAY_SEND`.
+Each request carries `menuId`, `revision`, `requestId`, the action and one target (a player name, a guild name, new
+text, or `name|playerId|amount` for a payment). The payment target pins the payee's UUID, so a name reused between the
+snapshot and the click cannot redirect the Scrip.
+
+The Profil page offers a payment only for an online player: its rows come from the server's player list, and the
+`PAY_SEND` handler re-reads the target and the balance before the write. The page never decides a price or a balance
+itself; when the viewer lacks `nusacore.currency.pay` the server sends `payEnabled = false` and the client draws no
+button.
 
 Results arrive on `nusacore:panel_action_result_v1`, separately from the claim result payload, so a guild action can
 never consume the claim screen's pending request. The sentence is rendered from `PanelText`, which is Indonesian and

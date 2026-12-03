@@ -196,6 +196,56 @@ public final class CurrencyService {
         return apply(new CurrencyMutation(operationId, playerId, delta, reason, reference, Instant.now()));
     }
 
+    /** One atomic payment. Both wallets publish on the server thread only after the database committed both rows. */
+    public CompletableFuture<StorageResult<CurrencyTransferResult>> transfer(
+            UUID operationId, UUID fromPlayerId, UUID toPlayerId, long amount) {
+        return transfer(new CurrencyTransfer(operationId, fromPlayerId, toPlayerId, amount, Instant.now()));
+    }
+
+    public CompletableFuture<StorageResult<CurrencyTransferResult>> transfer(CurrencyTransfer transfer) {
+        Objects.requireNonNull(transfer, "transfer");
+        CompletableFuture<StorageResult<CurrencyTransferResult>> future = new CompletableFuture<>();
+        CompletableFuture<StorageResult<CurrencyTransferResult>> repositoryTransfer;
+        synchronized (stateLock) {
+            if (closed) return closedFuture("currency service is closed");
+            if (!ready || unavailable) {
+                return CompletableFuture.completedFuture(StorageResult.failure(StorageFailure.NOT_READY,
+                        unavailable ? "currency storage is unavailable" : "currency storage is loading"));
+            }
+            accepted.add(future);
+            try {
+                repositoryTransfer = repository.transfer(transfer);
+            } catch (RuntimeException failure) {
+                accepted.remove(future);
+                failRaw(future, StorageFailure.FAILURE, failure.toString());
+                return future;
+            }
+        }
+        try {
+            repositoryTransfer.whenComplete((result, failure) -> {
+                if (failure != null) {
+                    fail(future, StorageFailure.FAILURE, failure.toString());
+                } else if (!result.ok()) {
+                    complete(future, result);
+                } else if (result.valueOrNull().changed()) {
+                    CurrencyTransferResult outcome = result.valueOrNull();
+                    activate(future, () -> {
+                        publishLocked(new CommittedBalance(transfer.fromPlayerId(), outcome.fromBalanceAfter(),
+                                outcome.outLedgerId()));
+                        publishLocked(new CommittedBalance(transfer.toPlayerId(), outcome.toBalanceAfter(),
+                                outcome.inLedgerId()));
+                        complete(future, result);
+                    });
+                } else {
+                    complete(future, result);
+                }
+            });
+        } catch (RuntimeException failure) {
+            fail(future, StorageFailure.FAILURE, failure.toString());
+        }
+        return future;
+    }
+
     public void close() {
         synchronized (stateLock) {
             if (closed) return;

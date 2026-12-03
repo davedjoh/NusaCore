@@ -5,20 +5,27 @@ import com.dave.nusacore.core.currency.CurrencyMutationResult;
 import com.dave.nusacore.core.currency.CurrencyReason;
 import com.dave.nusacore.core.currency.CurrencyRepository;
 import com.dave.nusacore.core.currency.CurrencyService;
+import com.dave.nusacore.core.currency.CurrencyTransfer;
+import com.dave.nusacore.core.currency.CurrencyTransferResult;
 import com.dave.nusacore.core.message.MessageText;
 import com.dave.nusacore.core.message.Messages;
 import com.dave.nusacore.core.permission.PermissionNodes;
 import com.dave.nusacore.core.storage.StorageFailure;
 import com.dave.nusacore.core.storage.StorageResult;
+import com.mojang.authlib.GameProfile;
 import com.mojang.brigadier.CommandDispatcher;
 import me.lucko.fabric.api.permissions.v0.PermissionCheckEvent;
 import net.fabricmc.fabric.api.util.TriState;
 import net.minecraft.commands.CommandSource;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.players.PlayerList;
 import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
@@ -32,6 +39,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
 class ScripCommandsTest {
     private static final UUID EXECUTOR = UUID.fromString("11111111-2222-3333-4444-555555555555");
@@ -40,7 +48,10 @@ class ScripCommandsTest {
 
     static {
         PermissionCheckEvent.EVENT.register((source, permission) -> {
-            if (!permission.startsWith("nusacore.currency.")) return TriState.DEFAULT;
+            // Only the nodes this test manages: another class owns the rest of the currency tree, and answering
+            // FALSE for those would deny a grant that class just made.
+            if (!permission.equals(PermissionNodes.CURRENCY_BALANCE)
+                    && !permission.equals(PermissionNodes.CURRENCY_ADMIN_GRANT)) return TriState.DEFAULT;
             return GRANTED.get().contains(permission) ? TriState.TRUE : TriState.FALSE;
         });
     }
@@ -52,9 +63,28 @@ class ScripCommandsTest {
             source -> EXECUTOR,
             source -> name -> "Alex".equals(name) ? Optional.of(TARGET) : Optional.empty());
 
+    @BeforeAll
+    static void bootstrap() {
+        net.minecraft.SharedConstants.tryDetectVersion();
+        net.minecraft.server.Bootstrap.bootStrap();
+    }
+
     @AfterEach
     void clearPermissions() {
         GRANTED.set(Set.of());
+    }
+
+    @Test
+    void theGrantPlayerArgumentSuggestsOnlinePlayers() throws Exception {
+        commands.register(dispatcher);
+        MinecraftServer server = mock(MinecraftServer.class);
+        PlayerList players = mock(PlayerList.class);
+        ServerPlayer online = mock(ServerPlayer.class);
+        when(online.getGameProfile()).thenReturn(new GameProfile(TARGET, "Alex"));
+        when(players.getPlayers()).thenReturn(List.of(online));
+        when(server.getPlayerList()).thenReturn(players);
+
+        assertEquals(List.of("Alex"), suggestions("scrip grant ", server));
     }
 
     @Test
@@ -130,8 +160,19 @@ class ScripCommandsTest {
     }
 
     private int execute(String command, RecordingSource source) throws Exception {
-        return dispatcher.execute(command, new CommandSourceStack(source, Vec3.ZERO, Vec2.ZERO, null, 0,
-                "test", Component.literal("test"), null, null));
+        return dispatcher.execute(command, stack(source, null));
+    }
+
+    private List<String> suggestions(String command, MinecraftServer server) {
+        var parsed = dispatcher.parse(command, stack(new RecordingSource(), server));
+        return dispatcher.getCompletionSuggestions(parsed).join().getList().stream()
+                .map(com.mojang.brigadier.suggestion.Suggestion::getText)
+                .toList();
+    }
+
+    private static CommandSourceStack stack(CommandSource source, MinecraftServer server) {
+        return new CommandSourceStack(source, Vec3.ZERO, Vec2.ZERO, null, 0,
+                "test", Component.literal("test"), server, null);
     }
 
     private static void grant(String... nodes) { GRANTED.set(Set.of(nodes)); }
@@ -167,6 +208,10 @@ class ScripCommandsTest {
             return CompletableFuture.completedFuture(StorageResult.success(new CurrencyMutationResult(
                     CurrencyMutationResult.Status.APPLIED, mutation.operationId(), mutation.playerId(),
                     mutation.delta(), before, balance, ledgerId)));
+        }
+        @Override public CompletableFuture<StorageResult<CurrencyTransferResult>> transfer(CurrencyTransfer transfer) {
+            return CompletableFuture.completedFuture(StorageResult.failure(StorageFailure.FAILURE,
+                    "this fake does not implement transfers"));
         }
         @Override public void close() { }
     }

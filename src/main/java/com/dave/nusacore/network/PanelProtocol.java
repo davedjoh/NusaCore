@@ -10,7 +10,7 @@ import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
  */
 public final class PanelProtocol {
     /** Snapshot layout version carried inside every {@link PanelPayload}. */
-    public static final int PROTOCOL_VERSION = 2;
+    public static final int PROTOCOL_VERSION = 3;
     /** Action layout version carried inside every {@link PanelActionRequest}. */
     public static final int ACTION_VERSION = 1;
 

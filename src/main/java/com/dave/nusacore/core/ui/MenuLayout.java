@@ -5,9 +5,9 @@ package com.dave.nusacore.core.ui;
  * strip, and a footer.
  *
  * <p>The rail replaced four horizontal tabs because the menu is the mod's foundation and has more pages than four: the
- * land under the player, the access list, their claim, their guild, their quests, and their tax. A rail also gives each
- * page a place to show a count — members, quests, unpaid invoices — which is the difference between a menu a player
- * opens on purpose and one they never think to open.
+ * land under the player, the access list, their claim, their guild, their quests, their tax, and their profile. A rail
+ * also gives each page a place to show a count — members, quests, unpaid invoices — which is the difference between
+ * a menu a player opens on purpose and one they never think to open.
  *
  * <p>The strip exists for one reason: a result must never be appended to the content and scrolled into view, because
  * that moves the page a player was reading. It is always present, always the same height, and always in the same place.

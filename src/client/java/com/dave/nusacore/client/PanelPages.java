@@ -20,7 +20,7 @@ import java.util.Locale;
 import static com.dave.nusacore.client.MenuPalette.*;
 
 /**
- * Draws the four /menu pages that are not the land under the player, and turns clicks into actions.
+ * Draws the /menu pages that are not the land under the player, and turns clicks into actions.
  *
  * <p>Everything here reads a {@link PanelPayload} and nothing else: no price, no role, no "may I" decision is made on
  * this side. A button is drawn only where the payload says the action applies, and pressing it sends an intent the
@@ -31,8 +31,8 @@ import static com.dave.nusacore.client.MenuPalette.*;
  * version of this class ended up with an "Terima" button whose clickable area sat twenty pixels above the button, and a
  * kick button that was not clickable at all. A control that is not drawn is not clickable, by construction.
  *
- * <p>Lists page rather than scroll. Four member rows, four quest rows, five invoices — the sizes are chosen so the page
- * fits the panel at the smallest window the frame supports, which is the same rule the shop's chest follows.
+ * <p>Lists page rather than scroll. Four member rows, four quest rows, five invoices, four payees — the sizes are chosen
+ * so the page fits the panel at the smallest window the frame supports, which is the same rule the shop's chest follows.
  */
 final class PanelPages {
     interface Actions {
@@ -94,6 +94,7 @@ final class PanelPages {
             case GUILD_DESCRIBE -> PanelText.GUILD_DESCRIPTION_HINT;
             case GUILD_INVITE, GUILD_KICK, GUILD_TRANSFER -> PanelText.GUILD_TARGET_HINT;
             case CLAIM_TRUST -> PanelText.CLAIMS_TRUST_HINT;
+            case PAY_SEND -> PanelText.PROFILE_PAY_AMOUNT;
             default -> "";
         };
     }
@@ -142,6 +143,7 @@ final class PanelPages {
             case QUEST -> drawQuest(g, font, layout, payload.quest(), mouseX, mouseY);
             case TAX -> drawTax(g, font, layout, payload.tax(), mouseX, mouseY);
             case CLAIMS -> drawClaims(g, font, layout, payload.claims(), mouseX, mouseY);
+            case PROFILE -> drawProfile(g, font, layout, payload.profile(), mouseX, mouseY);
             default -> { }
         }
     }
@@ -302,9 +304,52 @@ final class PanelPages {
         else openForm(action);
     }
 
-    private void drawQuest(GuiGraphics g, Font font, MenuLayout layout, PanelPayload.Quest quest, int mouseX,
+    private void drawProfile(GuiGraphics g, Font font, MenuLayout layout, PanelPayload.Profile profile, int mouseX,
             int mouseY) {
         MenuLayout.Rect content = layout.content();
+        int y = content.y();
+
+        String identity = profile.nusaId().isEmpty()
+                ? PanelText.PROFILE_NO_NUSAID
+                : String.format(PanelText.PROFILE_NUSAID, profile.nusaId());
+        String guildFact = profile.guild().isEmpty()
+                ? PanelText.PROFILE_NO_GUILD
+                : String.format(PanelText.PROFILE_GUILD, profile.guild());
+        String facts = guildFact + "    " + String.format(PanelText.PROFILE_BALANCE, profile.balance());
+        String claims = String.format(PanelText.PROFILE_CLAIMS, profile.claimedBlocks(), profile.freeBlocks());
+        y = card(g, font, content, y, profile.name(), clip(font, facts, content.width() - 12),
+                clip(font, identity + "    " + claims, content.width() - 12), INK);
+        y += 2;
+        y = section(g, font, content, y, PanelText.PROFILE_PLAYERS);
+
+        if (profile.players().isEmpty()) {
+            g.drawString(font, PanelText.PROFILE_NO_PLAYERS, content.x() + 4, y, SECONDARY, false);
+            return;
+        }
+        for (PanelPayload.Payee payee : profile.players()) {
+            if (y + ROW > content.bottom()) break;
+            MenuLayout.Rect row = new MenuLayout.Rect(content.x(), y, content.width(), ROW);
+            g.fill(row.x(), row.y(), row.right(), row.y() + 1, BORDER);
+            MenuLayout.Rect pay = button(row.right() - 50, row.y() + 3, 46, 15);
+            int textRight = profile.payEnabled() ? pay.x() - 6 : row.right() - 4;
+            g.drawString(font, payee.name(), row.x() + 4, row.y() + 2, INK, false);
+            String payeeGuild = payee.guild().isEmpty() ? PanelText.PROFILE_NO_GUILD : payee.guild();
+            String detail = (payee.nusaId().isEmpty()
+                    ? PanelText.PROFILE_NO_NUSAID
+                    : String.format(PanelText.PROFILE_NUSAID, payee.nusaId())) + "    " + payeeGuild;
+            g.drawString(font, clip(font, detail, textRight - row.x() - 8),
+                    row.x() + 4, row.y() + 11, SECONDARY, false);
+            if (profile.payEnabled()) {
+                drawButton(g, font, pay, PanelText.PROFILE_PAY, true, true, mouseX, mouseY,
+                        () -> openForm(PanelAction.PAY_SEND,
+                                payee.name() + "|" + payee.playerId() + "|"));
+            }
+            y += ROW;
+        }
+    }
+
+    private void drawQuest(GuiGraphics g, Font font, MenuLayout layout, PanelPayload.Quest quest, int mouseX,
+            int mouseY) {        MenuLayout.Rect content = layout.content();
         int y = content.y();
 
         // Two tabs, one page. The server splits the lists, so this is a switch, not a filter.

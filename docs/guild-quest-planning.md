@@ -648,6 +648,38 @@ Istilah berikut dipakai dalam diskusi. PP, GP, dan uang belum dikunci sebagai ko
 - Efek: stack item 1 Scrip 64 → 43, dua stack 128 → 69, item 2 Scrip 80 → 87, item 25 Scrip 1090 → 1097. Perubahan hanya menyentuh harga rendah, karena di harga tinggi lantai per unit tidak pernah aktif.
 - Masih terbuka: ambang 16 unit berlaku **per penjualan**, jadi menjual 16 berkali-kali tidak pernah kena penalti. Menutupnya butuh Scrip pecahan, penghitung unit dengan jendela waktu, atau level harga yang membuat putaran itu tidak menarik — belum dipilih.
 
+### GQ-080: Toko hanya membeli barang yang pasokannya dibatasi dunia
+
+- Tanggal: 2026-11-29. Status: Disepakati pengguna (arahnya: "farm yg di overworld aja"). Menggantikan tabel harga GQ-075.
+- Keputusan: penjual hanya membeli barang yang **pasokannya dibatasi dunia, bukan waktu bermain**. Mining dan loot struktur lolos; hasil farm tidak. `defaultPrice` menjadi **0**, jadi barang yang tidak disebut ditolak, bukan dibayar 1 Scrip.
+- Mekanisme: yang dibeli adalah **bentuk mentah**, bukan olahan. Iron golem menjatuhkan `iron_ingot`, jadi ingot ditolak dan `raw_iron` (hanya dari blok tambang) yang dibeli. Hal yang sama untuk `raw_gold` melawan gold farm dan `raw_copper` melawan drowned.
+- Bukti: diperiksa langsung dari loot table 1.21.1, bukan dari ingatan. `raw_iron`, `raw_gold`, `raw_copper` hanya muncul di loot table **blok**; tidak ada mob, chest, pot, atau archaeology yang menghasilkannya.
+- Dasar aritmatika: pendapatan = harga x unit/jam. Gold farm terbaik = 14.400 ingot/jam, butuh harga 0,02 Scrip agar setara anchor 300/jam. Scrip integer dan GQ-079 menetapkan tidak ada pecahan, jadi satu-satunya harga bulat yang mempertahankan anchor adalah **nol**. Menurunkan harga tidak menyelesaikan ini dan lantai 40% juga tidak: 40% dari pendapatan tak terbatas tetap tak terbatas.
+- Harga baru (12 item): ancient_debris 150, echo_shard 250, heart_of_the_sea 300, sponge 100, diamond 25, raw_gold 14, raw_iron 8, raw_copper 3, quartz 3, lapis_lazuli 4, coal 3, redstone 2.
+- Dihapus: emerald (raid farm: vindicator/evoker), amethyst_shard (cluster tumbuh lagi), semua log (TreeChop), cobblestone (generator), semua crop, semua drop mob (string, bone, gunpowder, leather, feather, ink_sac, slime_ball, honeycomb, blaze_rod, ender_pearl, phantom_membrane, nether_wart), dan semua ingot (diganti bentuk raw).
+- `redstone` dipertahankan dengan catatan: satu witch hut kira-kira 150/jam sehingga plafonnya sekitar anchor. Farm empat hut akan melanggarnya; hapus baris itu kalau muncul.
+- Terbuka: apakah pemain tetap butuh sumber pendapatan berulang setelah ore menipis. Ore-hotspots membuat pasokan benar-benar langka, jadi jangka panjang faucet ini menyusut sendiri; belum diputuskan apa yang menggantikannya (quest berulang, auction, atau sesuatu yang baru).
+
+### GQ-081: NusaID sebagai identitas pemain di dalam NusaCore
+
+- Tanggal: 2026-12-01. Status: Disepakati pengguna (bentuknya), diimplementasi di NusaCore 0.4.0.
+- Keputusan: setiap pemain punya **NusaID** milik server (`NUSA-XXXX-XXXX`), terpisah dari UUID Mojang, dan hanya dipakai di dalam NusaCore. UUID tetap menjadi kunci untuk apa pun yang menyentuh Minecraft (dunia, inventory, statistik). Autentikasi login ditangani mod terpisah, bukan oleh NusaID.
+- Alasan: PROD berjalan `online-mode=false`, sehingga UUID diturunkan dari **username**. Pemain yang mengganti nama datang sebagai pemain berbeda, dan wallet, claim, serta keanggotaan guild lama menjadi tidak terjangkau. NusaID adalah yang tetap.
+- Bentuk data: empat tabel di database ekonomi — `player_identity`, `player_identity_names`, `player_identity_links`, dan baris versi `identity` di `nusacore_schema`. Satu UUID hanya boleh terhubung ke satu identitas aktif (UNIQUE index penuh, bukan index parsial: SQLite tidak bisa membaca `revoked_at` tabel lain, dan aturan yang hanya ada di Java akan terlewat). Satu NusaID boleh mengumpulkan beberapa UUID — itulah riwayat pergantian nama.
+- Terbuka dan harus dinyatakan jujur: `relink` hanya memindahkan **tautan akun**, bukan uang/claim/guild, karena semuanya masih di-key UUID. Memindahkan aset adalah operasi terpisah dan sengaja belum dibuat karena tidak bisa dibatalkan. Kalau pengguna ingin "kembalikan wallet lama", itu permintaan berbeda dari "tempelkan akun ini ke NusaID saya".
+- Revoke menghapus tautan, bukan hanya menandai: kalau tautan dipertahankan, aturan satu-identitas-per-UUID akan membuat pemain tidak pernah bisa mendaftar lagi. Baris identitas dan riwayat nama tetap disimpan.
+- Node: `nusacore.identity.view` (lihat NusaID sendiri dan cari pemain online) dan `nusacore.identity.admin` (relink, revoke). Yang kedua tidak diimplikasikan node mana pun.
+
+### GQ-082: `/pay` antar pemain dan halaman Profil
+
+- Tanggal: 2026-12-02. Status: diimplementasi di NusaCore 0.4.0; **kebijakan di bawah belum dikonfirmasi eksplisit oleh pengguna** (jawaban terakhir hanya "continue").
+- Keputusan bentuk: satu transfer adalah **satu transaksi database**, bukan dua tulis terpisah. Baris pengirim (`TRANSFER_OUT`) dan baris penerima (`TRANSFER_IN`) commit bersama kedua saldo; kalau langkah kedua gagal, langkah pertama ikut batal. Ini aturan `context.md` bagian 6, dan alasan `/pay` tidak dibangun dari dua `change(...)`.
+- Idempotensi dan alamat: pesan konfirmasi membawa satu **operation id** acak dan **UUID penerima**; klik ganda menjalankan command yang sama dengan id yang sama, sehingga menemukan baris pengirim, mencocokkan seluruh niat, lalu mengembalikan `REPLAYED` dengan saldo asli. UUID mengunci penerima yang ditampilkan, jadi nama yang berpindah tangan di antara prompt dan klik tidak bisa mengalihkan pembayaran. Halaman Profil memakai operation id acak baru per pembayaran; request panel sudah dideduplikasi lewat request id sebelum handler berjalan. Tidak ada Scrip kedua yang berpindah.
+- Default yang dipakai: hanya pemain **online** (nama bukan alamat yang stabil saat `online-mode=false`), **tanpa cap jumlah**, **tanpa biaya/pajak per transaksi** (GQ-061), dua langkah dengan konfirmasi yang menampilkan nama + NusaID + guild penerima, dan pembayaran ke diri sendiri ditolak.
+- Gagal dengan aman: saldo kurang dan overflow membatalkan seluruh transaksi; pemain offline dan target diri sendiri ditolak sebelum tulis.
+- Node: `nusacore.currency.pay` untuk `/pay` dan tombol bayar, `nusacore.profile.view` untuk membuka halaman Profil (read-only).
+- Terbuka: apakah `/pay` boleh ke pemain offline lewat NusaID (butuh alamat yang tidak berubah saat rename), apakah perlu batas harian, dan apakah penerima perlu mengonfirmasi sebelum Scrip masuk.
+
 ## Rekomendasi teknis yang belum disepakati
 
 ### Satu engine, dua scope
@@ -705,6 +737,8 @@ Rekomendasi saat ini: PP, GP dan uang adalah tiga saldo berbeda tanpa konversi i
 21. GQ-073 (2026-11-23): cap kuda per pemain, dihitung dari roster mod kuda, bukan tabel sendiri. Kuda mati dan anak kuda ikut dihitung; taming ditolak sebelum flag tamed ditulis, breeding ditolak sebelum foal ada. Terbuka: kuda milik pemain offline yang dibiakkan orang lain.
 22. GQ-074 dan GQ-075 (2026-11-23): parameter harga bulk disepakati (ambang 16 unit, turun 2% per unit, lantai 40%, pulih 1% per jam, hanya untuk penjual dan item itu). Satu paket angka ekonomi juga disepakati: pajak aset 1000/200/5000 dengan frontier 3 km, pajak clan 300, guild 2500/500/250 dengan refund 50% dan cap 20, revival 150, cap kuda 2. `nusacore-transport.json` sudah mati sejak GQ-072.
 
+23. GQ-080 (2026-11-29) mengganti tabel harga GQ-075. Toko hanya membeli 12 barang berbentuk mentah yang pasokannya dibatasi dunia (ore dan loot struktur), `defaultPrice` menjadi 0. Farm enam besar (gold, iron, drowned, raid, witch, dan generator/crop) tidak lagi bernilai apa pun. Alasan: gold farm terbaik 14.400 ingot/jam, sehingga harga bulat yang mempertahankan anchor 300/jam adalah nol.
+
 19. GQ-060 sampai GQ-070 (2026-11-23) mengubah lingkup tax dan ekonomi: auction tanpa biaya (GQ-060), tax hanya aset/perusahaan/clan/transportasi (GQ-061), tax perusahaan ditunda (GQ-062), tax clan hanya ke owner (GQ-063), harga jual bulk turun per pemain per item dan pulih perlahan (GQ-064, GQ-070), tax aset berpola cincin dari lobby/maincity dengan sabuk murah 1-2.5 km dan frontier mahal di atas 2.5 km (GQ-065, GQ-068), tax clan sebagai biaya berulang di atas harga pembuatan (GQ-069), tax transportasi harga tetap (GQ-066), dan Easy NPC sebagai usulan basis NPC (GQ-067). Masih terbuka: nilai harga dasar/minimum/frontier dan batas 2 atau 3 km (masuk config), bentuk interpolasi, metrik jarak dan lintas dimensi, perilaku saat `/setlobby` dipindah, nominal dan siklus tax clan, serta laju pemulihan harga bulk.
 
 ## Earlier proposed implementation order (superseded)
@@ -753,3 +787,4 @@ Status: GQ-056 approved baseline (2026-11-07); only phase 1 is implemented. Phas
 - Menu menggunakan `Screen` dan HUD, bukan chest GUI.
 - Tidak ada kontrak antar pemain sebelum hasil voting dan spesifikasi berikutnya.
 - Tidak ada dependensi eksternal tanpa pembicaraan terlebih dahulu.
+

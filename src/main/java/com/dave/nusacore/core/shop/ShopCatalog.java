@@ -92,4 +92,23 @@ public record ShopCatalog(Map<String, Long> prices, long defaultPrice) {
     public int size() {
         return prices.size();
     }
+
+    /**
+     * The names in this catalog that no item is registered under, in declaration order.
+     *
+     * <p>A price for an id that does not exist is not an error the loader can catch on its own: the entry is
+     * well-formed and in range, so it loads, sits in the table, and simply never matches a stack. A shop owner who
+     * mistypes one character therefore gets a price that is silently never paid, and the only symptom is a player
+     * asking why the sign lies. Reporting the misses turns that into a line in the log naming the offending id.
+     *
+     * @param known answers whether an item exists under an id, which is the caller's registry to know
+     */
+    public java.util.List<String> unknownIds(java.util.function.Predicate<String> known) {
+        Objects.requireNonNull(known, "known");
+        java.util.List<String> unknown = new java.util.ArrayList<>();
+        for (String id : prices.keySet()) {
+            if (!known.test(id)) unknown.add(id);
+        }
+        return java.util.List.copyOf(unknown);
+    }
 }

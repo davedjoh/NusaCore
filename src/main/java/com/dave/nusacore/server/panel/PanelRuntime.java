@@ -169,6 +169,7 @@ public final class PanelRuntime {
             case GUILD -> guild(player, server, session);
             case QUEST -> quest(player, session);
             case TAX -> tax(player, session);
+            case PROFILE -> profile(player, server, session);
             default -> new PanelPayload(PanelProtocol.PROTOCOL_VERSION, session.menuId, session.revision,
                     (byte) session.page.ordinal(), PanelPayload.DENIED, PanelPayload.Guild.empty(),
                     PanelPayload.Quest.empty(), PanelPayload.Tax.empty(), PanelPayload.Claims.empty());
@@ -213,6 +214,53 @@ public final class PanelRuntime {
                 (byte) PanelPage.CLAIMS.ordinal(), readiness, PanelPayload.Guild.empty(), PanelPayload.Quest.empty(),
                 PanelPayload.Tax.empty(), new PanelPayload.Claims(freeBlocks, usedBlocks, pricePerBlock, canAdd,
                         arrears, autodebit, suspended, rows));
+    }
+
+    private PanelPayload profile(ServerPlayer player, MinecraftServer server, Session session) {
+        if (!PermissionNodes.check(player, PermissionNodes.PROFILE_VIEW)) return denied(session, PanelPage.PROFILE);
+        com.dave.nusacore.core.currency.CurrencyService currency =
+                com.dave.nusacore.server.storage.CurrencyStorageLifecycle.service().orElse(null);
+        ClaimService claims = ClaimStorageLifecycle.claimService().orElse(null);
+        boolean claimsReady = claims != null && claims.ready();
+        // The card carries a claim figure, so a page that renders before claims load would claim 0/0 blok.
+        byte readiness = readiness(currency != null && claims != null,
+                currency != null && currency.ready() && claimsReady,
+                (currency != null && currency.unavailable()) || (claims != null && claims.store().unavailable()));
+        long balance = currency != null && currency.ready()
+                ? currency.balance(player.getUUID()).orElse(0L) : 0L;
+
+        long claimedBlocks = 0L;
+        int freeBlocks = 0;
+        if (claimsReady) {
+            claimedBlocks = claims.claimedBlocks(player.getUUID());
+            freeBlocks = (int) Math.min(Integer.MAX_VALUE,
+                    claims.allowance().map(allowance -> allowance.freeBlocks()).orElse(0L));
+        }
+
+        GuildService guilds = GuildStorageLifecycle.service().orElse(null);
+        String ownGuild = guilds == null ? ""
+                : guilds.guildOf(player.getUUID()).map(Guild::name).orElse("");
+        List<PanelPayload.Payee> payees = new ArrayList<>();
+        List<ServerPlayer> online = new ArrayList<>(server.getPlayerList().getPlayers());
+        online.sort(Comparator.comparing(candidate -> candidate.getGameProfile().getName(),
+                String.CASE_INSENSITIVE_ORDER));
+        for (ServerPlayer candidate : online) {
+            if (payees.size() >= PanelPayload.MAX_PAYEES) break;
+            if (candidate.getUUID().equals(player.getUUID())) continue;
+            payees.add(new PanelPayload.Payee(candidate.getGameProfile().getName(),
+                    com.dave.nusacore.server.storage.IdentityStorageLifecycle.nusaidOf(candidate.getUUID())
+                            .orElse(""),
+                    guilds == null ? "" : guilds.guildOf(candidate.getUUID()).map(Guild::name).orElse(""),
+                    candidate.getUUID()));
+        }
+
+        PanelPayload.Profile view = new PanelPayload.Profile(player.getGameProfile().getName(),
+                com.dave.nusacore.server.storage.IdentityStorageLifecycle.nusaidOf(player.getUUID()).orElse(""),
+                ownGuild, balance, claimedBlocks, freeBlocks,
+                PermissionNodes.check(player, PermissionNodes.CURRENCY_PAY), payees);
+        return new PanelPayload(PanelProtocol.PROTOCOL_VERSION, session.menuId, session.revision,
+                (byte) PanelPage.PROFILE.ordinal(), readiness, PanelPayload.Guild.empty(),
+                PanelPayload.Quest.empty(), PanelPayload.Tax.empty(), PanelPayload.Claims.empty(), view);
     }
 
     private PanelPayload guild(ServerPlayer player, MinecraftServer server, Session session) {
@@ -379,6 +427,8 @@ public final class PanelRuntime {
         PanelAction action = request.actionKind();
         if (action.isClaim()) {
             runClaim(player, session, request, action);
+        } else if (action == PanelAction.PAY_SEND) {
+            runPay(player, session, request);
         } else if (action.isTax()) {
             runTax(player, session, request, action);
         } else {
@@ -511,6 +561,85 @@ public final class PanelRuntime {
         MinecraftServer server = player.getServer();
         if (server == null) return;
         server.execute(task);
+    }
+
+    /**
+     * A payment started on the profile page. The form sends {@code name|playerId|amount}; the balance, the receiver's
+     * existence and the permission are all re-read here, because the page that drew the button may be a second old.
+     */
+    private void runPay(ServerPlayer player, Session session, PanelActionRequest request) {
+        if (!PermissionNodes.check(player, PermissionNodes.CURRENCY_PAY)) {
+            finish(player, session, request, PanelText.payKey("no_permission"), false, true);
+            return;
+        }
+        String[] parts = request.target().split("\\|", -1);
+        if (parts.length != 3) {
+            finish(player, session, request, PanelText.payKey("invalid"), false, true);
+            return;
+        }
+        long amount;
+        UUID receiver;
+        try {
+            amount = Long.parseLong(parts[2].trim());
+            receiver = UUID.fromString(parts[1]);
+        } catch (IllegalArgumentException bad) {
+            finish(player, session, request, PanelText.payKey("invalid"), false, true);
+            return;
+        }
+        if (amount < 1) {
+            finish(player, session, request, PanelText.payKey("invalid"), false, true);
+            return;
+        }
+        MinecraftServer server = player.getServer();
+        ServerPlayer target = server == null ? null : server.getPlayerList().getPlayer(receiver);
+        if (target == null) {
+            finish(player, session, request, PanelText.payKey("offline"), false, true);
+            return;
+        }
+        if (receiver.equals(player.getUUID())) {
+            finish(player, session, request, PanelText.payKey("self"), false, true);
+            return;
+        }
+        com.dave.nusacore.core.currency.CurrencyService currency =
+                com.dave.nusacore.server.storage.CurrencyStorageLifecycle.service().orElse(null);
+        if (currency == null || !currency.ready()) {
+            finish(player, session, request, PanelText.payKey("not_ready"), false, true);
+            return;
+        }
+        String name = target.getGameProfile().getName();
+        // One random id per click. A panel request is already deduplicated by requestId before it reaches here, so a
+        // key derived from the session would add no protection and could collide with a previous server run's ledger.
+        currency.transfer(UUID.randomUUID(), player.getUUID(), receiver, amount)
+                .whenComplete((result, failure) -> onServer(player,
+                        () -> reportPay(player, session, request, name, amount, result, failure)));
+    }
+
+    private void reportPay(ServerPlayer player, Session session, PanelActionRequest request, String name, long amount,
+            com.dave.nusacore.core.storage.StorageResult<
+                    com.dave.nusacore.core.currency.CurrencyTransferResult> result, Throwable failure) {
+        if (failure != null || result == null || result.failed()) {
+            finish(player, session, request, PanelText.payKey("storage_error"), false, true);
+            return;
+        }
+        var transfer = result.valueOrNull();
+        switch (transfer.status()) {
+            case APPLIED, REPLAYED -> {
+                finish(player, session, request, PanelText.payKey("sent"), true, true,
+                        String.valueOf(amount), name, String.valueOf(transfer.fromBalanceAfter()));
+                MinecraftServer server = player.getServer();
+                ServerPlayer receiver = server == null ? null
+                        : server.getPlayerList().getPlayer(transfer.toPlayerId());
+                if (receiver != null) {
+                    receiver.sendSystemMessage(com.dave.nusacore.core.message.MessageText.component(
+                            com.dave.nusacore.core.message.Messages.CURRENCY_PAY_RECEIVED,
+                            amount, player.getGameProfile().getName(), transfer.toBalanceAfter()));
+                }
+            }
+            case INSUFFICIENT_FUNDS -> finish(player, session, request, PanelText.payKey("not_enough"), false,
+                    true, String.valueOf(amount), String.valueOf(transfer.fromBalanceBefore()));
+            case OVERFLOW -> finish(player, session, request, PanelText.payKey("overflow"), false, true);
+            case IDEMPOTENCY_CONFLICT -> finish(player, session, request, PanelText.payKey("conflict"), false, true);
+        }
     }
 
     private void runGuild(ServerPlayer player, Session session, PanelActionRequest request, PanelAction action) {

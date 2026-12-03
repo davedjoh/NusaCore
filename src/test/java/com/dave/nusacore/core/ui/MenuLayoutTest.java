@@ -53,7 +53,7 @@ class MenuLayoutTest {
     }
 
     @Test
-    void sixRowsStillFitAtTheSmallestWindow() {
+    void everyNavigationRowStillFitsAtTheSmallestWindow() {
         MenuLayout layout = MenuLayout.at(320, 240);
         MenuLayout.Rect last = layout.tab(PanelPage.values().length - 1);
         assertTrue(layout.navigation().contains(last), "the last page row must stay inside the rail");

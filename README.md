@@ -2,7 +2,7 @@
 
 NusaCore is a client and server mod for **Minecraft Java Edition 1.21.1 on Fabric**. Players install the modpack. The server is authoritative; clients render approved state and send validated requests.
 
-Implemented code: the bootstrap lifecycle, `/lobby`, persistent chunk claims, nearby claim outlines and stick inspection, the Vanilla+ `/menu` screen with land actions, the NusaCore sidebar HUD, the phase-one Scrip wallet/ledger with `/scrip` balance and online-player admin grant, guild core with `/guild`, the quest engine with `/quest` and shipped quest content from `config/nusacore-quests.json`, the Scrip shop with its keeper NPC, tax collection with `/tax`, a horse revival fee, and a two-horse cap per player. The guild tree, referral rewards, company tax, and claim expiry policy remain unimplemented or deferred. Code presence is not deployment or dedicated-server acceptance.
+Implemented code: the bootstrap lifecycle, `/lobby`, persistent chunk claims, nearby claim outlines and stick inspection, the Vanilla+ `/menu` screen with land actions, the NusaCore sidebar HUD, the phase-one Scrip wallet/ledger with `/scrip` balance and online-player admin grant, player-to-player Scrip with `/pay` and the Profil page, guild core with `/guild`, the quest engine with `/quest` and shipped quest content from `config/nusacore-quests.json`, the Scrip shop with its keeper NPC, tax collection with `/tax`, a horse revival fee, and a two-horse cap per player. The guild tree, referral rewards, company tax, and claim expiry policy remain unimplemented or deferred. Code presence is not deployment or dedicated-server acceptance.
 
 ## Command conventions
 
@@ -12,11 +12,11 @@ The rule exists because a long argument chain with no completion is a command th
 
 ## Beta launch scope
 
-This is a claims-first beta. The launchable scope is claim protection, `/lobby`, admin `/setlobby`, `/menu`, NusaHUD, `/scrip` balance, admin Scrip grants, `/guild`, `/quest`, and `/tax`. Guild creation is only available once the owner sets a price and a member cap in `config/nusacore-guild.json`, tax bills nothing until `config/nusacore-tax.json` supplies a tariff, and the horse revival fee is free until `config/nusacore-revival.json` sets a price. The horse cap counts nothing until `config/nusacore-horses.json` sets a number. Player-to-player selling, dynamic pricing, market/trading, transfers, company tax, the guild tree, and referrals are **not** launch features and must be announced as coming soon.
+This is a claims-first beta. The launchable scope is claim protection, `/lobby`, admin `/setlobby`, `/menu`, NusaHUD, `/scrip` balance, admin Scrip grants, `/pay`, `/guild`, `/quest`, and `/tax`. Guild creation is only available once the owner sets a price and a member cap in `config/nusacore-guild.json`, tax bills nothing until `config/nusacore-tax.json` supplies a tariff, and the horse revival fee is free until `config/nusacore-revival.json` sets a price. The horse cap counts nothing until `config/nusacore-horses.json` sets a number. Player-to-player selling, dynamic pricing, market/trading, company tax, the guild tree, and referrals are **not** launch features and must be announced as coming soon.
 
 ## Scrip foundation
 
-The Scrip wallet is an integer `long` per player, backed by the world database `data/nusacore-currency.db`. `/scrip` reads the caller's balance; `/scrip grant <player> <amount>` grants a positive amount to an online player. Permission nodes are `nusacore.currency.balance` and `nusacore.currency.admin.grant`; permissions default-deny, including for operators unless the permission provider grants the node. NusaHUD can display the player's own balance, but has no wallet actions. The wallet itself has no transfer or shop; tax collection, the shop, and quests are separate modules described below. See [`docs/currency-ledger.md`](docs/currency-ledger.md) for the implementation contract and boundaries; [`docs/tax-invoice.md`](docs/tax-invoice.md) is the design brief behind the tax module.
+The Scrip wallet is an integer `long` per player, backed by the world database `data/nusacore-currency.db`. `/scrip` reads the caller's balance; `/scrip grant <player> <amount>` grants a positive amount to an online player. `/pay <player> <amount>` sends Scrip already in the wallet to another online player: it shows the receiver's profile and asks for a click before writing, and the debit and credit commit together. Permission nodes are `nusacore.currency.balance`, `nusacore.currency.admin.grant`, `nusacore.currency.pay`, and `nusacore.profile.view`; permissions default-deny, including for operators unless the permission provider grants the node. NusaHUD can display the player's own balance, but has no wallet actions. The shop, tax collection, and quests are separate modules described below. See [`docs/currency-ledger.md`](docs/currency-ledger.md) for the implementation contract and boundaries; [`docs/tax-invoice.md`](docs/tax-invoice.md) is the design brief behind the tax module.
 
 ## Guilds
 
@@ -222,7 +222,7 @@ The sidebar can never crash the game: one failure logs a line and turns the pane
 
 ## `/menu` screen
 
-`/menu` opens the mod's front door: one frame with a left rail of six pages, a content area, a fixed message strip, and
+`/menu` opens the mod's front door: one frame with a left rail of four pages (Klaim, Quest, Guild, Profil), a content area, a fixed message strip, and
 a footer. Grant `nusacore.menu.open` explicitly, for example `lp group member permission set nusacore.menu.open true`.
 Default is denied, including without LuckPerms. This node grants no claim mutation or protection bypass. A command name
 owned by another mod is not replaced.
@@ -235,8 +235,9 @@ owned by another mod is not replaced.
 | **Guild** | your guild: members, invites, cap; or the directory and a create button | panel |
 | **Quest** | your quests with progress bars and what each pays, plus your points | panel |
 | **Pajak** | your open invoices, the total owed, the autodebit switch, a pay button | panel |
+| **Profil** | your NusaID, guild, balance and claim blocks, and the online players you can pay | panel |
 
-The rail replaced four horizontal tabs because the menu carries six pages now, and a rail has room for the count beside
+The rail replaced four horizontal tabs because the menu carries seven pages now, and a rail has room for the count beside
 each page. The **strip** under the content is where every result and refusal lands, so a message never pushes the page
 you are reading out of view. That was the one real defect in the old layout: a result was appended to the content and
 the view scrolled to it.
@@ -542,6 +543,7 @@ Setup: grant A and B `nusacore.claim.create`, `nusacore.claim.unclaim`, `nusacor
 53. **Quest feedback.** With `nusacore.quest.list` and `nusacore.quest.info` granted, break stone until the starter block quest finishes. Expect action-bar progress while mining (at most one line every two seconds) and one chat line on completion naming the reward. `/quest` balance and `/quest info` must agree with it.
 54. **Quest content is authoritative only over its own entries.** `/quest create personal admin any 1 0 10 0 Handmade`, then restart. The handmade quest must still be there next to the shipped three. Remove one entry from the config file, restart: that quest is still listed, and only `/quest delete` removes it. Add an entry with a missing `title`, restart: the log names that entry, the server starts, and the other quests still load.
 55. **The keeper is the only door.** With a keeper placed, `/shop` answers "Selling happens at the shop keeper" and `/shop sell` does not exist. Remove every keeper and restart: nobody can sell, and `/shop prices` still lists prices. `/shop npc spawn` restores it. Two players: the one who right-clicks gets the screen; the other does not.
+56. **Pay and the Profil page.** With `nusacore.currency.pay` and `nusacore.profile.view` granted, A runs `/pay B 100`: the prompt shows B's name, NusaID and guild plus a clickable `[Send]`, and no Scrip moves until the click. Click once: both balances move by exactly 100 and each player gets a line. Click the same prompt again: B's balance must not change. Open `/menu` → **Profil**: the card shows A's NusaID, its balance matches `/scrip`, and B is in the online list; press `Bayar`, type a number, press Enter: the same atomic move. Refuse an amount above the balance, paying A, and a target who logs off before the click, each without moving Scrip. Restart the server, then make a panel payment of the same amount to the same player: it must move Scrip, not report success for the previous run's transfer.
 
 ## Test build and Gradle build
 
@@ -558,7 +560,7 @@ $env:JAVA_HOME = "$env:USERPROFILE\.gradle\jdks\jdk-21.0.12.1+1"
 
 ## Compatibility evidence
 
-Main, client and test sources compile against Minecraft and Fabric **1.21.1**, and `.\gradlew.bat build` produces the distributable artifact. The current Gradle run passed **676 tests** across 81 suites with none failed, errored or skipped. The suite includes a check that every one of the **34** targets in `nusacore.mixins.json` and its injected members exists on the real 1.21.1 classes, plus a check that `nusacore.icys.mixins.json` is packaged, targets `icy.betterhorses.net.HorseManagement`, and stays `required: false` (its injected members cannot be checked without that mod on the test classpath), a pipeline test that runs vanilla's own interaction and break code with the production hooks attached, the guild suites that drive real Brigadier commands into a real SQLite database, the claim suites that prove a suspended claim says so and a claim with arrears cannot be released, the tax suites that prove a Nether or End claim is billed at the belt floor, and the shop suites that assert the exact bulk prices of GQ-074, that a retried sale does not pay twice, that the box total equals what the sale pays, that the chest layout fits six viewport sizes without a region leaving the panel, that the /menu rail holds six pages without overlapping or leaving the panel, and that every guild and tax outcome has an Indonesian sentence on the panel. None of it is evidence that each vector has been seen in play; see [`docs/compatibility.md`](docs/compatibility.md) for logs and remaining checks.
+Main, client and test sources compile against Minecraft and Fabric **1.21.1**, and `.\gradlew.bat build` produces the distributable artifact. The current Gradle run passed **771 tests** across 92 suites with none failed, errored or skipped. The suite includes a check that every one of the **34** targets in `nusacore.mixins.json` and its injected members exists on the real 1.21.1 classes, plus a check that `nusacore.icys.mixins.json` is packaged, targets `icy.betterhorses.net.HorseManagement`, and stays `required: false` (its injected members cannot be checked without that mod on the test classpath), a pipeline test that runs vanilla's own interaction and break code with the production hooks attached, the guild suites that drive real Brigadier commands into a real SQLite database, the claim suites that prove a suspended claim says so and a claim with arrears cannot be released, the tax suites that prove a Nether or End claim is billed at the belt floor, and the shop suites that assert the exact bulk prices of GQ-074, that a retried sale does not pay twice, that the box total equals what the sale pays, that the chest layout fits six viewport sizes without a region leaving the panel, that the /menu rail holds every page row without overlapping or leaving the panel, and that every guild and tax outcome has an Indonesian sentence on the panel. None of it is evidence that each vector has been seen in play; see [`docs/compatibility.md`](docs/compatibility.md) for logs and remaining checks.
 
 ## Scope decisions
 

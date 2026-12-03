@@ -125,6 +125,12 @@ class CurrencyStorageLifecycleTest {
         }
 
         @Override
+        public CompletableFuture<StorageResult<com.dave.nusacore.core.currency.CurrencyTransferResult>> transfer(
+                com.dave.nusacore.core.currency.CurrencyTransfer transfer) {
+            return CompletableFuture.completedFuture(StorageResult.failure(StorageFailure.NOT_READY));
+        }
+
+        @Override
         public void close() { closed.countDown(); }
     }
 

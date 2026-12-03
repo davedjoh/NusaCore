@@ -13,6 +13,13 @@ public interface CurrencyRepository extends AutoCloseable {
 
     CompletableFuture<StorageResult<CurrencyMutationResult>> apply(CurrencyMutation mutation);
 
+    /**
+     * Moves Scrip between two wallets in one transaction.
+     *
+     * <p>There is no two-step version of this on purpose: the debit and the credit commit together or not at all.
+     */
+    CompletableFuture<StorageResult<CurrencyTransferResult>> transfer(CurrencyTransfer transfer);
+
     @Override
     void close();
 

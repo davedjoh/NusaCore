@@ -267,6 +267,7 @@ final class ClaimMenuScreen extends Screen {
             case GUILD -> PanelText.PAGE_GUILD;
             case QUEST -> PanelText.PAGE_QUEST;
             case TAX -> PanelText.PAGE_TAX;
+            case PROFILE -> PanelText.PAGE_PROFILE;
         };
     }
 

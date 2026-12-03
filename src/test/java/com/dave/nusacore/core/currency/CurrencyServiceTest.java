@@ -47,6 +47,52 @@ class CurrencyServiceTest {
     }
 
     @Test
+    void transferPublishesBothWalletsOnlyAfterTheServerThreadAppliesTheCommit() {
+        var repository = new FakeRepository();
+        var tasks = new ConcurrentLinkedQueue<Runnable>();
+        var service = new CurrencyService(repository, tasks::add);
+        repository.loaded.complete(StorageResult.success(new CurrencyRepository.CurrencySnapshot(Map.of(), List.of())));
+        service.load();
+        tasks.remove().run();
+
+        UUID receiver = UUID.fromString("22222222-3333-4444-5555-666666666666");
+        UUID operation = UUID.fromString("bbbbbbbb-cccc-dddd-eeee-ffffffffffff");
+        var future = service.transfer(operation, PLAYER, receiver, 40);
+        assertNotNull(repository.pendingTransfer, "the transfer must go through the repository boundary");
+        repository.pendingTransfer.complete(StorageResult.success(new CurrencyTransferResult(
+                CurrencyTransferResult.Status.APPLIED, operation, PLAYER, receiver, 40, 100, 60, 5, 45, 7L, 8L)));
+        assertEquals(0, service.balance(PLAYER).orElseThrow(), "sender waits for server-thread activation");
+        assertEquals(0, service.balance(receiver).orElseThrow(), "receiver waits for server-thread activation");
+        tasks.remove().run();
+        assertEquals(60, service.balance(PLAYER).orElseThrow());
+        assertEquals(45, service.balance(receiver).orElseThrow());
+        assertEquals(45, future.join().valueOrNull().toBalanceAfter());
+    }
+
+    @Test
+    void aRefusedTransferDoesNotQueueACacheActivation() {
+        var repository = new FakeRepository();
+        var tasks = new ConcurrentLinkedQueue<Runnable>();
+        var service = new CurrencyService(repository, tasks::add);
+        UUID receiver = UUID.fromString("22222222-3333-4444-5555-666666666666");
+        repository.loaded.complete(StorageResult.success(
+                new CurrencyRepository.CurrencySnapshot(Map.of(PLAYER, 10L, receiver, 3L), List.of())));
+        service.load();
+        tasks.remove().run();
+
+        UUID operation = UUID.randomUUID();
+        var future = service.transfer(operation, PLAYER, receiver, 40);
+        repository.pendingTransfer.complete(StorageResult.success(new CurrencyTransferResult(
+                CurrencyTransferResult.Status.INSUFFICIENT_FUNDS, operation, PLAYER, receiver, 40,
+                10, 10, 3, 3, 0L, 0L)));
+        var result = future.join().valueOrNull();
+        assertEquals(CurrencyTransferResult.Status.INSUFFICIENT_FUNDS, result.status());
+        assertTrue(tasks.isEmpty(), "nothing was committed, so nothing may be published");
+        assertEquals(10, service.balance(PLAYER).orElseThrow());
+        assertEquals(3, service.balance(receiver).orElseThrow());
+    }
+
+    @Test
     void repeatedChangeReplaysSemanticallyAndOldReplayDoesNotRollBackCache() {
         var repository = new FakeRepository();
         var tasks = new ConcurrentLinkedQueue<Runnable>();
@@ -263,6 +309,9 @@ class CurrencyServiceTest {
         CompletableFuture<StorageResult<CurrencyRepository.CurrencySnapshot>> nextLoad;
         int loadCalls;
         int applyCalls;
+        CompletableFuture<StorageResult<CurrencyTransferResult>> nextTransfer = new CompletableFuture<>();
+        CompletableFuture<StorageResult<CurrencyTransferResult>> pendingTransfer;
+        int transferCalls;
 
         @Override public CompletableFuture<StorageResult<CurrencySnapshot>> loadAll() {
             loadCalls++;
@@ -275,6 +324,11 @@ class CurrencyServiceTest {
             applyCalls++;
             pendingMutation = next;
             return next;
+        }
+        @Override public CompletableFuture<StorageResult<CurrencyTransferResult>> transfer(CurrencyTransfer transfer) {
+            transferCalls++;
+            pendingTransfer = nextTransfer;
+            return nextTransfer;
         }
         @Override public void close() { }
     }

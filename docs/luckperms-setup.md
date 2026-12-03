@@ -54,6 +54,8 @@ The active permission nodes are listed in
 | `nusacore.hud.land` | NusaHUD sidebar | Enables the read-only sidebar but does not grant wallet access or claim management. |
 | `nusacore.currency.balance` | `/scrip`, NusaHUD Scrip row | Reads only the player's own balance. The sidebar also needs `nusacore.hud.land`. |
 | `nusacore.currency.admin.grant` | `/scrip grant <player> <amount>` | Creates Scrip for an online target. Grant separately to a trusted operator if needed. |
+| `nusacore.currency.pay` | `/pay <player> <amount>`, Profil payment button | Sends Scrip already in the wallet to an online player. Cannot create or destroy Scrip. |
+| `nusacore.profile.view` | Profil page in `/menu` | Read-only identity card and player list. A payment still needs `nusacore.currency.pay`. |
 | `nusacore.guild.create` | `/guild create <name>` | Charges the founder the configured price. Refused without a price and cap in `config/nusacore-guild.json`. |
 | `nusacore.guild.info` | `/guild`, `/guild info [name]` | Read-only. |
 | `nusacore.guild.list` | `/guild list` | Read-only. |
@@ -315,6 +317,11 @@ lp group member permission set nusacore.menu.open true
 #    Omit the balance grant to show land only; /scrip also requires that grant.
 lp group member permission set nusacore.hud.land true
 lp group member permission set nusacore.currency.balance true
+
+# 6b. Optional: player-to-player Scrip and the Profil page that lists who is online.
+#     The page is read-only; the pay node is what allows money to move.
+lp group member permission set nusacore.profile.view true
+lp group member permission set nusacore.currency.pay true
 
 # 7. Optional: guilds. The nodes gate the command, not the role, so an owner is
 #    still the only player a kick, transfer, rename, or disband applies to.
@@ -608,7 +615,6 @@ a configuration to apply.
 | `nusacore.claim.boundary` | Show claim borders | `member` | Proposed; may be client-side and need no node |
 | `nusacore.claim.lifecycle` | Inspect, extend, or expire claims | `moderator` | Proposed; expiry policy is undecided |
 | `nusacore.claim.limit.<count>` | Per-role claim allowance | `staff` and above | Proposed pattern, not a literal node; permission-vs-config shape is undecided |
-| `nusacore.currency.pay` | `/pay` | `member` | Proposed; not implemented |
 | `nusacore.currency.admin` | Set, give, take balances | `admin` | Proposed; not implemented |
 | `nusacore.guild.claim` | Guild-owned claim | Guild leader | Proposed; not implemented |
 | `nusacore.guild.admin` | Manage any guild | `admin` | Proposed; not implemented |
@@ -617,6 +623,9 @@ a configuration to apply.
 
 `nusacore.quest.list`, `.info`, and `.admin` were listed here as proposals in an earlier revision and are now
 implemented; they are in the active table in section 1.
+
+`nusacore.currency.pay` and `nusacore.profile.view` were listed here as proposals and are now implemented; they are in
+the active table in section 1 and the setup block in section 5.
 
 `nusacore.guild.create`, `.info`, `.list`, `.invite`, `.accept`, `.leave`, `.manage`, `.kick`, `.transfer`, and
 `.disband` were listed here as proposals in an earlier revision and are now implemented; they are in the active table in
