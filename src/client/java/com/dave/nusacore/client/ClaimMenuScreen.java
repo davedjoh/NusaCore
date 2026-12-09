@@ -167,7 +167,10 @@ final class ClaimMenuScreen extends Screen {
         feedback = PanelText.result(result.messageKey(), result.arguments().toArray())
                 .orElse(result.messageKey());
         feedbackFailure = !result.success();
-        if (result.success()) panelPages.reset();
+        if (result.success()) {
+            if (result.page() == PanelPage.CONTRACTS.ordinal()) panelPages.contractSuccess();
+            else panelPages.reset();
+        }
         refresh(false);
         triggerImmediateNarration(false);
     }
@@ -328,7 +331,8 @@ final class ClaimMenuScreen extends Screen {
 
     /** Fills the name field the picker was opened from. It sends nothing: the form's own button still does that. */
     private void applyPick(PickerEntry person) {
-        if (pickerForTrust ? state.form() != Form.TRUST : !panelPages.formOpen()) {
+        if (pickerForTrust ? state.form() != Form.TRUST
+                : !panelPages.formOpen() || !panelPages.formPicksPlayer()) {
             closePlayerPicker();
             return;
         }
@@ -426,6 +430,7 @@ final class ClaimMenuScreen extends Screen {
             case CLAIMS -> PanelText.PAGE_CLAIMS;
             case GUILD -> PanelText.PAGE_GUILD;
             case QUEST -> PanelText.PAGE_QUEST;
+            case CONTRACTS -> PanelText.PAGE_CONTRACTS;
             case TAX -> PanelText.PAGE_TAX;
             case PROFILE -> PanelText.PAGE_PROFILE;
         };
@@ -445,8 +450,20 @@ final class ClaimMenuScreen extends Screen {
         int x = content.x() + (content.width() - width) / 2;
         int y = content.y() + content.height() / 2 - height / 2;
         EditBox field = new EditBox(font, x, y, width, height, Component.literal(panelPages.formLabel()));
-        field.setMaxLength(panelPages.formAction() == PanelAction.GUILD_DESCRIBE ? 128 : 24);
-        if (panelPages.formAction() == PanelAction.CLAIM_TRUST) field.setFilter(value -> !value.contains("|"));
+        String fieldName = panelPages.formField();
+        PanelAction action = panelPages.formAction();
+        if (!fieldName.isEmpty()) {
+            field.setMaxLength(fieldName.equals("title") ? 48 : fieldName.equals("subject") ? 96 : 9);
+            if (fieldName.equals("target") || fieldName.equals("escrow")) {
+                field.setFilter(value -> value.matches("[0-9]{0,9}"));
+            } else if (fieldName.equals("subject") || fieldName.equals("title")) {
+                // A pipe is the publish composite's separator; the form must not be able to invent a sixth field.
+                field.setFilter(value -> !value.contains("|"));
+            }
+        } else {
+            field.setMaxLength(action == PanelAction.GUILD_DESCRIBE ? 128 : 24);
+            if (action == PanelAction.CLAIM_TRUST) field.setFilter(value -> !value.contains("|"));
+        }
         field.setValue(panelPages.formValue());
         field.setResponder(panelPages::formValue);
         chrome.add(addWidget(field));
@@ -454,8 +471,13 @@ final class ClaimMenuScreen extends Screen {
     }
 
     private void confirmPanelForm() {
-        PanelAction action = panelPages.formAction();
         String value = panelPages.formValue().trim();
+        if (!panelPages.formField().isEmpty()) {
+            panelPages.commitField(value);
+            refresh(false);
+            return;
+        }
+        PanelAction action = panelPages.formAction();
         String prefix = panelPages.formTarget();
         panelPages.closeForm();
         if (action == null || value.isEmpty()) {
@@ -880,13 +902,16 @@ final class ClaimMenuScreen extends Screen {
         g.fill(x - 4, y - 20, x + width + 4, y + height + 40, PANEL);
         border(g, x - 4, y - 20, width + 8, height + 60, BORDER);
         g.drawString(font, trim(panelPages.formLabel(), width), x, y - 15, INK, false);
-        Rect pick = panelFormPickButton();
-        g.fill(pick.x(), pick.y(), pick.right(), pick.bottom(), INSET);
-        border(g, pick.x(), pick.y(), pick.width(), pick.height(), BORDER);
-        g.drawString(font, PanelText.PICKER_OPEN, pick.x() + (pick.width() - font.width(PanelText.PICKER_OPEN)) / 2,
-                pick.y() + 5, INK, false);
-        g.drawString(font, PanelText.PICKER_HINT, x, y + height + 24, SECONDARY, false);
-        g.drawString(font, PanelText.FORM_HINT, x, y + height + 34, SECONDARY, false);
+        if (panelPages.formPicksPlayer()) {
+            Rect pick = panelFormPickButton();
+            g.fill(pick.x(), pick.y(), pick.right(), pick.bottom(), INSET);
+            border(g, pick.x(), pick.y(), pick.width(), pick.height(), BORDER);
+            g.drawString(font, PanelText.PICKER_OPEN,
+                    pick.x() + (pick.width() - font.width(PanelText.PICKER_OPEN)) / 2, pick.y() + 5, INK, false);
+            g.drawString(font, PanelText.PICKER_HINT, x, y + height + 24, SECONDARY, false);
+        }
+        g.drawString(font, PanelText.FORM_HINT, x, y + height + (panelPages.formPicksPlayer() ? 34 : 26),
+                SECONDARY, false);
     }
 
     /**
@@ -1008,7 +1033,8 @@ final class ClaimMenuScreen extends Screen {
         syncWidgets();
         mouseY -= drawnOffset;
         if (pickerOpen) return pickerClick(mouseX, mouseY, button);
-        if (panelPages.formOpen() && button == 0 && panelFormPickButton().contains(mouseX, mouseY)) {
+        if (panelPages.formOpen() && panelPages.formPicksPlayer() && button == 0
+                && panelFormPickButton().contains(mouseX, mouseY)) {
             openPlayerPicker(false);
             return true;
         }
@@ -1188,6 +1214,7 @@ final class ClaimMenuScreen extends Screen {
             case CLAIMS -> ICON_LAND;
             case GUILD -> ICON_GUILD;
             case QUEST -> ICON_QUEST;
+            case CONTRACTS -> ICON_QUEST;
             default -> ICON_LAND;
         };
     }

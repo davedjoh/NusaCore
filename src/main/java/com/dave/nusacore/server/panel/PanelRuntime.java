@@ -18,7 +18,10 @@ import com.dave.nusacore.core.panel.PickerEntry;
 import com.dave.nusacore.core.panel.PlayerDirectory;
 import com.dave.nusacore.core.permission.PermissionNodes;
 import com.dave.nusacore.core.quest.QuestDefinition;
+import com.dave.nusacore.core.quest.QuestObjectiveKind;
 import com.dave.nusacore.core.quest.QuestProgress;
+import com.dave.nusacore.core.quest.QuestRequest;
+import com.dave.nusacore.core.quest.QuestResult;
 import com.dave.nusacore.core.quest.QuestService;
 import com.dave.nusacore.core.tax.TaxInvoice;
 import com.dave.nusacore.core.tax.TaxKind;
@@ -89,6 +92,8 @@ public final class PanelRuntime {
 
     private final Map<UUID, Session> sessions = new HashMap<>();
     private final Supplier<ClaimService> claimServices;
+    private final Supplier<QuestService> questServices;
+    private final Supplier<com.dave.nusacore.core.currency.CurrencyService> currencyServices;
     private final BiConsumer<ServerPlayer, CustomPacketPayload> packets;
     private long ticks;
 
@@ -105,7 +110,16 @@ public final class PanelRuntime {
     }
 
     PanelRuntime(Supplier<ClaimService> claimServices, BiConsumer<ServerPlayer, CustomPacketPayload> packets) {
+        this(claimServices, () -> QuestStorageLifecycle.service().orElse(null),
+                () -> com.dave.nusacore.server.storage.CurrencyStorageLifecycle.service().orElse(null), packets);
+    }
+
+    PanelRuntime(Supplier<ClaimService> claimServices, Supplier<QuestService> questServices,
+            Supplier<com.dave.nusacore.core.currency.CurrencyService> currencyServices,
+            BiConsumer<ServerPlayer, CustomPacketPayload> packets) {
         this.claimServices = claimServices;
+        this.questServices = questServices;
+        this.currencyServices = currencyServices;
         this.packets = packets;
     }
 
@@ -228,6 +242,7 @@ public final class PanelRuntime {
             case CLAIMS -> claims(player, session);
             case GUILD -> guild(player, server, session);
             case QUEST -> quest(player, session);
+            case CONTRACTS -> contracts(player, server, session);
             case TAX -> tax(player, session);
             case PROFILE -> profile(player, server, session);
             default -> new PanelPayload(PanelProtocol.PROTOCOL_VERSION, session.menuId, session.revision,
@@ -422,6 +437,67 @@ public final class PanelRuntime {
                 PanelPayload.Claims.empty());
     }
 
+    private PanelPayload contracts(ServerPlayer player, MinecraftServer server, Session session) {
+        if (!PermissionNodes.check(player, PermissionNodes.QUEST_LIST)) return denied(session, PanelPage.CONTRACTS);
+        QuestService service = questServices.get();
+        byte readiness = readiness(service != null, service != null && service.ready(),
+                service != null && service.unavailable());
+        if (service == null || !service.ready()) {
+            return new PanelPayload(PanelProtocol.PROTOCOL_VERSION, session.menuId, session.revision,
+                    (byte) PanelPage.CONTRACTS.ordinal(), readiness, PanelPayload.Guild.empty(),
+                    PanelPayload.Quest.empty(), PanelPayload.Tax.empty(), PanelPayload.Claims.empty(),
+                    PanelPayload.Profile.empty(), PanelPayload.Contracts.empty(), List.of());
+        }
+        com.dave.nusacore.core.currency.CurrencyService currency = currencyServices.get();
+        boolean walletReady = currency != null && currency.ready();
+        long balance = walletReady ? currency.balance(player.getUUID()).orElse(0L) : 0L;
+
+        UUID viewer = player.getUUID();
+        Instant now = Instant.now();
+        List<PanelPayload.Contract> open = new ArrayList<>();
+        List<PanelPayload.Contract> taken = new ArrayList<>();
+        List<PanelPayload.Contract> published = new ArrayList<>();
+        for (QuestDefinition definition : service.contracts()) {
+            if (!definition.active()) continue;
+            String hint = clip(PanelText.objective(definition.objective()), PanelPayload.MAX_HINT);
+            if (definition.open() && !viewer.equals(definition.publisherId())
+                    && open.size() < PanelPayload.MAX_CONTRACTS) {
+                open.add(contractRow(definition, hint, 0L, nameOf(server, definition.publisherId()), false));
+            }
+            if (viewer.equals(definition.takenBy()) && taken.size() < PanelPayload.MAX_CONTRACTS) {
+                QuestProgress progress = service.progress(definition.id(), viewer, definition.cycleAt(now));
+                if (progress.completedAt() == null) {
+                    taken.add(contractRow(definition, hint, Math.min(progress.progress(), definition.target()),
+                            nameOf(server, definition.publisherId()), true));
+                }
+            }
+            if (viewer.equals(definition.publisherId()) && published.size() < PanelPayload.MAX_CONTRACTS) {
+                UUID taker = definition.takenBy();
+                boolean finished = taker != null
+                        && service.progress(definition.id(), taker, definition.cycleAt(now)).completedAt() != null;
+                if (!finished) {
+                    published.add(contractRow(definition, hint, 0L, taker == null ? "" : nameOf(server, taker),
+                            taker != null));
+                }
+            }
+        }
+        PanelPayload.Contracts view = new PanelPayload.Contracts(balance, walletReady,
+                PermissionNodes.check(player, PermissionNodes.QUEST_TAKE),
+                PermissionNodes.check(player, PermissionNodes.QUEST_PUBLISH),
+                PermissionNodes.check(player, PermissionNodes.QUEST_CANCEL),
+                open, taken, published);
+        return new PanelPayload(PanelProtocol.PROTOCOL_VERSION, session.menuId, session.revision,
+                (byte) PanelPage.CONTRACTS.ordinal(), readiness, PanelPayload.Guild.empty(), PanelPayload.Quest.empty(),
+                PanelPayload.Tax.empty(), PanelPayload.Claims.empty(), PanelPayload.Profile.empty(), view, List.of());
+    }
+
+    private static PanelPayload.Contract contractRow(QuestDefinition definition, String hint, long progress,
+            String person, boolean taken) {
+        return new PanelPayload.Contract(clip(definition.title(), PanelPayload.MAX_NAME), hint, definition.target(),
+                Math.min(progress, definition.target()), definition.escrow(), clip(person, PanelPayload.MAX_NAME),
+                taken);
+    }
+
     private PanelPayload tax(ServerPlayer player, Session session) {
         if (!PermissionNodes.check(player, PermissionNodes.TAX_VIEW)) return denied(session, PanelPage.TAX);
         TaxService service = TaxStorageLifecycle.service().orElse(null);
@@ -492,6 +568,8 @@ public final class PanelRuntime {
             runPay(player, session, request);
         } else if (action.isTax()) {
             runTax(player, session, request, action);
+        } else if (action.isQuest()) {
+            runQuest(player, session, request, action);
         } else {
             runGuild(player, session, request, action);
         }
@@ -815,6 +893,134 @@ public final class PanelRuntime {
         if (request instanceof GuildRequest.Create create) return create.name();
         if (request instanceof GuildRequest.Rename rename) return rename.name();
         return "";
+    }
+
+    // ---------------------------------------------------------------------------------------------------------
+    // Contract actions
+    // ---------------------------------------------------------------------------------------------------------
+
+    /**
+     * Take, release, cancel, or publish. Every rule is re-read inside the quest repository; this method only parses
+     * the request, refuses a title that would be a guess, and chooses the node the command checks.
+     */
+    private void runQuest(ServerPlayer player, Session session, PanelActionRequest request, PanelAction action) {
+        String node = switch (action) {
+            case QUEST_TAKE, QUEST_RELEASE -> PermissionNodes.QUEST_TAKE;
+            case QUEST_CANCEL -> PermissionNodes.QUEST_CANCEL;
+            case QUEST_PUBLISH -> PermissionNodes.QUEST_PUBLISH;
+            default -> null;
+        };
+        if (node == null || !PermissionNodes.check(player, node)) {
+            finish(player, session, request, PanelText.questKey("no_permission"), false, true);
+            return;
+        }
+        QuestService service = questServices.get();
+        if (service == null) {
+            finish(player, session, request, PanelText.questKey(QuestResult.Status.STORAGE_ERROR), false, true);
+            return;
+        }
+        if (!service.ready()) {
+            finish(player, session, request, PanelText.questKey(service.unavailable()
+                    ? QuestResult.Status.STORAGE_ERROR : QuestResult.Status.NOT_READY), false, true);
+            return;
+        }
+        if (action == PanelAction.QUEST_PUBLISH) {
+            publish(player, session, request, service);
+            return;
+        }
+
+        String title = request.target().trim();
+        QuestDefinition match = null;
+        int matches = 0;
+        for (QuestDefinition definition : service.contracts()) {
+            if (!definition.title().equalsIgnoreCase(title)) continue;
+            matches++;
+            match = definition;
+        }
+        if (matches != 1) {
+            // The command refuses an ambiguous title rather than guessing; the page must do the same.
+            finish(player, session, request, PanelText.questKey(matches == 0 ? "unknown_quest" : "ambiguous"),
+                    false, true);
+            return;
+        }
+        UUID actor = player.getUUID();
+        String exact = match.title();
+        QuestRequest intent = switch (action) {
+            case QUEST_TAKE -> new QuestRequest.Take(actor, exact);
+            case QUEST_RELEASE -> new QuestRequest.Release(actor, exact);
+            case QUEST_CANCEL -> new QuestRequest.Cancel(actor, exact);
+            default -> throw new IllegalStateException("Not a contract move: " + action);
+        };
+        applyQuest(player, session, request, service, intent, exact);
+    }
+
+    private void publish(ServerPlayer player, Session session, PanelActionRequest request, QuestService service) {
+        String[] parts = request.target().split("\\|", 5);
+        if (parts.length != 5) {
+            finish(player, session, request, PanelActionResultPayload.INVALID_REQUEST, false, true);
+            return;
+        }
+        QuestObjectiveKind kind;
+        try {
+            kind = QuestObjectiveKind.valueOf(parts[0].trim().toUpperCase(java.util.Locale.ROOT));
+        } catch (IllegalArgumentException unknown) {
+            finish(player, session, request, PanelText.questKey("target_invalid"), false, true);
+            return;
+        }
+        if (kind == QuestObjectiveKind.ADMIN) {
+            finish(player, session, request, PanelText.questKey(QuestResult.Status.REWARD_INVALID), false, true);
+            return;
+        }
+        long target;
+        long escrow;
+        try {
+            target = Long.parseLong(parts[1].trim());
+            escrow = Long.parseLong(parts[2].trim());
+        } catch (NumberFormatException notANumber) {
+            finish(player, session, request, PanelText.questKey(QuestResult.Status.TARGET_INVALID), false, true);
+            return;
+        }
+        String subject = parts[3].trim();
+        if (subject.equalsIgnoreCase("any")) subject = "";
+        if (!subject.isEmpty() && (subject.length() > PanelPayload.MAX_HINT
+                || net.minecraft.resources.ResourceLocation.tryParse(subject) == null)) {
+            finish(player, session, request, PanelText.questKey("subject_invalid"), false, true);
+            return;
+        }
+        String title = parts[4].trim();
+        QuestRequest.Publish intent;
+        try {
+            intent = new QuestRequest.Publish(player.getUUID(), title, kind, subject, target, escrow);
+        } catch (IllegalArgumentException invalid) {
+            finish(player, session, request, PanelText.questKey(QuestResult.Status.REWARD_INVALID), false, true);
+            return;
+        }
+        applyQuest(player, session, request, service, intent, title);
+    }
+
+    private void applyQuest(ServerPlayer player, Session session, PanelActionRequest request, QuestService service,
+            QuestRequest intent, String title) {
+        service.apply(intent).whenComplete((result, failure) -> onServer(player, () -> {
+            if (failure != null || result == null) {
+                finish(player, session, request, PanelText.questKey(QuestResult.Status.STORAGE_ERROR), false, true);
+                return;
+            }
+            finish(player, session, request, PanelText.questKey(result.status()), result.changed(), true,
+                    questArguments(result, title));
+        }));
+    }
+
+    /** The figures a contract sentence needs: the quest title, and the escrow on a publish or cancel. */
+    private static String[] questArguments(QuestResult result, String title) {
+        String named = result.detail() != null && !result.detail().isBlank() ? result.detail() : title;
+        return switch (result.status()) {
+            case PUBLISHED -> new String[]{named, String.valueOf(result.amount())};
+            case CANCELLED -> new String[]{named, String.valueOf(result.quest() != null
+                    ? result.quest().escrow() : result.amount())};
+            case TAKEN, RELEASED, CONTRACT_TAKEN, CONTRACT_DONE, UNKNOWN_QUEST -> new String[]{named};
+            case NOT_ENOUGH_SCRIP -> new String[]{String.valueOf(result.amount())};
+            default -> new String[0];
+        };
     }
 
     private void runTax(ServerPlayer player, Session session, PanelActionRequest request, PanelAction action) {

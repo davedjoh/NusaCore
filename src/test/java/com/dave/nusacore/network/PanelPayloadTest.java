@@ -78,6 +78,36 @@ class PanelPayloadTest {
     }
 
     @Test
+    void aContractPageRoundTripsTheThreeListsAndRefusesTooManyRows() {
+        var row = new PanelPayload.Contract("Escort the cart", "Hancurkan batu", 4, 2, 200, "Budi", false);
+        var contracts = new PanelPayload.Contracts(340L, true, true, true, true, List.of(row), List.of(row),
+                List.of());
+        var original = new PanelPayload(PanelProtocol.PROTOCOL_VERSION, 7L, 10L,
+                (byte) PanelPage.CONTRACTS.ordinal(), PanelPayload.READY, PanelPayload.Guild.empty(),
+                PanelPayload.Quest.empty(), PanelPayload.Tax.empty(), PanelPayload.Claims.empty(),
+                PanelPayload.Profile.empty(), contracts, List.of());
+        var buf = buffer();
+        try {
+            PanelPayload.CODEC.encode(buf, original);
+            var decoded = PanelPayload.CODEC.decode(buf);
+            assertEquals(original, decoded);
+            assertEquals(50, decoded.contracts().open().get(0).percent());
+            assertEquals(200L, decoded.contracts().taken().get(0).escrow());
+            assertTrue(decoded.contracts().canPublish());
+            assertEquals(0, buf.readableBytes());
+        } finally {
+            buf.release();
+        }
+        List<PanelPayload.Contract> tooMany = java.util.stream.IntStream.range(0, PanelPayload.MAX_CONTRACTS + 1)
+                .mapToObj(index -> new PanelPayload.Contract("Contract " + index, "", 1, 0, 10, "", false))
+                .toList();
+        assertThrows(IllegalArgumentException.class, () -> new PanelPayload.Contracts(0L, false, false, false,
+                false, tooMany, List.of(), List.of()), "the page carries at most eight open contracts");
+        assertThrows(IllegalArgumentException.class,
+                () -> new PanelPayload.Contract("x", "", 1, 2, 10, "", false), "progress may not pass its target");
+    }
+
+    @Test
     void aQuestPageRoundTripsProgressAndRefusesToOverfill() {
         var row = new PanelPayload.Row("Panen pertama", (byte) 0, (byte) 0, 16, 12, "+50 Scrip", false, false,
                 "Panen blok apa saja");
@@ -205,6 +235,7 @@ class PanelPayloadTest {
         assertTrue(PanelPage.QUEST.isPanel());
         assertTrue(PanelPage.TAX.isPanel());
         assertTrue(PanelPage.PROFILE.isPanel());
+        assertTrue(PanelPage.CONTRACTS.isPanel());
         for (PanelPage page : PanelPage.values()) {
             assertEquals(page, PanelPage.of(page.ordinal()));
         }

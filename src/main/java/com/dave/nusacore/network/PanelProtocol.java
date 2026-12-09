@@ -3,7 +3,7 @@ package com.dave.nusacore.network;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 
 /**
- * Registration for the /menu panel channel: claims, guild, quests, and tax pages.
+ * Registration for the /menu panel channel: claims, guild, quests, contracts, tax, and profile pages.
  *
  * <p>Kept apart from the claim channel because a page describes something other than one chunk, and apart from the
  * shop because a shop screen is opened by a keeper rather than by the menu.

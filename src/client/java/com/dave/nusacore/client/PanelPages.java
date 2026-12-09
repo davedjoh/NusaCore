@@ -3,6 +3,7 @@ package com.dave.nusacore.client;
 import com.dave.nusacore.core.message.PanelText;
 import com.dave.nusacore.core.panel.PanelAction;
 import com.dave.nusacore.core.panel.PanelPage;
+import com.dave.nusacore.core.quest.QuestObjectiveKind;
 import com.dave.nusacore.core.ui.MenuLayout;
 import com.dave.nusacore.network.PanelPayload;
 
@@ -51,6 +52,15 @@ final class PanelPages {
     private static final int QUEST_ROWS = 4;
     private static final int INVOICE_ROWS = 5;
     private static final int DIRECTORY_ROWS = 3;
+    private static final int CONTRACT_ROW = 40;
+    private static final int CONTRACT_MINE_ROW = 44;
+
+    /** The kinds a player contract may count. An admin-counted contract is refused by the server. */
+    private static final QuestObjectiveKind[] PUBLISH_KINDS = {
+            QuestObjectiveKind.BLOCK_BREAK, QuestObjectiveKind.BLOCK_PLACE, QuestObjectiveKind.ENTITY_KILL,
+            QuestObjectiveKind.ENTITY_BREED, QuestObjectiveKind.ITEM_CRAFT, QuestObjectiveKind.ITEM_PICKUP,
+            QuestObjectiveKind.ITEM_CONSUME
+    };
 
     private final List<Target> targets = new ArrayList<>();
     private Actions actions;
@@ -60,6 +70,19 @@ final class PanelPages {
     private int invoicePage;
     private boolean manageOpen;
     private PanelAction confirm;
+    /** The contract tab: 0 board, 1 the viewer's contracts, 2 publish. */
+    private int contractTab;
+    private int boardPage;
+    private int minePage;
+    /** A published contract waiting for its second click before it is cancelled. */
+    private String cancelConfirm = "";
+    private String draftTitle = "";
+    private String draftSubject = "any";
+    private long draftTarget = 32;
+    private long draftEscrow = 100;
+    private QuestObjectiveKind draftKind = QuestObjectiveKind.BLOCK_BREAK;
+    /** The action the last click sent, so a successful contract result can return to the right tab. */
+    private PanelAction sent;
 
     /** The claim row whose detail is open, as its wire target, or empty when the list is collapsed. */
     private String selectedClaim = "";
@@ -70,6 +93,8 @@ final class PanelPages {
 
     /** An inline text form, drawn by the screen because it owns the widgets. */
     private PanelAction formAction;
+    /** A publish field being typed, instead of a whole action; empty when the form belongs to an action. */
+    private String formField = "";
     private String formLabel = "";
     private String formValue = "";
     /** Prefix put in front of the typed value, for a form whose answer belongs to one claim. */
@@ -78,11 +103,19 @@ final class PanelPages {
     /** The screen's action sink, set once at construction so a drawn control can carry its own action. */
     void actions(Actions sink) { this.actions = sink; }
 
-    boolean formOpen() { return formAction != null; }
+    boolean formOpen() { return formAction != null || !formField.isEmpty(); }
     String formLabel() { return formLabel; }
     String formValue() { return formValue; }
     PanelAction formAction() { return formAction; }
+    String formField() { return formField; }
     String formTarget() { return formTarget; }
+
+    /** True for the forms that may be filled from the player picker. */
+    boolean formPicksPlayer() {
+        return formAction == PanelAction.GUILD_INVITE || formAction == PanelAction.GUILD_KICK
+                || formAction == PanelAction.GUILD_TRANSFER || formAction == PanelAction.CLAIM_TRUST
+                || formAction == PanelAction.PAY_SEND;
+    }
 
     void openForm(PanelAction action) {
         openForm(action, "");
@@ -90,6 +123,8 @@ final class PanelPages {
 
     void openForm(PanelAction action, String targetPrefix) {
         releaseConfirm = "";
+        cancelConfirm = "";
+        formField = "";
         formAction = action;
         formValue = "";
         formTarget = targetPrefix;
@@ -103,14 +138,55 @@ final class PanelPages {
         };
     }
 
+    /** Opens one publish field. Its value is kept in the draft, not sent as an action. */
+    void openField(String field, String label, String value) {
+        formAction = null;
+        formTarget = "";
+        formField = field;
+        formLabel = label;
+        formValue = value;
+        cancelConfirm = "";
+    }
+
+    /** Applies a typed publish field and closes the form. Invalid numbers keep the old value. */
+    void commitField(String value) {
+        String text = value == null ? "" : value.trim();
+        switch (formField) {
+            case "title" -> draftTitle = text;
+            case "subject" -> draftSubject = text.isEmpty() ? "any" : text;
+            case "target" -> draftTarget = positive(text, draftTarget);
+            case "escrow" -> draftEscrow = positive(text, draftEscrow);
+            default -> { }
+        }
+        closeForm();
+    }
+
+    private static long positive(String text, long fallback) {
+        try {
+            long value = Long.parseLong(text);
+            return value >= 1 ? Math.min(1_000_000L, value) : fallback;
+        } catch (NumberFormatException notANumber) {
+            return fallback;
+        }
+    }
+
     void formValue(String value) { formValue = value; }
-    void closeForm() { formAction = null; formValue = ""; formLabel = ""; formTarget = ""; }
+    void closeForm() {
+        formAction = null;
+        formField = "";
+        formValue = "";
+        formLabel = "";
+        formTarget = "";
+    }
 
     void leavePage() {
         targets.clear();
         confirm = null;
         releaseConfirm = "";
+        cancelConfirm = "";
+        sent = null;
         closeForm();
+        draftReset();
     }
 
     void reset() {
@@ -121,6 +197,32 @@ final class PanelPages {
         manageOpen = false;
         selectedClaim = "";
         questTab = 0;
+        contractTab = 0;
+        boardPage = 0;
+        minePage = 0;
+    }
+
+    /** After a successful contract action: keep the tab, except a publish returns to the board to show it. */
+    void contractSuccess() {
+        PanelAction action = sent;
+        sent = null;
+        closeForm();
+        cancelConfirm = "";
+        releaseConfirm = "";
+        confirm = null;
+        if (action == PanelAction.QUEST_PUBLISH) {
+            contractTab = 0;
+            boardPage = 0;
+            draftReset();
+        }
+    }
+
+    private void draftReset() {
+        draftTitle = "";
+        draftSubject = "any";
+        draftTarget = 32;
+        draftEscrow = 100;
+        draftKind = QuestObjectiveKind.BLOCK_BREAK;
     }
 
     // ---------------------------------------------------------------------------------------------------------
@@ -150,6 +252,7 @@ final class PanelPages {
         switch (payload.pageKind()) {
             case GUILD -> drawGuild(g, font, layout, payload.guild(), mouseX, mouseY);
             case QUEST -> drawQuest(g, font, layout, payload.quest(), mouseX, mouseY);
+            case CONTRACTS -> drawContracts(g, font, layout, payload.contracts(), mouseX, mouseY);
             case TAX -> drawTax(g, font, layout, payload.tax(), mouseX, mouseY);
             case CLAIMS -> drawClaims(g, font, layout, payload.claims(), mouseX, mouseY);
             case PROFILE -> drawProfile(g, font, layout, payload.profile(), mouseX, mouseY);
@@ -414,6 +517,243 @@ final class PanelPages {
         g.drawString(font, points, content.right() - 2 - font.width(points), content.bottom() - 9, SECONDARY, false);
     }
 
+    /**
+     * The contract page: the open board, the viewer's own contracts, and the publish form.
+     *
+     * <p>The page never decides whether a contract may move. A button is drawn where the server said the viewer holds
+     * the node, and the server re-checks everything inside the quest repository.
+     */
+    private void drawContracts(GuiGraphics g, Font font, MenuLayout layout, PanelPayload.Contracts contracts,
+            int mouseX, int mouseY) {
+        MenuLayout.Rect content = layout.content();
+        int y = content.y();
+        int third = (content.width() - 8) / 3;
+        MenuLayout.Rect board = button(content.x(), y, third, 18);
+        MenuLayout.Rect mine = button(board.right() + 4, y, third, 18);
+        MenuLayout.Rect publish = button(mine.right() + 4, y, content.right() - mine.right() - 4, 18);
+        drawButton(g, font, board, PanelText.CONTRACT_TAB_BOARD, contractTab == 0, true, mouseX, mouseY,
+                () -> { contractTab = 0; cancelConfirm = ""; });
+        drawButton(g, font, mine, PanelText.CONTRACT_TAB_MINE, contractTab == 1, true, mouseX, mouseY,
+                () -> { contractTab = 1; cancelConfirm = ""; });
+        drawButton(g, font, publish, PanelText.CONTRACT_TAB_PUBLISH, contractTab == 2, true, mouseX, mouseY,
+                () -> { contractTab = 2; cancelConfirm = ""; });
+        y += 23;
+
+        switch (contractTab) {
+            case 1 -> drawContractMine(g, font, content, contracts, mouseX, mouseY, y);
+            case 2 -> drawContractPublish(g, font, content, contracts, mouseX, mouseY, y);
+            default -> drawContractBoard(g, font, content, contracts, mouseX, mouseY, y);
+        }
+    }
+
+    private void drawContractBoard(GuiGraphics g, Font font, MenuLayout.Rect content, PanelPayload.Contracts contracts,
+            int mouseX, int mouseY, int y) {
+        List<PanelPayload.Contract> rows = contracts.open();
+        if (rows.isEmpty()) {
+            g.drawString(font, PanelText.CONTRACT_BOARD_EMPTY, content.x() + 4, y + 2, INK, false);
+            g.drawString(font, clip(font, PanelText.CONTRACT_BOARD_HINT, content.width() - 8), content.x() + 4,
+                    y + 14, SECONDARY, false);
+            return;
+        }
+        int boardRows = contractRowsPerPage(content, CONTRACT_ROW + 3);
+        int pages = Math.max(1, (rows.size() + boardRows - 1) / boardRows);
+        boardPage = Math.min(boardPage, pages - 1);
+        int start = boardPage * boardRows;
+        for (int index = start; index < Math.min(start + boardRows, rows.size()); index++) {
+            PanelPayload.Contract row = rows.get(index);
+            MenuLayout.Rect box = new MenuLayout.Rect(content.x(), y, content.width(), CONTRACT_ROW);
+            g.fill(box.x(), box.y(), box.right(), box.bottom(), HIGHLIGHT);
+            border(g, box, BORDER);
+            int chip = font.width(String.format(PanelText.CONTRACT_REWARD, row.escrow())) + 8;
+            int textWidth = box.width() - 12 - Math.max(chip, contracts.canTake() ? 74 : 0);
+            g.drawString(font, clip(font, row.title(), textWidth), box.x() + 4, box.y() + 4, INK, false);
+            String meta = row.hint() + " · " + row.target()
+                    + (row.person().isEmpty() ? "" : " · " + String.format(PanelText.CONTRACT_FROM, row.person()));
+            g.drawString(font, clip(font, meta, textWidth), box.x() + 4, box.y() + 16, SECONDARY, false);
+            contractReward(g, font, box, row.escrow());
+            if (contracts.canTake()) {
+                MenuLayout.Rect take = button(box.right() - 58, box.y() + 21, 54, 15);
+                drawButton(g, font, take, PanelText.CONTRACT_TAKE, true, true, mouseX, mouseY,
+                        () -> panel(PanelAction.QUEST_TAKE, row.title()));
+            }
+            y += CONTRACT_ROW + 3;
+        }
+        if (pages > 1) contractPager(g, font, content, pages, boardPage, true, mouseX, mouseY);
+    }
+
+    /** One row on the board or in "Kontrakku": a title, its detail, the escrow, and the one action it allows. */
+    private void drawContractMine(GuiGraphics g, Font font, MenuLayout.Rect content, PanelPayload.Contracts contracts,
+            int mouseX, int mouseY, int y) {
+        List<MineRow> rows = new ArrayList<>();
+        for (PanelPayload.Contract row : contracts.taken()) rows.add(new MineRow(row, false));
+        for (PanelPayload.Contract row : contracts.published()) rows.add(new MineRow(row, true));
+        if (rows.isEmpty()) {
+            g.drawString(font, PanelText.CONTRACT_MINE_EMPTY, content.x() + 4, y + 2, INK, false);
+            g.drawString(font, clip(font, PanelText.CONTRACT_MINE_HINT, content.width() - 8), content.x() + 4,
+                    y + 14, SECONDARY, false);
+            return;
+        }
+        int mineRows = contractRowsPerPage(content, CONTRACT_MINE_ROW + 3);
+        int pages = Math.max(1, (rows.size() + mineRows - 1) / mineRows);
+        minePage = Math.min(minePage, pages - 1);
+        int start = minePage * mineRows;
+        for (int index = start; index < Math.min(start + mineRows, rows.size()); index++) {
+            MineRow entry = rows.get(index);
+            PanelPayload.Contract row = entry.contract();
+            MenuLayout.Rect box = new MenuLayout.Rect(content.x(), y, content.width(), CONTRACT_MINE_ROW);
+            g.fill(box.x(), box.y(), box.right(), box.bottom(), HIGHLIGHT);
+            border(g, box, BORDER);
+            boolean action = entry.published() ? contracts.canCancel() : contracts.canTake();
+            int chip = font.width(String.format(PanelText.CONTRACT_REWARD, row.escrow())) + 8;
+            int textWidth = box.width() - 12 - Math.max(chip, action ? 76 : 0);
+            g.drawString(font, clip(font, row.title(), textWidth), box.x() + 4, box.y() + 4, INK, false);
+            String meta;
+            if (entry.published()) {
+                meta = row.taken()
+                        ? String.format(PanelText.CONTRACT_TAKEN_BY, row.person().isEmpty() ? "?" : row.person())
+                        : PanelText.CONTRACT_WAITING;
+            } else {
+                meta = row.hint() + " · " + String.format(PanelText.CONTRACT_PROGRESS,
+                        Math.min(row.progress(), row.target()), row.target());
+            }
+            g.drawString(font, clip(font, meta, textWidth), box.x() + 4, box.y() + 16, SECONDARY, false);
+            g.fill(box.x() + 4, box.y() + 27, box.right() - 4, box.y() + 31, INSET);
+            if (!entry.published()) {
+                g.fill(box.x() + 4, box.y() + 27, box.x() + 4 + (box.width() - 8) * row.percent() / 100,
+                        box.y() + 31, ACCENT);
+            }
+            contractReward(g, font, box, row.escrow());
+            if (action) {
+                if (entry.published()) {
+                    boolean asking = row.title().equals(cancelConfirm);
+                    MenuLayout.Rect cancel = button(box.right() - 72, box.y() + 22, 68, 16);
+                    drawButton(g, font, cancel,
+                            asking ? PanelText.CONTRACT_CANCEL_CONFIRM : PanelText.CONTRACT_CANCEL, false, true,
+                            mouseX, mouseY, () -> {
+                                if (!asking) {
+                                    cancelConfirm = row.title();
+                                    return;
+                                }
+                                cancelConfirm = "";
+                                panel(PanelAction.QUEST_CANCEL, row.title());
+                            });
+                } else {
+                    MenuLayout.Rect release = button(box.right() - 58, box.y() + 22, 54, 16);
+                    drawButton(g, font, release, PanelText.CONTRACT_RELEASE, false, true, mouseX, mouseY,
+                            () -> panel(PanelAction.QUEST_RELEASE, row.title()));
+                }
+            }
+            y += CONTRACT_MINE_ROW + 3;
+        }
+        if (pages > 1) contractPager(g, font, content, pages, minePage, false, mouseX, mouseY);
+    }
+
+    /** The publish form. Its fields keep a draft locally; only the final button spends anything. */
+    private void drawContractPublish(GuiGraphics g, Font font, MenuLayout.Rect content,
+            PanelPayload.Contracts contracts, int mouseX, int mouseY, int y) {
+        if (!contracts.canPublish()) {
+            g.drawString(font, PanelText.CONTRACT_NO_PERMISSION, content.x() + 4, y + 2, DANGER, false);
+            return;
+        }
+        int fieldWidth = content.width();
+        // A short page gives each field a thinner line instead of pushing the summary onto the last one.
+        int rowHeight = content.height() >= 200 ? 20 : 17;
+        y = contractField(g, font, content, fieldWidth, y, rowHeight, PanelText.CONTRACT_TITLE,
+                draftTitle.isEmpty() ? PanelText.CONTRACT_UNSET : draftTitle, PanelText.CONTRACT_CHANGE, mouseX, mouseY,
+                () -> openField("title", PanelText.CONTRACT_TITLE_HINT, draftTitle));
+        y = contractField(g, font, content, fieldWidth, y, rowHeight, PanelText.CONTRACT_KIND,
+                PanelText.kindLabel(draftKind), PanelText.CONTRACT_NEXT, mouseX, mouseY, this::nextKind);
+        y = contractField(g, font, content, fieldWidth, y, rowHeight, PanelText.CONTRACT_SUBJECT, draftSubject,
+                PanelText.CONTRACT_CHANGE, mouseX, mouseY,
+                () -> openField("subject", PanelText.CONTRACT_SUBJECT_HINT, draftSubject));
+        y = contractField(g, font, content, fieldWidth, y, rowHeight, PanelText.CONTRACT_TARGET,
+                String.valueOf(draftTarget), PanelText.CONTRACT_CHANGE, mouseX, mouseY,
+                () -> openField("target", PanelText.CONTRACT_TARGET_HINT, String.valueOf(draftTarget)));
+        y = contractField(g, font, content, fieldWidth, y, rowHeight, PanelText.CONTRACT_ESCROW,
+                String.format(PanelText.CONTRACT_REWARD, draftEscrow), PanelText.CONTRACT_CHANGE, mouseX, mouseY,
+                () -> openField("escrow", PanelText.CONTRACT_ESCROW_HINT, String.valueOf(draftEscrow)));
+
+        if (content.height() >= 200) {
+            g.drawString(font, clip(font, PanelText.CONTRACT_SCOPE_HINT, content.width() - 8), content.x() + 2,
+                    y + 2, SECONDARY, false);
+            g.drawString(font, clip(font, PanelText.CONTRACT_PUBLISH_HINT, content.width() - 8), content.x() + 2,
+                    y + 13, SECONDARY, false);
+            y += 24;
+        } else {
+            y += 2;
+        }
+
+        MenuLayout.Rect summary = new MenuLayout.Rect(content.x(), y, content.width(), 18);
+        g.fill(summary.x(), summary.y(), summary.right(), summary.bottom(), ZONE);
+        border(g, summary, BORDER);
+        if (contracts.walletReady()) {
+            long after = Math.max(0L, contracts.balance() - draftEscrow);
+            g.drawString(font, clip(font, String.format(PanelText.CONTRACT_SUMMARY, draftEscrow, contracts.balance(),
+                    after), summary.width() - 8), summary.x() + 4, summary.y() + 5, INK, false);
+        } else {
+            g.drawString(font, clip(font, PanelText.CONTRACT_WALLET_NOT_READY, summary.width() - 8),
+                    summary.x() + 4, summary.y() + 5, DANGER, false);
+        }
+        boolean ready = contracts.walletReady() && draftTitle.trim().length() >= 3
+                && draftTitle.trim().length() <= 48 && draftTarget >= 1 && draftEscrow >= 1;
+        MenuLayout.Rect publish = button(content.right() - 122, summary.bottom() + 4, 122, 18);
+        drawButton(g, font, publish, PanelText.CONTRACT_PUBLISH, true, ready, mouseX, mouseY,
+                () -> panel(PanelAction.QUEST_PUBLISH, publishTarget()));
+    }
+
+    private int contractField(GuiGraphics g, Font font, MenuLayout.Rect content, int width, int y, int height,
+            String label, String value, String buttonLabel, int mouseX, int mouseY, Runnable action) {
+        MenuLayout.Rect row = new MenuLayout.Rect(content.x(), y, width, height);
+        g.fill(row.x(), row.bottom() - 1, row.right(), row.bottom(), INSET);
+        int textY = row.y() + (height - 8) / 2;
+        g.drawString(font, label, row.x() + 2, textY, SECONDARY, false);
+        g.drawString(font, clip(font, value, row.width() - 70 - 62), row.x() + 70, textY, INK, false);
+        MenuLayout.Rect change = button(row.right() - 58, row.y() + (height - 16) / 2, 56, 16);
+        drawButton(g, font, change, buttonLabel, false, true, mouseX, mouseY, action);
+        return y + height + 1;
+    }
+
+    private void nextKind() {
+        int index = 0;
+        for (int i = 0; i < PUBLISH_KINDS.length; i++) {
+            if (PUBLISH_KINDS[i] == draftKind) {
+                index = i;
+                break;
+            }
+        }
+        draftKind = PUBLISH_KINDS[(index + 1) % PUBLISH_KINDS.length];
+    }
+
+    private String publishTarget() {
+        return draftKind.name() + "|" + draftTarget + "|" + draftEscrow + "|" + draftSubject + "|" + draftTitle;
+    }
+
+    /** The escrow chip in the top-right corner of a contract row. */
+    private void contractReward(GuiGraphics g, Font font, MenuLayout.Rect box, long escrow) {
+        String reward = String.format(PanelText.CONTRACT_REWARD, escrow);
+        int width = font.width(reward) + 8;
+        g.fill(box.right() - width - 4, box.y() + 3, box.right() - 4, box.y() + 14, ACCENT);
+        g.drawString(font, reward, box.right() - width, box.y() + 5, ACCENT_TEXT, false);
+    }
+
+    /** How many contract rows fit between the tab bar and the pager, at this page height. */
+    private static int contractRowsPerPage(MenuLayout.Rect content, int rowStep) {
+        return Math.max(1, (content.height() - 23 - 20) / Math.max(1, rowStep));
+    }
+
+    private void contractPager(GuiGraphics g, Font font, MenuLayout.Rect content, int pages, int current,
+            boolean board, int mouseX, int mouseY) {
+        MenuLayout.Rect prev = button(content.x(), content.bottom() - 16, 26, 15);
+        MenuLayout.Rect next = button(content.x() + 30, content.bottom() - 16, 26, 15);
+        drawButton(g, font, prev, "<", false, current > 0, mouseX, mouseY,
+                () -> { if (board) boardPage = Math.max(0, boardPage - 1); else minePage = Math.max(0, minePage - 1); });
+        drawButton(g, font, next, ">", false, current + 1 < pages, mouseX, mouseY,
+                () -> { if (board) boardPage++; else minePage++; });
+        g.drawString(font, (current + 1) + " / " + pages, content.x() + 62, content.bottom() - 12, SECONDARY, false);
+    }
+
+    private record MineRow(PanelPayload.Contract contract, boolean published) { }
+
     private void drawTax(GuiGraphics g, Font font, MenuLayout layout, PanelPayload.Tax tax, int mouseX, int mouseY) {
         MenuLayout.Rect content = layout.content();
         int y = content.y();
@@ -608,6 +948,7 @@ final class PanelPages {
         }
         confirm = null;
         releaseConfirm = "";
+        cancelConfirm = "";
         return false;
     }
 
@@ -682,6 +1023,7 @@ final class PanelPages {
 
     private void panel(PanelAction action, String value) {
         releaseConfirm = "";
+        sent = action;
         if (actions != null) actions.panel(action, value);
     }
 

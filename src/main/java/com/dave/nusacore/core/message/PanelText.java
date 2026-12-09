@@ -22,6 +22,7 @@ public final class PanelText {
     public static final String TAX_PREFIX = "nusacore.panel.tax.";
     public static final String CLAIM_PREFIX = "nusacore.panel.claim.";
     public static final String PAY_PREFIX = "nusacore.panel.pay.";
+    public static final String QUEST_PREFIX = "nusacore.panel.quest.";
 
     /* rail */
     public static final String PAGE_LAND = "Tanah";
@@ -31,6 +32,7 @@ public final class PanelText {
     public static final String PAGE_QUEST = "Quest";
     public static final String PAGE_TAX = "Pajak";
     public static final String PAGE_PROFILE = "Profil";
+    public static final String PAGE_CONTRACTS = "Kontrak";
 
     /* profile page */
     public static final String PROFILE_BALANCE = "Saldo %s Scrip";
@@ -113,6 +115,44 @@ public final class PanelText {
     public static final String QUEST_PERSONAL = "pribadi";
     public static final String QUEST_GUILD = "guild";
     public static final String QUEST_PROGRESS = "%s / %s";
+
+    /* contract page */
+    public static final String CONTRACT_TAB_BOARD = "Papan";
+    public static final String CONTRACT_TAB_MINE = "Kontrakku";
+    public static final String CONTRACT_TAB_PUBLISH = "Pasang";
+    public static final String CONTRACT_BOARD_EMPTY = "Belum ada kontrak terbuka.";
+    public static final String CONTRACT_BOARD_HINT = "Pasang satu dari tab Pasang, atau ambil yang ada.";
+    public static final String CONTRACT_MINE_EMPTY = "Belum ada kontrak milikmu.";
+    public static final String CONTRACT_MINE_HINT = "Kontrak yang kamu ambil atau pasang muncul di sini.";
+    public static final String CONTRACT_TAKE = "Ambil";
+    public static final String CONTRACT_RELEASE = "Lepas";
+    public static final String CONTRACT_CANCEL = "Batalkan";
+    public static final String CONTRACT_CANCEL_CONFIRM = "Yakin?";
+    public static final String CONTRACT_FROM = "dari %s";
+    public static final String CONTRACT_PUBLISHED_BY_ME = "kamu pasang";
+    public static final String CONTRACT_WAITING = "menunggu pengambil";
+    public static final String CONTRACT_TAKEN_BY = "diambil %s";
+    public static final String CONTRACT_REWARD = "%s Scrip";
+    public static final String CONTRACT_PROGRESS = "%s / %s";
+    public static final String CONTRACT_TITLE = "Judul";
+    public static final String CONTRACT_KIND = "Jenis";
+    public static final String CONTRACT_SUBJECT = "Subjek";
+    public static final String CONTRACT_TARGET = "Target";
+    public static final String CONTRACT_ESCROW = "Hadiah";
+    public static final String CONTRACT_CHANGE = "Ubah";
+    public static final String CONTRACT_NEXT = "Ganti";
+    public static final String CONTRACT_UNSET = "belum diisi";
+    public static final String CONTRACT_ANY = "apa saja";
+    public static final String CONTRACT_PUBLISH = "Pasang kontrak";
+    public static final String CONTRACT_PUBLISH_HINT = "Escrow diambil sekarang dan dibayar sekali ke pengambil.";
+    public static final String CONTRACT_TITLE_HINT = "Judul kontrak (3-48)";
+    public static final String CONTRACT_SUBJECT_HINT = "Id blok/item/entitas, atau any";
+    public static final String CONTRACT_TARGET_HINT = "Jumlah target";
+    public static final String CONTRACT_ESCROW_HINT = "Hadiah Scrip";
+    public static final String CONTRACT_SUMMARY = "Escrow %s Scrip · saldo %s → %s";
+    public static final String CONTRACT_WALLET_NOT_READY = "Saldo Scrip belum tersedia.";
+    public static final String CONTRACT_NO_PERMISSION = "Kamu tidak punya izin memasang kontrak.";
+    public static final String CONTRACT_SCOPE_HINT = "Hanya kamu yang bisa memajukan kontrak yang kamu ambil.";
 
     /**
      * What a quest asks, in the menu's own language.
@@ -203,6 +243,16 @@ public final class PanelText {
         return PAY_PREFIX + outcome;
     }
 
+    /** The key the server sends for a contract outcome. */
+    public static String questKey(com.dave.nusacore.core.quest.QuestResult.Status status) {
+        return QUEST_PREFIX + status.name().toLowerCase(Locale.ROOT);
+    }
+
+    /** The key the server sends for a contract refusal that has no quest status, such as a missing node. */
+    public static String questKey(String outcome) {
+        return QUEST_PREFIX + outcome;
+    }
+
     /** The sentence for a key, or empty when the panel has none (which a test forbids for real outcomes). */
     public static Optional<String> result(String key, Object... arguments) {
         if (key == null) return Optional.empty();
@@ -226,6 +276,7 @@ public final class PanelText {
         if (key.startsWith(TAX_PREFIX)) return taxTemplate(key.substring(TAX_PREFIX.length()));
         if (key.startsWith(CLAIM_PREFIX)) return claimTemplate(key.substring(CLAIM_PREFIX.length()));
         if (key.startsWith(PAY_PREFIX)) return payTemplate(key.substring(PAY_PREFIX.length()));
+        if (key.startsWith(QUEST_PREFIX)) return questTemplate(key.substring(QUEST_PREFIX.length()));
         return switch (key) {
             case com.dave.nusacore.network.PanelActionResultPayload.INVALID_REQUEST ->
                     "Permintaan tidak valid. Buka ulang halaman ini.";
@@ -331,6 +382,46 @@ public final class PanelText {
             case "conflict" -> "Permintaan bentrok dengan yang sebelumnya. Tidak ada yang berpindah.";
             case "storage_error" -> "Pembayaran tidak bisa dipastikan. Cek saldo kamu sebelum mencoba lagi.";
             default -> null;
+        };
+    }
+
+    /** A contract outcome, named by the quest status the repository answered with. */
+    private static String questTemplate(String suffix) {
+        return switch (suffix) {
+            case "published" -> "Kontrak %s dipasang. %s Scrip ditahan.";
+            case "taken" -> "Kontrak %s kamu ambil. Progresnya muncul di sidebar.";
+            case "released" -> "Kontrak %s kembali ke papan.";
+            case "cancelled" -> "Kontrak %s dibatalkan. %s Scrip kembali ke saldo.";
+            case "not_enough_scrip" -> "Saldo tidak cukup: butuh %s Scrip.";
+            case "contract_taken" -> "Kontrak %s sudah diambil orang lain.";
+            case "contract_done" -> "Kontrak %s sudah selesai dan tidak bisa diubah.";
+            case "not_taker" -> "Hanya pengambil kontrak yang bisa melepasnya.";
+            case "not_publisher" -> "Hanya pemasang yang bisa membatalkan kontrak.";
+            case "own_contract" -> "Kamu tidak bisa mengambil kontrakmu sendiri.";
+            case "unknown_quest" -> "Kontrak itu sudah tidak ada.";
+            case "ambiguous" -> "Ada lebih dari satu kontrak dengan judul itu. Buka ulang halaman dan pilih lagi.";
+            case "subject_invalid" -> "Subjek harus id registry yang valid, atau any.";
+            case "title_invalid" -> "Judul kontrak harus 3-48 karakter, satu baris.";
+            case "target_invalid" -> "Target kontrak tidak valid.";
+            case "reward_invalid" -> "Hadiah kontrak tidak valid.";
+            case "not_ready" -> "Data kontrak masih dimuat. Coba lagi sebentar lagi.";
+            case "storage_error" -> "Perubahan gagal disimpan. Tidak ada yang berubah.";
+            case "no_permission" -> "Kamu tidak punya izin untuk aksi kontrak ini.";
+            default -> null;
+        };
+    }
+
+    /** A publishable objective kind as the form names it. */
+    public static String kindLabel(com.dave.nusacore.core.quest.QuestObjectiveKind kind) {
+        return switch (kind) {
+            case BLOCK_BREAK -> "Hancurkan blok";
+            case BLOCK_PLACE -> "Pasang blok";
+            case ENTITY_KILL -> "Kalahkan entitas";
+            case ENTITY_BREED -> "Ternakkan hewan";
+            case ITEM_CRAFT -> "Buat item";
+            case ITEM_PICKUP -> "Ambil item";
+            case ITEM_CONSUME -> "Pakai item";
+            case ADMIN -> "Ditandai admin";
         };
     }
 

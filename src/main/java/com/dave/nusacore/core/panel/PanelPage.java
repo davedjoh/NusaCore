@@ -3,7 +3,7 @@ package com.dave.nusacore.core.panel;
 /**
  * The pages the /menu rail can show.
  *
- * <p>{@link #RAIL} is the original book navigation: claims, quests, guild. Other page ordinals remain on the
+ * <p>{@link #RAIL} is the book navigation: claims, quests, contracts, guild. Other page ordinals remain on the
  * wire without adding bookmarks to the book.
  *
  * <p>Ordinals are part of the panel protocol: the rail index a client sends back is this ordinal, so reordering these
@@ -23,15 +23,18 @@ public enum PanelPage {
     /** The viewer's invoices, arrears, and the autodebit switch. */
     TAX,
     /** The viewer's own identity and the online players they can pay. */
-    PROFILE;
+    PROFILE,
+    /** Player-written contracts: the board, the viewer's takings, and their own postings. */
+    CONTRACTS;
 
-    /** The three visible bookmarks, in the order used by the deployed book UI. */
+    /** The visible bookmarks, in the order used by the book UI. */
     public static final java.util.List<PanelPage> RAIL =
-            java.util.List.of(CLAIMS, QUEST, GUILD);
+            java.util.List.of(CLAIMS, QUEST, CONTRACTS, GUILD);
 
     /** The pages this channel carries; LAND and ACCESS travel on the claim channel. */
     public boolean isPanel() {
-        return this == CLAIMS || this == GUILD || this == QUEST || this == TAX || this == PROFILE;
+        return this == CLAIMS || this == GUILD || this == QUEST || this == TAX || this == PROFILE
+                || this == CONTRACTS;
     }
 
     public static PanelPage of(int ordinal) {

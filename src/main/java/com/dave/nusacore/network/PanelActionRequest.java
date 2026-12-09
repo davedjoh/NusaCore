@@ -10,7 +10,8 @@ import net.minecraft.resources.ResourceLocation;
 import java.util.Objects;
 
 /**
- * One intent from a panel page: a guild action, a tax action, or a claim action, with the target it applies to.
+ * One intent from a panel page: a guild action, a tax action, a claim action, a payment, or a contract move, with the
+ * target it applies to.
  *
  * <p>Bounded input only. The target is a player name, a guild name, a new description, or a claim key depending on the
  * action; every semantic check — whether the viewer may act, whether the role applies, what the price is — runs on the
@@ -19,8 +20,11 @@ import java.util.Objects;
 public record PanelActionRequest(int protocolVersion, long menuId, long revision, long requestId, byte action,
         String target) implements CustomPacketPayload {
 
-    /** Longest target: a description is the longest thing a panel sends. */
-    public static final int MAX_TARGET = 128;
+    /**
+     * Longest target. A contract publish carries its kind, numbers, subject and title in one string, which is longer
+     * than a guild description; the field is length-prefixed, so raising it is wire-safe.
+     */
+    public static final int MAX_TARGET = 192;
 
     public static final Type<PanelActionRequest> TYPE = new Type<>(
             ResourceLocation.fromNamespaceAndPath("nusacore", "panel_action_v1"));

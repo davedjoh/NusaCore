@@ -43,15 +43,19 @@ while the contract is completed, because the money already belongs to the taker.
 ## Commands
 
 ```
-/quest publish <scrip> <block_break|entity_kill> <subject> <target> <title...>
+/quest publish <scrip> <block_break|block_place|entity_kill|entity_breed|item_craft|item_pickup|item_consume> <subject|any> <target> <title...>
 /quest board
 /quest take <title>
 /quest release <title>
 /quest cancel <title>
 ```
 
-`subject` follows the same rule as `/quest create`: an exact namespaced id, or `*` for any. A contract cannot be
-`admin`-counted, because only an administrator may grant progress.
+`subject` follows the same rule as `/quest create`: an exact namespaced id, or `any` for any subject. A contract cannot
+be `admin`-counted, because only an administrator may grant progress.
+
+The same five moves are on the `/menu` **Kontrak** page (**Papan**, **Kontrakku**, **Pasang**). The page is a thin
+client over these commands: it sends the title, or `kind|target|escrow|subject|title` for a publish, and the repository
+re-checks every rule. A title matching more than one contract is refused, not guessed.
 
 ## Permissions
 

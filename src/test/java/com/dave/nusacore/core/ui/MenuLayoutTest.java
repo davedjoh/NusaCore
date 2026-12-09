@@ -109,12 +109,14 @@ class MenuLayoutTest {
     }
 
     @Test
-    void theOriginalThreeBookmarksStillFitAtTheSmallestWindow() {
-        assertEquals(List.of(PanelPage.CLAIMS, PanelPage.QUEST, PanelPage.GUILD), PanelPage.RAIL);
+    void theFourBookmarksStillFitAtTheSmallestWindow() {
+        assertEquals(List.of(PanelPage.CLAIMS, PanelPage.QUEST, PanelPage.CONTRACTS, PanelPage.GUILD),
+                PanelPage.RAIL);
         MenuLayout layout = MenuLayout.at(320, 240);
         int pages = PanelPage.RAIL.size();
         MenuLayout.Rect last = layout.tab(pages - 1, pages);
         assertTrue(layout.navigation().contains(last), "the last bookmark must stay on the cover edge");
+        assertTrue(layout.tabHeight(pages) >= 18, "a bookmark still carries its label");
     }
 
     @Test

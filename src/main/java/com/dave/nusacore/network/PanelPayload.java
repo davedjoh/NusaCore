@@ -15,10 +15,10 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * One /menu page that is not the land under the player: claims, guild, quests, tax, or profile.
+ * One /menu page that is not the land under the player: claims, guild, quests, contracts, tax, or profile.
  *
- * <p>One channel for five pages, because they share a lifecycle: a player opens a page, the server sends it, and the
- * page refreshes while it is open. A channel per page would mean five subscriptions, five close paths, and five
+ * <p>One channel for six pages, because they share a lifecycle: a player opens a page, the server sends it, and the
+ * page refreshes while it is open. A channel per page would mean six subscriptions, six close paths, and six
  * protocol versions for the same idea.
  *
  * <p>The payload carries only the section its {@code page} names. That keeps a guild page from shipping quest rows and
@@ -41,6 +41,7 @@ public record PanelPayload(
         Tax tax,
         Claims claims,
         Profile profile,
+        Contracts contracts,
         List<PickerEntry> people) implements CustomPacketPayload {
 
     /** Ready to render. */
@@ -64,6 +65,7 @@ public record PanelPayload(
     public static final int MAX_QUESTS = 32;
     public static final int MAX_INVOICES = 16;
     public static final int MAX_CLAIMS = 8;
+    public static final int MAX_CONTRACTS = 8;
     public static final int MAX_PAYEES = 4;
     /** How many players the picker may carry. Chosen with {@link PlayerDirectory}, which owns the order. */
     public static final int MAX_PEOPLE = PlayerDirectory.MAX_ENTRIES;
@@ -80,6 +82,7 @@ public record PanelPayload(
         Objects.requireNonNull(tax, "tax");
         Objects.requireNonNull(claims, "claims");
         Objects.requireNonNull(profile, "profile");
+        Objects.requireNonNull(contracts, "contracts");
         Objects.requireNonNull(people, "people");
         people = List.copyOf(people);
         if (people.size() > MAX_PEOPLE) throw new IllegalArgumentException("Too many people");
@@ -90,13 +93,22 @@ public record PanelPayload(
     /** Keeps every page that carries a profile but no player list readable at its old call shape. */
     public PanelPayload(int protocolVersion, long menuId, long revision, byte page, byte readiness, Guild guild,
             Quest quest, Tax tax, Claims claims, Profile profile) {
-        this(protocolVersion, menuId, revision, page, readiness, guild, quest, tax, claims, profile, List.of());
+        this(protocolVersion, menuId, revision, page, readiness, guild, quest, tax, claims, profile,
+                Contracts.empty(), List.of());
+    }
+
+    /** A profile page before contracts joined the wire. */
+    public PanelPayload(int protocolVersion, long menuId, long revision, byte page, byte readiness, Guild guild,
+            Quest quest, Tax tax, Claims claims, Profile profile, List<PickerEntry> people) {
+        this(protocolVersion, menuId, revision, page, readiness, guild, quest, tax, claims, profile,
+                Contracts.empty(), people);
     }
 
     /** Keeps every page that does not carry a profile readable at its old call shape. */
     public PanelPayload(int protocolVersion, long menuId, long revision, byte page, byte readiness, Guild guild,
             Quest quest, Tax tax, Claims claims) {
-        this(protocolVersion, menuId, revision, page, readiness, guild, quest, tax, claims, Profile.empty(), List.of());
+        this(protocolVersion, menuId, revision, page, readiness, guild, quest, tax, claims, Profile.empty(),
+                Contracts.empty(), List.of());
     }
 
     public PanelPage pageKind() { return PanelPage.of(page); }
@@ -104,7 +116,7 @@ public record PanelPayload(
     /** The same page with the picker's player list attached. */
     public PanelPayload withPeople(List<PickerEntry> entries) {
         return new PanelPayload(protocolVersion, menuId, revision, page, readiness, guild, quest, tax, claims,
-                profile, entries);
+                profile, contracts, entries);
     }
 
     public boolean isCurrentProtocol() { return protocolVersion == PanelProtocol.PROTOCOL_VERSION; }
@@ -129,6 +141,7 @@ public record PanelPayload(
             case TAX -> value.tax().write(buf);
             case CLAIMS -> value.claims().write(buf);
             case PROFILE -> value.profile().write(buf);
+            case CONTRACTS -> value.contracts().write(buf);
             default -> { }
         }
         buf.writeByte(value.people().size());
@@ -151,12 +164,14 @@ public record PanelPayload(
         Tax tax = Tax.empty();
         Claims claims = Claims.empty();
         Profile profile = Profile.empty();
+        Contracts contracts = Contracts.empty();
         switch (PanelPage.of(page)) {
             case GUILD -> guild = Guild.read(buf);
             case QUEST -> quest = Quest.read(buf);
             case TAX -> tax = Tax.read(buf);
             case CLAIMS -> claims = Claims.read(buf);
             case PROFILE -> profile = Profile.read(buf);
+            case CONTRACTS -> contracts = Contracts.read(buf);
             default -> { }
         }
         int people = buf.readUnsignedByte();
@@ -165,7 +180,8 @@ public record PanelPayload(
             list.add(new PickerEntry(buf.readUtf(PickerEntry.MAX_NAME), buf.readUtf(PickerEntry.MAX_NUSAID),
                     buf.readUUID(), buf.readBoolean()));
         }
-        return new PanelPayload(version, menu, revision, page, readiness, guild, quest, tax, claims, profile, list);
+        return new PanelPayload(version, menu, revision, page, readiness, guild, quest, tax, claims, profile,
+                contracts, list);
     }
 
     // ---------------------------------------------------------------------------------------------------------
@@ -568,6 +584,105 @@ public record PanelPayload(
             if (nusaId.length() > MAX_NAME || guild.length() > MAX_NAME) {
                 throw new IllegalArgumentException("Payee text too long");
             }
+        }
+    }
+
+    /**
+     * The contract board: one list for everyone, one for what the viewer took, one for what they published.
+     *
+     * <p>The server splits the lists because the client must not decide which row a button applies to. A contract that
+     * is both published and taken by the viewer is impossible: a publisher cannot take their own contract.
+     *
+     * @param walletReady whether the Scrip balance could be read; a publish button without it is disabled
+     */
+    public record Contracts(long balance, boolean walletReady, boolean canTake, boolean canPublish, boolean canCancel,
+            List<Contract> open, List<Contract> taken, List<Contract> published) {
+        public Contracts {
+            open = List.copyOf(open);
+            taken = List.copyOf(taken);
+            published = List.copyOf(published);
+            if (open.size() > MAX_CONTRACTS || taken.size() > MAX_CONTRACTS
+                    || published.size() > MAX_CONTRACTS) {
+                throw new IllegalArgumentException("Too many contracts");
+            }
+            if (balance < 0) throw new IllegalArgumentException("A balance cannot be negative");
+        }
+
+        public static Contracts empty() {
+            return new Contracts(0L, false, false, false, false, List.of(), List.of(), List.of());
+        }
+
+        void write(RegistryFriendlyByteBuf buf) {
+            buf.writeVarLong(balance);
+            buf.writeBoolean(walletReady);
+            buf.writeBoolean(canTake);
+            buf.writeBoolean(canPublish);
+            buf.writeBoolean(canCancel);
+            writeList(buf, open);
+            writeList(buf, taken);
+            writeList(buf, published);
+        }
+
+        private static void writeList(RegistryFriendlyByteBuf buf, List<Contract> rows) {
+            buf.writeByte(rows.size());
+            for (Contract row : rows) row.write(buf);
+        }
+
+        static Contracts read(RegistryFriendlyByteBuf buf) {
+            long balance = buf.readVarLong();
+            boolean walletReady = buf.readBoolean();
+            boolean canTake = buf.readBoolean();
+            boolean canPublish = buf.readBoolean();
+            boolean canCancel = buf.readBoolean();
+            return new Contracts(balance, walletReady, canTake, canPublish, canCancel,
+                    readList(buf), readList(buf), readList(buf));
+        }
+
+        private static List<Contract> readList(RegistryFriendlyByteBuf buf) {
+            int count = buf.readUnsignedByte();
+            List<Contract> rows = new ArrayList<>(count);
+            for (int index = 0; index < count; index++) rows.add(Contract.read(buf));
+            return rows;
+        }
+    }
+
+    /**
+     * One contract row.
+     *
+     * @param person for the board and takings the publisher; for a published row the taker, empty while still open
+     * @param taken whether a taker already holds it, which is what the published row reads as its status
+     * @param progress the viewer's own progress; zero on a row that is not theirs to work on
+     */
+    public record Contract(String title, String hint, long target, long progress, long escrow, String person,
+            boolean taken) {
+        public Contract {
+            Objects.requireNonNull(title, "title");
+            Objects.requireNonNull(hint, "hint");
+            Objects.requireNonNull(person, "person");
+            if (title.isEmpty() || title.length() > MAX_NAME) throw new IllegalArgumentException("Bad contract title");
+            if (hint.length() > MAX_HINT) throw new IllegalArgumentException("Bad contract hint");
+            if (person.length() > MAX_NAME) throw new IllegalArgumentException("Bad contract person");
+            if (target < 1) throw new IllegalArgumentException("A contract needs a target");
+            if (progress < 0 || progress > target) throw new IllegalArgumentException("Progress out of range");
+            if (escrow < 1) throw new IllegalArgumentException("A contract needs an escrow");
+        }
+
+        /** Progress as a percentage, for the bar on a taken contract. */
+        public int percent() { return (int) Math.min(100, progress * 100 / target); }
+
+        void write(RegistryFriendlyByteBuf buf) {
+            buf.writeUtf(title, MAX_NAME);
+            buf.writeUtf(hint, MAX_HINT);
+            buf.writeVarLong(target);
+            buf.writeVarLong(progress);
+            buf.writeVarLong(escrow);
+            buf.writeUtf(person, MAX_NAME);
+            buf.writeBoolean(taken);
+        }
+
+        static Contract read(RegistryFriendlyByteBuf buf) {
+            return new Contract(buf.readUtf(MAX_NAME), buf.readUtf(MAX_HINT), buf.readVarLong(), buf.readVarLong(),
+                    buf.readVarLong(), buf.readUtf(MAX_NAME), buf.readBoolean());
         }
     }
 }

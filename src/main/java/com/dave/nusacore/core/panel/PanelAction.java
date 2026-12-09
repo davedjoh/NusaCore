@@ -3,8 +3,9 @@ package com.dave.nusacore.core.panel;
 /**
  * One intent a panel page may send. Ordinals are part of the panel action protocol.
  *
- * <p>Every action is a request, never a decision: the server resolves the guild, the role, the price and the balance
- * inside the write transaction. The panel adds no new permission node — it reuses the ones the commands check.
+ * <p>Every action is a request, never a decision: the server resolves the guild, the role, the price, the contract's
+ * owner and the balance inside the write transaction. The panel adds no new permission node — it reuses the ones the
+ * commands check.
  */
 public enum PanelAction {
     GUILD_CREATE,
@@ -28,7 +29,15 @@ public enum PanelAction {
     /** Remove one player's trust on one claim. The target is {@code key|name}. */
     CLAIM_UNTRUST,
     /** Send Scrip to another player from the profile page. The target is {@code name|playerId|amount}. */
-    PAY_SEND;
+    PAY_SEND,
+    /** Take an open contract from the board. The target is its title. */
+    QUEST_TAKE,
+    /** Put a held contract back on the board. The target is its title. */
+    QUEST_RELEASE,
+    /** Cancel a contract the viewer published and refund its escrow. The target is its title. */
+    QUEST_CANCEL,
+    /** Publish a contract. The target is {@code kind|target|escrow|subject|title}. */
+    QUEST_PUBLISH;
 
     public static PanelAction of(int ordinal) {
         PanelAction[] values = values();
@@ -45,16 +54,22 @@ public enum PanelAction {
     public boolean needsText() {
         return this == GUILD_RENAME || this == GUILD_DESCRIBE || this == GUILD_CREATE
                 || this == CLAIM_RELEASE || this == CLAIM_TRUST || this == CLAIM_UNTRUST
-                || this == PAY_SEND;
+                || this == PAY_SEND || isQuest();
     }
 
     /** True when the action spends Scrip and must name its price before the click. */
     public boolean costs() {
-        return this == GUILD_CREATE || this == GUILD_RENAME || this == GUILD_DESCRIBE;
+        return this == GUILD_CREATE || this == GUILD_RENAME || this == GUILD_DESCRIBE
+                || this == QUEST_PUBLISH;
     }
 
     public boolean isTax() {
         return this == TAX_PAY || this == TAX_AUTODEBIT_ON || this == TAX_AUTODEBIT_OFF;
+    }
+
+    /** True when the action belongs to the contract page. */
+    public boolean isQuest() {
+        return this == QUEST_TAKE || this == QUEST_RELEASE || this == QUEST_CANCEL || this == QUEST_PUBLISH;
     }
 
     /** True when the action belongs to the claim page. */
@@ -65,6 +80,7 @@ public enum PanelAction {
     public boolean belongsTo(PanelPage page) {
         if (isClaim()) return page == PanelPage.CLAIMS;
         if (isTax()) return page == PanelPage.CLAIMS || page == PanelPage.TAX;
+        if (isQuest()) return page == PanelPage.CONTRACTS;
         return page == (this == PAY_SEND ? PanelPage.PROFILE : PanelPage.GUILD);
     }
 }

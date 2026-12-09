@@ -1,7 +1,9 @@
 # The /menu pages
 
-`/menu` opens the book restored from 0.3.6. Its bookmarks are **Klaim**, **Quest**, and **Guild**, in that order.
-Klaim includes the tax strip. The 0.4.0 Profil bookmark is no longer shown; `/pay` and `/nusaid` still work in chat.
+`/menu` opens the book restored from 0.3.6. Its bookmarks are **Klaim**, **Quest**, **Kontrak**, and **Guild**, in that
+order. Klaim includes the tax strip. The 0.4.0 Profil bookmark is no longer shown; `/pay` and `/nusaid` still work in
+chat. Kontrak has three internal tabs — **Papan**, **Kontrakku**, **Pasang** — because the contract board is one page's
+worth of work, not a fourth quest list.
 
 ## The frame
 
@@ -40,22 +42,30 @@ ships a member list. Every list is bounded and every string clipped before it go
 |---|---|
 | `Guild` | name, description, memberCount, memberCap, viewerRole, createdAt, members (24), invites (8), directory (24), createPrice, createEnabled, renamePrice, describePrice, balance |
 | `Quest` | points, rows (32): title, scope, kind, target, progress, reward chip, completed, guild |
+| `Contracts` | balance, walletReady, canTake, canPublish, canCancel, open (8), taken (8), published (8): title, hint, target, progress, escrow, person, taken |
 | `Tax` | arrears, autodebit, suspendedClaims, invoices (16): kind, label, amount, due, overdue |
 | `Claims` | allowance, rows (8): dimension, four rectangle bounds, trusted count, arrears, suspended |
 | `Profile` (not bookmarked) | name, nusaId, guild, balance, claimedBlocks, freeBlocks, payEnabled, payees (4): name, nusaId, guild, playerId |
 
 A quest row's progress is capped at its target before it is encoded, so a stale row can never read 7/5 — the record
-refuses to be constructed that way.
+refuses to be constructed that way. The contract page splits the lists on the server for the same reason: the client
+must not decide which row a button applies to. A contract the viewer published is never on their board, and a contract
+that is both published and taken by the viewer cannot exist.
 
 ## Actions
 
-`PanelAction` is the guild, tax, claim and profile intent set: `GUILD_CREATE`, `GUILD_INVITE`, `GUILD_ACCEPT`,
-`GUILD_LEAVE`, `GUILD_KICK`, `GUILD_TRANSFER`, `GUILD_RENAME`, `GUILD_DESCRIBE`, `GUILD_DISBAND`, `TAX_PAY`,
-`TAX_AUTODEBIT_ON`, `TAX_AUTODEBIT_OFF`, `CLAIM_NEW`, `CLAIM_RELEASE`, `CLAIM_TRUST`, `CLAIM_UNTRUST`, `PAY_SEND`.
+`PanelAction` is the guild, tax, claim, profile and contract intent set: `GUILD_CREATE`, `GUILD_INVITE`,
+`GUILD_ACCEPT`, `GUILD_LEAVE`, `GUILD_KICK`, `GUILD_TRANSFER`, `GUILD_RENAME`, `GUILD_DESCRIBE`, `GUILD_DISBAND`,
+`TAX_PAY`, `TAX_AUTODEBIT_ON`, `TAX_AUTODEBIT_OFF`, `CLAIM_NEW`, `CLAIM_RELEASE`, `CLAIM_TRUST`, `CLAIM_UNTRUST`,
+`PAY_SEND`, `QUEST_TAKE`, `QUEST_RELEASE`, `QUEST_CANCEL`, `QUEST_PUBLISH`.
 Each action request carries `menuId`, `revision`, `requestId`, the action, and its target. `CLAIM_RELEASE` names exactly
 `dimension|minX|minZ|maxX|maxZ`. The server checks the current book and page, then rechecks the exact claim bounds,
 ownership, release permission, and arrears. It replies and refreshes the list after the durable delete. The retained
 `PAY_SEND` wire target pins the payee's UUID; its operation ID is random, not derived from the book's request counter.
+`QUEST_TAKE`, `QUEST_RELEASE` and `QUEST_CANCEL` name the contract's title. `QUEST_PUBLISH` names
+`kind|target|escrow|subject|title`, and the server parses it, refuses an `admin` kind, and lets the repository check the
+balance and write the escrow. A title matching more than one contract is refused rather than guessed, because a click
+cannot be undone.
 
 Results arrive on `nusacore:panel_action_result_v1`, separately from the claim result payload, so a guild action can
 never consume the claim screen's pending request. The sentence is rendered from `PanelText`, which is Indonesian and
@@ -65,8 +75,9 @@ than reaching a player as a raw key.
 Rules carried over from the claim screen:
 
 - **No optimistic view.** The page shows the result only after the committed change arrives as a new snapshot.
-- **Paid actions name the price first.** `GUILD_CREATE`, `GUILD_RENAME` and `GUILD_DESCRIBE` show the configured price
-  before the click; with creation not configured the create button is **absent**, not disabled.
+- **Paid actions name the price first.** `GUILD_CREATE`, `GUILD_RENAME`, `GUILD_DESCRIBE` and `QUEST_PUBLISH` show the
+  configured price (or, for a contract, the escrow and the balance before and after it) before the click; with creation
+  not configured the create button is **absent**, not disabled.
 - **Destructive actions ask once.** Release, disband and transfer take a second press. A release confirmation stays
   with the selected claim and is cancelled when the player changes pages.
 - **No new permission nodes.** The panel checks exactly the nodes the commands check; the role decides whether an
@@ -98,11 +109,14 @@ notifies the panel runtime. A late close for an older book does not close the cu
 - No guild treasury, guild tree, GP spending, or referral state — those decisions are still open (GQ-016, GQ-020).
 - No quest acceptance or cycle reset; the engine has no cycle yet (the column exists and is always 1).
 - No admin quest editor in the panel. Quest definitions stay command-created (GQ-005).
+- No contract expiry, shared contract, item reward, or publisher reputation. The Kontrak page shows what the commands
+  already enforce; it adds no rule of its own.
 - The shop is not a page. It stays behind the keeper's right click, by decision.
 
 ## Verification that is still required
 
 `ClaimPanelClickTest` exercises the drawn release and trust buttons at their registered hitboxes, including a compact
 window. `PanelClaimReleaseTest` drives the request through the panel handler and claim service, including duplicate
-requests and a failed commit. A real multiplayer client is still needed to see how the book renders and to check
-LuckPerms and the rest of the two-player checklist.
+requests and a failed commit. `PanelContractsTest` drives publish, take, release and cancel through the panel handler
+against the real SQLite quest repository, and checks the permission refusal. A real multiplayer client is still needed
+to see how the book renders and to check LuckPerms and the rest of the two-player checklist.

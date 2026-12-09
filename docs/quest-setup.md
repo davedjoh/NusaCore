@@ -177,14 +177,27 @@ reward out of their wallet, `/quest board` lists what nobody has taken, and `/qu
 `/quest cancel` move it. Only the taker's actions advance it, and the escrow is paid once, to that taker. The rules and
 the money table are in [`quest-contract.md`](quest-contract.md).
 
+The same board is in `/menu` on the **Kontrak** page, with three tabs. **Papan** lists open contracts with one **Ambil**
+button each. **Kontrakku** lists what the viewer took (progress bar, **Lepas**) and what they published (waiting or
+`diambil <name>`, **Batalkan** with a second click to confirm). **Pasang** is a five-field form — title, kind, subject,
+target, escrow — that shows the balance before and after the escrow, and a publish button that is disabled until the
+wallet and the fields are ready. Each page holds at most eight rows from the server and the client paginates four per
+screen.
+
+The page never decides whether a contract may move. It draws a button only where the server said the viewer holds the
+node, and the four moves re-check permission, ownership, ambiguity and balance inside the quest repository, exactly like
+the commands. A title that matches two contracts is refused rather than guessed, because a click cannot be undone.
+
 ## What this slice does not do
 
 - No quest acceptance, selection, or cycle reset beyond the daily UTC day. Every offered quest counts from the moment
   it exists.
 - No dynamic item budget (GQ-031); item counts are stated directly.
 - No GP spending and no guild tree.
-- No admin editor in `/menu`. Creating and editing stay command-driven; the Quest page is read-only for players.
-- No contract board in `/menu`; `/quest board` and the move commands remain the way to take and release one.
+- No admin editor in `/menu`. Creating and editing administrator quests stay command-driven; the Quest page is
+  read-only for players.
+- Contract publishing is player-only in `/menu`; there is no admin contract editor, and `admin`-counted contracts can
+  only come from the commands.
 
 ## Verification
 
