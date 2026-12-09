@@ -114,6 +114,13 @@ server has something to break and something to read. Replace them before a real 
 `run/` is gitignored, so that file is not part of the repository. Copy the sample above, or the shipped file on the test
 server, when setting up a new one.
 
+## Player contracts
+
+Ordinary players can put a job on the board: `/quest publish <scrip> <kind> <subject|any> <target> <title...>` takes the
+reward out of their wallet, `/quest board` lists what nobody has taken, and `/quest take`, `/quest release` and
+`/quest cancel` move it. Only the taker's actions advance it, and the escrow is paid once, to that taker. The rules and
+the money table are in [`quest-contract.md`](quest-contract.md).
+
 ## What this slice does not do
 
 - No quest acceptance, selection, or cycle reset. Every offered quest counts from the moment it exists, and the cycle

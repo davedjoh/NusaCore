@@ -52,6 +52,14 @@ public record QuestResult(Status status, QuestDefinition quest, long amount, Str
         DELETED(true),
         PROGRESSED(true),
         COMPLETED(true),
+        /** A contract is on the board and the publisher's Scrip is in escrow. */
+        PUBLISHED(true),
+        /** A contract now belongs to the taker. */
+        TAKEN(true),
+        /** A contract went back to the board. */
+        RELEASED(true),
+        /** A contract was cancelled and its escrow refunded. */
+        CANCELLED(true),
         /** The reward was already paid, so the signal changed nothing. */
         ALREADY_REWARDED(false),
         /** Progress was granted to a completed quest that is already rewarded. */
@@ -76,7 +84,19 @@ public record QuestResult(Status status, QuestDefinition quest, long amount, Str
         /** The contributor is below the quest's eligibility threshold (GQ-033). */
         BELOW_THRESHOLD(false),
         /** An administrator grant of 0 or less. */
-        AMOUNT_INVALID(false);
+        AMOUNT_INVALID(false),
+        /** The publisher cannot cover the escrow. */
+        NOT_ENOUGH_SCRIP(false),
+        /** Someone else already holds this contract. */
+        CONTRACT_TAKEN(false),
+        /** A contract that is already finished cannot be released or cancelled. */
+        CONTRACT_DONE(false),
+        /** Only the taker may release a contract. */
+        NOT_TAKER(false),
+        /** Only the publisher may cancel a contract. */
+        NOT_PUBLISHER(false),
+        /** A publisher cannot take the contract they are paying for. */
+        OWN_CONTRACT(false);
 
         private final boolean changed;
 

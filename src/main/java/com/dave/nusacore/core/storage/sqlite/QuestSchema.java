@@ -28,7 +28,7 @@ import java.util.List;
  */
 public final class QuestSchema {
     /** The version this build writes and expects. Bump it only together with a new migration below. */
-    public static final int CURRENT_VERSION = 2;
+    public static final int CURRENT_VERSION = 3;
 
     /** Module name recorded in {@code nusacore_schema}. */
     public static final String MODULE = "quest";
@@ -108,7 +108,15 @@ public final class QuestSchema {
                             + " WHERE delivered_at IS NULL"),
             // Version 2: a daily quest counts in the UTC day as its cycle, so one progress row per day.
             List.of(
-                    "ALTER TABLE quests ADD COLUMN daily INTEGER NOT NULL DEFAULT 0 CHECK (daily IN (0, 1))"));
+                    "ALTER TABLE quests ADD COLUMN daily INTEGER NOT NULL DEFAULT 0 CHECK (daily IN (0, 1))"),
+            // Version 3: a player contract is a quest row with a publisher, an escrow, and at most one taker.
+            List.of(
+                    "ALTER TABLE quests ADD COLUMN publisher_id TEXT"
+                            + " CHECK (publisher_id IS NULL OR length(publisher_id) = 36)",
+                    "ALTER TABLE quests ADD COLUMN escrow_scrip INTEGER NOT NULL DEFAULT 0"
+                            + " CHECK (typeof(escrow_scrip) = 'integer' AND escrow_scrip >= 0)",
+                    "ALTER TABLE quests ADD COLUMN taken_by TEXT CHECK (taken_by IS NULL OR length(taken_by) = 36)",
+                    "CREATE INDEX quests_contract_board ON quests (taken_by) WHERE publisher_id IS NOT NULL"));
 
     private QuestSchema() {
     }

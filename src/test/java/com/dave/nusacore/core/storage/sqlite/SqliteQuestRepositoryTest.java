@@ -304,6 +304,162 @@ class SqliteQuestRepositoryTest {
     }
 
     // ---------------------------------------------------------------------------------------------------------
+    // Player contracts
+    // ---------------------------------------------------------------------------------------------------------
+
+    @Test
+    void aContractTakesTheEscrowAtPublishAndPaysExactlyThatToTheTaker() throws Exception {
+        Path database = temp.resolve("economy.db");
+        SqliteQuestRepository repository = open(database);
+        grant(database, PLAYER, 500);
+
+        assertResult(QuestResult.Status.PUBLISHED,
+                apply(repository, new QuestRequest.Publish(PLAYER, "Escort the cart",
+                        QuestObjectiveKind.BLOCK_BREAK, "minecraft:stone", 4, 200)));
+        assertEquals(300, balance(database, PLAYER), "the reward leaves the publisher when the contract is written");
+        assertEquals(1, ledgerCount(database, "QUEST_ESCROW"));
+
+        assertResult(QuestResult.Status.TAKEN,
+                apply(repository, new QuestRequest.Take(SECOND, "Escort the cart")));
+        assertEquals(QuestResult.Status.COMPLETED, apply(repository,
+                new QuestRequest.Signal(SECOND, QuestObjectiveKind.BLOCK_BREAK, "minecraft:stone", 4)).status());
+
+        assertEquals(200, balance(database, SECOND), "the taker is paid the escrow");
+        assertEquals(300, balance(database, PLAYER), "and the publisher pays nothing more");
+        assertEquals(1, ledgerCount(database, "QUEST_REWARD"));
+    }
+
+    @Test
+    void thePublishersOwnWorkNeverAdvancesTheirContract() throws Exception {
+        Path database = temp.resolve("economy.db");
+        SqliteQuestRepository repository = open(database);
+        grant(database, PLAYER, 500);
+        apply(repository, new QuestRequest.Publish(PLAYER, "Escort the cart", QuestObjectiveKind.BLOCK_BREAK,
+                "minecraft:stone", 4, 200));
+
+        apply(repository, new QuestRequest.Signal(PLAYER, QuestObjectiveKind.BLOCK_BREAK, "minecraft:stone", 4));
+
+        assertEquals(-1, progress(database, contractId(repository), PLAYER), "no progress row for the publisher");
+        assertEquals(300, balance(database, PLAYER));
+    }
+
+    @Test
+    void aContractBelongsToOneTakerOnly() throws Exception {
+        Path database = temp.resolve("economy.db");
+        SqliteQuestRepository repository = open(database);
+        grant(database, PLAYER, 500);
+        apply(repository, new QuestRequest.Publish(PLAYER, "Escort the cart", QuestObjectiveKind.BLOCK_BREAK,
+                "minecraft:stone", 4, 200));
+
+        assertResult(QuestResult.Status.TAKEN,
+                apply(repository, new QuestRequest.Take(SECOND, "Escort the cart")));
+        assertResult(QuestResult.Status.CONTRACT_TAKEN,
+                apply(repository, new QuestRequest.Take(THIRD, "Escort the cart")));
+    }
+
+    @Test
+    void thePublisherCannotTakeTheirOwnContract() throws Exception {
+        Path database = temp.resolve("economy.db");
+        SqliteQuestRepository repository = open(database);
+        grant(database, PLAYER, 500);
+        apply(repository, new QuestRequest.Publish(PLAYER, "Escort the cart", QuestObjectiveKind.BLOCK_BREAK,
+                "minecraft:stone", 4, 200));
+
+        assertResult(QuestResult.Status.OWN_CONTRACT,
+                apply(repository, new QuestRequest.Take(PLAYER, "Escort the cart")));
+        assertTrue(contracts(repository).get(0).open(), "it stays on the board");
+    }
+
+    @Test
+    void aPublishBeyondTheWalletWritesNothing() throws Exception {
+        Path database = temp.resolve("economy.db");
+        SqliteQuestRepository repository = open(database);
+        grant(database, PLAYER, 50);
+
+        assertResult(QuestResult.Status.NOT_ENOUGH_SCRIP,
+                apply(repository, new QuestRequest.Publish(PLAYER, "Escort the cart",
+                        QuestObjectiveKind.BLOCK_BREAK, "minecraft:stone", 4, 200)));
+
+        assertTrue(contracts(repository).isEmpty(), "no contract was written");
+        assertEquals(50, balance(database, PLAYER), "and nothing was charged");
+        assertEquals(0, ledgerCount(database, "QUEST_ESCROW"));
+    }
+
+    @Test
+    void releasingPutsTheContractBackOnTheBoard() throws Exception {
+        Path database = temp.resolve("economy.db");
+        SqliteQuestRepository repository = open(database);
+        grant(database, PLAYER, 500);
+        apply(repository, new QuestRequest.Publish(PLAYER, "Escort the cart", QuestObjectiveKind.BLOCK_BREAK,
+                "minecraft:stone", 4, 200));
+        apply(repository, new QuestRequest.Take(SECOND, "Escort the cart"));
+
+        assertResult(QuestResult.Status.RELEASED,
+                apply(repository, new QuestRequest.Release(SECOND, "Escort the cart")));
+
+        assertTrue(contracts(repository).get(0).open());
+        assertResult(QuestResult.Status.TAKEN,
+                apply(repository, new QuestRequest.Take(THIRD, "Escort the cart")));
+        assertTrue(contracts(repository).get(0).taken(), "someone else may take it now");
+    }
+
+    @Test
+    void cancellingRefundsThePublisherAndClosesTheContract() throws Exception {
+        Path database = temp.resolve("economy.db");
+        SqliteQuestRepository repository = open(database);
+        grant(database, PLAYER, 500);
+        apply(repository, new QuestRequest.Publish(PLAYER, "Escort the cart", QuestObjectiveKind.BLOCK_BREAK,
+                "minecraft:stone", 4, 200));
+
+        assertResult(QuestResult.Status.CANCELLED,
+                apply(repository, new QuestRequest.Cancel(PLAYER, "Escort the cart")));
+
+        assertEquals(500, balance(database, PLAYER), "the escrow came back");
+        assertTrue(contracts(repository).isEmpty(), "a cancelled contract is gone, not left on the board");
+        assertEquals(1, ledgerCount(database, "QUEST_ESCROW_REFUND"));
+    }
+
+    @Test
+    void aFinishedContractCannotBeCancelled() throws Exception {
+        Path database = temp.resolve("economy.db");
+        SqliteQuestRepository repository = open(database);
+        grant(database, PLAYER, 500);
+        apply(repository, new QuestRequest.Publish(PLAYER, "Escort the cart", QuestObjectiveKind.BLOCK_BREAK,
+                "minecraft:stone", 4, 200));
+        apply(repository, new QuestRequest.Take(SECOND, "Escort the cart"));
+        apply(repository, new QuestRequest.Signal(SECOND, QuestObjectiveKind.BLOCK_BREAK, "minecraft:stone", 4));
+
+        assertResult(QuestResult.Status.CONTRACT_DONE,
+                apply(repository, new QuestRequest.Cancel(PLAYER, "Escort the cart")));
+
+        assertEquals(300, balance(database, PLAYER), "the money already belongs to the taker");
+        assertEquals(200, balance(database, SECOND));
+    }
+
+    @Test
+    void aContractIsNotOfferedAsAnAdministratorQuest() throws Exception {
+        Path database = temp.resolve("economy.db");
+        SqliteQuestRepository repository = open(database);
+        grant(database, PLAYER, 500);
+        apply(repository, new QuestRequest.Publish(PLAYER, "Escort the cart", QuestObjectiveKind.BLOCK_BREAK,
+                "minecraft:stone", 4, 200));
+
+        QuestRepository.QuestSnapshot snapshot = repository.loadAll().join().valueOrNull();
+        assertTrue(snapshot.state().definitions().isEmpty(), "the quest list holds administrator quests only");
+        assertEquals(1, snapshot.state().contracts().size());
+        assertEquals(200, snapshot.state().contracts().get(0).escrow());
+        assertEquals(PLAYER, snapshot.state().contracts().get(0).publisherId());
+    }
+
+    private static List<QuestDefinition> contracts(SqliteQuestRepository repository) {
+        return repository.loadAll().join().valueOrNull().state().contracts();
+    }
+
+    private static UUID contractId(SqliteQuestRepository repository) {
+        return contracts(repository).get(0).id();
+    }
+
+    // ---------------------------------------------------------------------------------------------------------
 
     private SqliteQuestRepository open(Path database) throws SQLException {
         SqliteQuestRepository repository =

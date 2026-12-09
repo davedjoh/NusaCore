@@ -49,7 +49,23 @@ public final class QuestText {
             case NOT_A_MEMBER -> MessageText.component(Messages.QUEST_NOT_A_MEMBER);
             case BELOW_THRESHOLD -> MessageText.component(Messages.QUEST_BELOW_THRESHOLD);
             case AMOUNT_INVALID -> MessageText.component(Messages.QUEST_AMOUNT_INVALID);
+            case PUBLISHED -> MessageText.component(Messages.QUEST_CONTRACT_PUBLISHED, title, result.amount());
+            case TAKEN -> MessageText.component(Messages.QUEST_CONTRACT_TAKEN, title);
+            case RELEASED -> MessageText.component(Messages.QUEST_CONTRACT_RELEASED, title);
+            case CANCELLED -> MessageText.component(Messages.QUEST_CONTRACT_CANCELLED, title);
+            case NOT_ENOUGH_SCRIP -> MessageText.component(Messages.QUEST_NOT_ENOUGH_SCRIP, result.amount());
+            case CONTRACT_TAKEN -> MessageText.component(Messages.QUEST_CONTRACT_TAKEN_ALREADY, title);
+            case CONTRACT_DONE -> MessageText.component(Messages.QUEST_CONTRACT_DONE, title);
+            case NOT_TAKER -> MessageText.component(Messages.QUEST_CONTRACT_NOT_TAKER);
+            case NOT_PUBLISHER -> MessageText.component(Messages.QUEST_CONTRACT_NOT_PUBLISHER);
+            case OWN_CONTRACT -> MessageText.component(Messages.QUEST_CONTRACT_OWN);
         };
+    }
+
+    /** One line on the board: what the job asks and what it pays. */
+    public static Component boardEntry(QuestDefinition definition) {
+        return Messages.questBoardEntry(definition.title(), objectiveSummary(definition.objective()),
+                definition.target(), definition.escrow());
     }
 
     /** One line describing a definition in a list. */

@@ -158,6 +158,18 @@ public final class Messages {
     public static final String QUEST_NOT_A_MEMBER = "nusacore.quest.not_a_member";
     public static final String QUEST_BELOW_THRESHOLD = "nusacore.quest.below_threshold";
     public static final String QUEST_AMOUNT_INVALID = "nusacore.quest.amount.invalid";
+    public static final String QUEST_CONTRACT_PUBLISHED = "nusacore.quest.contract.published";
+    public static final String QUEST_CONTRACT_TAKEN = "nusacore.quest.contract.taken";
+    public static final String QUEST_CONTRACT_RELEASED = "nusacore.quest.contract.released";
+    public static final String QUEST_CONTRACT_CANCELLED = "nusacore.quest.contract.cancelled";
+    public static final String QUEST_CONTRACT_TAKEN_ALREADY = "nusacore.quest.contract.taken_already";
+    public static final String QUEST_CONTRACT_DONE = "nusacore.quest.contract.done";
+    public static final String QUEST_CONTRACT_NOT_TAKER = "nusacore.quest.contract.not_taker";
+    public static final String QUEST_CONTRACT_NOT_PUBLISHER = "nusacore.quest.contract.not_publisher";
+    public static final String QUEST_CONTRACT_OWN = "nusacore.quest.contract.own";
+    public static final String QUEST_NOT_ENOUGH_SCRIP = "nusacore.quest.scrip.short";
+    public static final String QUEST_BOARD_EMPTY = "nusacore.quest.board.empty";
+    public static final String QUEST_BOARD_ENTRY = "nusacore.quest.board.entry";
 
     // --- Identity (NusaID) ----------------------------------------------------
     public static final String IDENTITY_OWN = "nusacore.identity.own";
@@ -508,6 +520,11 @@ public final class Messages {
     /** A quest list entry: title, objective, target, and scope. */
     public static Component questListEntry(String title, String objective, long target, String scope) {
         return MessageText.component(QUEST_LIST_ENTRY, title, objective, target, scope);
+    }
+
+    /** One line on the contract board: title, objective, target, and the escrow it pays. */
+    public static Component questBoardEntry(String title, String objective, long target, long escrow) {
+        return MessageText.component(QUEST_BOARD_ENTRY, title, objective, target, escrow);
     }
 
     /** A quest's about page header. */

@@ -251,7 +251,7 @@ public final class SqliteQuestRepository implements QuestRepository {
                 ResultSet rows = statement.executeQuery(
                         "SELECT id, scope, title, objective_kind, objective_subject, target, reward_points,"
                                 + " reward_scrip, reward_items, share_items, min_contribution, active, daily,"
-                                + " created_at FROM quests")) {
+                                + " created_at, publisher_id, escrow_scrip, taken_by FROM quests")) {
             while (rows.next()) {
                 String id = rows.getString(1);
                 try {
@@ -266,7 +266,10 @@ public final class SqliteQuestRepository implements QuestRepository {
                             rows.getLong(11),
                             rows.getInt(12) != 0,
                             rows.getInt(13) != 0,
-                            Instant.parse(rows.getString(14))));
+                            Instant.parse(rows.getString(14)),
+                            uuidOrNull(rows.getString(15)),
+                            rows.getLong(16),
+                            uuidOrNull(rows.getString(17))));
                 } catch (RuntimeException invalid) {
                     unreadable.add("quest row " + id + ": " + invalid.getMessage());
                 }
@@ -353,6 +356,10 @@ public final class SqliteQuestRepository implements QuestRepository {
         return text == null ? null : Instant.parse(text);
     }
 
+    private static UUID uuidOrNull(String text) {
+        return text == null ? null : UUID.fromString(text);
+    }
+
     private StorageResult<List<PendingItem>> pendingItemsNow(UUID player) throws SQLException {
         List<PendingItem> items = new ArrayList<>();
         try (Connection connection = source.getConnection();
@@ -411,6 +418,10 @@ public final class SqliteQuestRepository implements QuestRepository {
                     case QuestRequest.Delete delete -> deleteNow(connection, state, delete);
                     case QuestRequest.Signal signal -> signalNow(connection, state, signal, now, recipients, credits);
                     case QuestRequest.Grant grant -> grantNow(connection, state, grant, now, recipients, credits);
+                    case QuestRequest.Publish publish -> publishNow(connection, publish, now, credits);
+                    case QuestRequest.Take take -> takeNow(connection, state, take);
+                    case QuestRequest.Release release -> releaseNow(connection, state, release, now);
+                    case QuestRequest.Cancel cancel -> cancelNow(connection, state, cancel, now, credits);
                 };
 
                 Loaded after = readState(connection);
@@ -432,17 +443,30 @@ public final class SqliteQuestRepository implements QuestRepository {
         } catch (IllegalArgumentException invalid) {
             return QuestResult.of(QuestResult.Status.REWARD_INVALID, invalid.getMessage());
         }
+        writeDefinition(connection, definition);
+        return QuestResult.quest(QuestResult.Status.DEFINED, definition);
+    }
+
+    /**
+     * Writes one definition, inserting it or replacing the stored copy of the same id.
+     *
+     * <p>Shared by an administrator's quest and a player's contract because they are one row shape: a contract is a
+     * personal quest with a publisher, an escrow, and a taker.
+     */
+    private static void writeDefinition(Connection connection, QuestDefinition definition) throws SQLException {
         try (PreparedStatement statement = connection.prepareStatement(
                 "INSERT INTO quests (id, scope, title, objective_kind, objective_subject, target, reward_points,"
-                        + " reward_scrip, reward_items, share_items, min_contribution, active, daily, created_at)"
-                        + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                        + " reward_scrip, reward_items, share_items, min_contribution, active, daily, created_at,"
+                        + " publisher_id, escrow_scrip, taken_by)"
+                        + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
                         + " ON CONFLICT(id) DO UPDATE SET scope = excluded.scope, title = excluded.title,"
                         + " objective_kind = excluded.objective_kind,"
                         + " objective_subject = excluded.objective_subject, target = excluded.target,"
                         + " reward_points = excluded.reward_points, reward_scrip = excluded.reward_scrip,"
                         + " reward_items = excluded.reward_items, share_items = excluded.share_items,"
                         + " min_contribution = excluded.min_contribution, active = excluded.active,"
-                        + " daily = excluded.daily")) {
+                        + " daily = excluded.daily, publisher_id = excluded.publisher_id,"
+                        + " escrow_scrip = excluded.escrow_scrip, taken_by = excluded.taken_by")) {
             statement.setString(1, definition.id().toString());
             statement.setString(2, definition.scope().name());
             statement.setString(3, definition.title());
@@ -457,9 +481,11 @@ public final class SqliteQuestRepository implements QuestRepository {
             statement.setInt(12, definition.active() ? 1 : 0);
             statement.setInt(13, definition.daily() ? 1 : 0);
             statement.setString(14, definition.createdAt().toString());
+            statement.setString(15, definition.publisherId() == null ? null : definition.publisherId().toString());
+            statement.setLong(16, definition.escrow());
+            statement.setString(17, definition.takenBy() == null ? null : definition.takenBy().toString());
             statement.executeUpdate();
         }
-        return QuestResult.quest(QuestResult.Status.DEFINED, definition);
     }
 
     private static QuestResult deleteNow(Connection connection, QuestState state, QuestRequest.Delete delete)
@@ -474,10 +500,133 @@ public final class SqliteQuestRepository implements QuestRepository {
         return QuestResult.of(QuestResult.Status.DELETED);
     }
 
+    // ---------------------------------------------------------------------------------------------------------
+    // Player contracts
+    // ---------------------------------------------------------------------------------------------------------
+
+    /**
+     * Writes a contract and takes the escrow out of the publisher's wallet, in one transaction.
+     *
+     * <p>The charge happens before the row is written, and both are rolled back together: a publish that cannot be
+     * stored cannot leave the publisher poorer, and one that is stored has already been paid for.
+     */
+    private static QuestResult publishNow(Connection connection, QuestRequest.Publish publish, Instant now,
+            List<CommittedBalance> debits) throws SQLException {
+        long balance = wallet(connection, publish.publisherId());
+        if (balance < publish.escrow()) {
+            return QuestResult.of(QuestResult.Status.NOT_ENOUGH_SCRIP, publish.escrow());
+        }
+        QuestDefinition definition;
+        try {
+            definition = QuestDefinition.contract(UUID.randomUUID(), publish.publisherId(), publish.title(),
+                    new QuestObjective(publish.kind(), publish.subject()), publish.target(), publish.escrow(), now);
+            QuestRules.validate(definition);
+        } catch (IllegalArgumentException invalid) {
+            return QuestResult.of(QuestResult.Status.REWARD_INVALID, invalid.getMessage());
+        }
+        chargeScrip(connection, publish.publisherId(), publish.escrow(),
+                QuestRules.escrowOperationId(definition.id(), publish.publisherId()), definition.id(), now,
+                debits);
+        writeDefinition(connection, definition);
+        return QuestResult.quest(QuestResult.Status.PUBLISHED, definition, definition.escrow());
+    }
+
+    /**
+     * Puts a contract in one player's hands.
+     *
+     * <p>The update carries the condition that the row is still untaken, so two players racing reach the database in
+     * some order and exactly one of them changes a row. The loser is told the contract is already taken.
+     */
+    private static QuestResult takeNow(Connection connection, QuestState state, QuestRequest.Take take)
+            throws SQLException {
+        QuestDefinition open = contractNamed(state, take.title(), QuestDefinition::open);
+        if (open == null) {
+            QuestDefinition known = contractNamed(state, take.title(), definition -> true);
+            return QuestResult.of(known == null ? QuestResult.Status.UNKNOWN_QUEST
+                    : QuestResult.Status.CONTRACT_TAKEN, take.title());
+        }
+        if (take.takerId().equals(open.publisherId())) {
+            return QuestResult.of(QuestResult.Status.OWN_CONTRACT);
+        }
+        try (PreparedStatement statement = connection.prepareStatement(
+                "UPDATE quests SET taken_by = ? WHERE id = ? AND taken_by IS NULL")) {
+            statement.setString(1, take.takerId().toString());
+            statement.setString(2, open.id().toString());
+            if (statement.executeUpdate() == 0) {
+                return QuestResult.of(QuestResult.Status.CONTRACT_TAKEN);
+            }
+        }
+        return QuestResult.quest(QuestResult.Status.TAKEN, open.withTakenBy(take.takerId()));
+    }
+
+    /** Returns a held contract to the board, unless the taker already finished it. */
+    private static QuestResult releaseNow(Connection connection, QuestState state, QuestRequest.Release release,
+            Instant now) throws SQLException {
+        QuestDefinition held = contractNamed(state, release.title(),
+                definition -> release.takerId().equals(definition.takenBy()));
+        if (held == null) {
+            return QuestResult.of(QuestResult.Status.UNKNOWN_QUEST);
+        }
+        int cycle = held.cycleAt(now);
+        if (readProgress(connection, held.id(), release.takerId(), cycle).complete()) {
+            return QuestResult.of(QuestResult.Status.CONTRACT_DONE);
+        }
+        try (PreparedStatement statement = connection.prepareStatement(
+                "UPDATE quests SET taken_by = NULL WHERE id = ? AND taken_by = ?")) {
+            statement.setString(1, held.id().toString());
+            statement.setString(2, release.takerId().toString());
+            if (statement.executeUpdate() == 0) {
+                return QuestResult.of(QuestResult.Status.UNKNOWN_QUEST);
+            }
+        }
+        return QuestResult.quest(QuestResult.Status.RELEASED, held.withTakenBy(null));
+    }
+
+    /**
+     * Cancels a contract and refunds the publisher.
+     *
+     * <p>A finished contract is refused: the escrow already belongs to the taker. An unfinished one may be cancelled
+     * even while someone holds it, because the money is still the publisher's.
+     */
+    private static QuestResult cancelNow(Connection connection, QuestState state, QuestRequest.Cancel cancel,
+            Instant now, List<CommittedBalance> credits) throws SQLException {
+        QuestDefinition own = contractNamed(state, cancel.title(),
+                definition -> cancel.publisherId().equals(definition.publisherId()));
+        if (own == null) {
+            return QuestResult.of(contractNamed(state, cancel.title(), definition -> true) == null
+                    ? QuestResult.Status.UNKNOWN_QUEST : QuestResult.Status.NOT_PUBLISHER);
+        }
+        if (own.takenBy() != null
+                && readProgress(connection, own.id(), own.takenBy(), own.cycleAt(now)).complete()) {
+            return QuestResult.of(QuestResult.Status.CONTRACT_DONE);
+        }
+        creditScrip(connection, cancel.publisherId(), own.escrow(), QuestRules.refundOperationId(own.id()),
+                own.id(), now, credits, CurrencyReason.QUEST_ESCROW_REFUND);
+        try (PreparedStatement statement = connection.prepareStatement("DELETE FROM quests WHERE id = ?")) {
+            statement.setString(1, own.id().toString());
+            statement.executeUpdate();
+        }
+        return QuestResult.quest(QuestResult.Status.CANCELLED, own);
+    }
+
+    /** The contract with this title that the filter accepts, oldest first. Titles are matched ignoring case. */
+    private static QuestDefinition contractNamed(QuestState state, String title,
+            java.util.function.Predicate<QuestDefinition> filter) {
+        String wanted = title == null ? "" : title.trim();
+        for (QuestDefinition definition : state.contracts()) {
+            if (filter.test(definition) && definition.title().equalsIgnoreCase(wanted)) {
+                return definition;
+            }
+        }
+        return null;
+    }
+
     private QuestResult signalNow(Connection connection, QuestState state, QuestRequest.Signal signal, Instant now,
             List<UUID> recipients, List<CommittedBalance> credits) throws SQLException {
         List<QuestDefinition> matches = state.matching(signal.kind(), signal.subject());
-        if (matches.isEmpty()) {
+        List<QuestDefinition> contractMatches = state.matchingContracts(signal.kind(), signal.subject(),
+                signal.playerId());
+        if (matches.isEmpty() && contractMatches.isEmpty()) {
             return QuestResult.of(QuestResult.Status.NO_MATCH);
         }
         UUID guildId = guildOf(connection, signal.playerId());
@@ -500,6 +649,15 @@ public final class SqliteQuestRepository implements QuestRepository {
                 // GQ-010 lets one activity advance a personal and a guild quest. The caller reports one answer, so a
                 // completion must not be hidden by a later quest that merely progressed.
                 completed = last;
+            }
+        }
+        for (QuestDefinition contract : contractMatches) {
+            // A contract counts only for the player holding it, and its progress belongs to that player alone.
+            QuestResult applied = advanceAndMaybeReward(connection, contract, signal.playerId(), signal.playerId(),
+                    signal.amount(), now, recipients, credits);
+            last = applied;
+            if (applied.status() == QuestResult.Status.COMPLETED && completed == null) {
+                completed = applied;
             }
         }
         return completed != null ? completed : last;
@@ -742,6 +900,11 @@ public final class SqliteQuestRepository implements QuestRepository {
 
     private static void creditScrip(Connection connection, UUID player, long amount, UUID operationId, UUID questId,
             Instant now, List<CommittedBalance> credits) throws SQLException {
+        creditScrip(connection, player, amount, operationId, questId, now, credits, CurrencyReason.QUEST_REWARD);
+    }
+
+    private static void creditScrip(Connection connection, UUID player, long amount, UUID operationId, UUID questId,
+            Instant now, List<CommittedBalance> credits, CurrencyReason reason) throws SQLException {
         if (amount == 0) {
             return;
         }
@@ -751,9 +914,34 @@ public final class SqliteQuestRepository implements QuestRepository {
         long before = wallet(connection, player);
         long after = Math.addExact(before, amount);
         writeWallet(connection, player, after);
-        long ledgerId = writeLedger(connection, operationId, player, amount, before, after, CurrencyReason.QUEST_REWARD,
+        long ledgerId = writeLedger(connection, operationId, player, amount, before, after, reason,
                 questId.toString(), now);
         credits.add(new CommittedBalance(player, after, ledgerId));
+    }
+
+    /**
+     * Takes Scrip out of a wallet for a contract escrow.
+     *
+     * <p>The caller has already checked the balance inside this transaction, so a failure here is arithmetic, not a
+     * refusal, and it rolls the whole publish back.
+     */
+    private static void chargeScrip(Connection connection, UUID player, long amount, UUID operationId, UUID questId,
+            Instant now, List<CommittedBalance> debits) throws SQLException {
+        if (amount == 0) {
+            return;
+        }
+        if (ledgerHas(connection, operationId)) {
+            return;
+        }
+        long before = wallet(connection, player);
+        long after = Math.subtractExact(before, amount);
+        if (after < 0) {
+            throw new SQLException("contract escrow exceeds the wallet balance");
+        }
+        writeWallet(connection, player, after);
+        long ledgerId = writeLedger(connection, operationId, player, -amount, before, after,
+                CurrencyReason.QUEST_ESCROW, questId.toString(), now);
+        debits.add(new CommittedBalance(player, after, ledgerId));
     }
 
     private static boolean ledgerHas(Connection connection, UUID operationId) throws SQLException {

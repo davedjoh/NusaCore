@@ -105,7 +105,12 @@ public final class QuestCommands {
                                 .suggests(Suggestions.questTitles(quests))
                                 .executes(context -> delete(context,
                                         StringArgumentType.getString(context, "title")))))
-                .then(grantNode());
+                .then(grantNode())
+                .then(publishNode())
+                .then(literal("board").executes(this::board))
+                .then(contractMoveNode("take", PermissionNodes.QUEST_TAKE))
+                .then(contractMoveNode("release", PermissionNodes.QUEST_TAKE))
+                .then(contractMoveNode("cancel", PermissionNodes.QUEST_CANCEL));
     }
 
     /**
@@ -205,6 +210,50 @@ public final class QuestCommands {
                                                 StringArgumentType.getString(context, "player"),
                                                 IntegerArgumentType.getInteger(context, "amount"),
                                                 StringArgumentType.getString(context, "title"))))));
+    }
+
+    /**
+     * {@code /quest publish <scrip> <kind> any <target> <title...>} and
+     * {@code /quest publish <scrip> <kind> <subject> <target> <title...>}.
+     *
+     * <p>The shape mirrors {@code /quest create}, including the literal {@code any}, so the two ways of asking for work
+     * read the same. The difference is the first argument: a contract's price is the publisher's money, not a config
+     * value, so it is typed before anything else.
+     */
+    private LiteralArgumentBuilder<CommandSourceStack> publishNode() {
+        return literal("publish")
+                .then(longArg("scrip")
+                        .then(word("kind")
+                                .suggests(Suggestions.enumNames(QuestObjectiveKind.class))
+                                .then(literal(ANY_SUBJECT).then(publishTail(context -> "")))
+                                .then(RequiredArgumentBuilder
+                                        .<CommandSourceStack, ResourceLocation>argument("subject",
+                                                ResourceLocationArgument.id())
+                                        .suggests(objectiveSubjects())
+                                        .then(publishTail(context -> ResourceLocationArgument
+                                                .getId(context, "subject").toString())))));
+    }
+
+    private RequiredArgumentBuilder<CommandSourceStack, Integer> publishTail(
+            Function<CommandContext<CommandSourceStack>, String> subjectOf) {
+        return integer("target").then(text("title", context -> publish(context, subjectOf.apply(context))));
+    }
+
+    /** One of the three moves a contract allows: take it, release it, or cancel it. */
+    private LiteralArgumentBuilder<CommandSourceStack> contractMoveNode(String name, String permission) {
+        return literal(name).then(text("title")
+                .suggests(contractTitles())
+                .executes(context -> contractMove(context, name, permission,
+                        StringArgumentType.getString(context, "title"))));
+    }
+
+    /** The titles a move may name, from the cached board. */
+    private SuggestionProvider<CommandSourceStack> contractTitles() {
+        return Suggestions.of(() -> {
+            QuestService service = quests.get();
+            if (service == null) return List.of();
+            return service.contracts().stream().map(QuestDefinition::title).distinct().toList();
+        });
     }
 
     // ---------------------------------------------------------------------------------------------------------
@@ -385,6 +434,78 @@ public final class QuestCommands {
                             .whenComplete((result, applyFailure) ->
                                     deliver(source, () -> report(source, result, applyFailure)));
                 }));
+        return Command.SINGLE_SUCCESS;
+    }
+
+    /**
+     * Publishes a contract: the reward leaves the publisher's wallet in the same transaction that writes the row.
+     */
+    private int publish(CommandContext<CommandSourceStack> context, String subject) {
+        CommandSourceStack source = context.getSource();
+        if (!require(source, PermissionNodes.QUEST_PUBLISH)) return 0;
+        QuestService service = quests.get();
+        if (!ready(service, source)) return 0;
+        UUID actor = playerIdOf.apply(source);
+        if (actor == null) {
+            source.sendFailure(Messages.playersOnly());
+            return 0;
+        }
+        QuestObjectiveKind kind;
+        try {
+            kind = QuestObjectiveKind.valueOf(
+                    StringArgumentType.getString(context, "kind").trim().toUpperCase(java.util.Locale.ROOT));
+        } catch (IllegalArgumentException invalid) {
+            source.sendFailure(MessageText.component(Messages.QUEST_SUBJECT_INVALID,
+                    StringArgumentType.getString(context, "kind")));
+            return Command.SINGLE_SUCCESS;
+        }
+        QuestRequest request;
+        try {
+            request = new QuestRequest.Publish(actor, StringArgumentType.getString(context, "title"), kind, subject,
+                    IntegerArgumentType.getInteger(context, "target"),
+                    LongArgumentType.getLong(context, "scrip"));
+        } catch (IllegalArgumentException invalid) {
+            source.sendFailure(MessageText.component(Messages.QUEST_REWARD_INVALID, invalid.getMessage()));
+            return Command.SINGLE_SUCCESS;
+        }
+        service.apply(request).whenComplete((result, failure) -> deliver(source, () -> report(source, result, failure)));
+        return Command.SINGLE_SUCCESS;
+    }
+
+    /** Lists the contracts nobody has taken yet. */
+    private int board(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        if (!require(source, PermissionNodes.QUEST_TAKE)) return 0;
+        QuestService service = quests.get();
+        if (!ready(service, source)) return 0;
+        List<QuestDefinition> open = service.contracts().stream().filter(QuestDefinition::open).toList();
+        if (open.isEmpty()) {
+            source.sendSuccess(() -> MessageText.component(Messages.QUEST_BOARD_EMPTY), false);
+            return Command.SINGLE_SUCCESS;
+        }
+        for (QuestDefinition contract : open) {
+            source.sendSuccess(() -> QuestText.boardEntry(contract), false);
+        }
+        return Command.SINGLE_SUCCESS;
+    }
+
+    /** Take, release, or cancel: the same shape, with the permission and the request chosen by the subcommand. */
+    private int contractMove(CommandContext<CommandSourceStack> context, String move, String permission, String title) {
+        CommandSourceStack source = context.getSource();
+        if (!require(source, permission)) return 0;
+        QuestService service = quests.get();
+        if (!ready(service, source)) return 0;
+        UUID actor = playerIdOf.apply(source);
+        if (actor == null) {
+            source.sendFailure(Messages.playersOnly());
+            return 0;
+        }
+        QuestRequest request = switch (move) {
+            case "take" -> new QuestRequest.Take(actor, title);
+            case "release" -> new QuestRequest.Release(actor, title);
+            default -> new QuestRequest.Cancel(actor, title);
+        };
+        service.apply(request).whenComplete((result, failure) -> deliver(source, () -> report(source, result, failure)));
         return Command.SINGLE_SUCCESS;
     }
 

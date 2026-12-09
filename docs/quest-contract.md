@@ -71,6 +71,21 @@ Contracts live in the same quest tables as administrator quests, with three extr
 row is incomplete, and `COMPLETED` once the progress row completes. The escrow and the wallet movements commit in one
 transaction, because both live in the economy database.
 
+## Status
+
+Implemented. The commands above exist under `/quest`, the row lives in the shared quest table (schema version 3), and
+every rule in this file is enforced inside the wallet transaction. All three nodes are default-deny, so a server that
+wants player contracts has to grant them:
+
+```
+lp group default permission set nusacore.quest.publish true
+lp group default permission set nusacore.quest.take true
+lp group default permission set nusacore.quest.cancel true
+```
+
+`/quest board` lists only the contracts nobody has taken. A contract that is taken, finished, or cancelled disappears
+from that list; a finished one stays in the database so its payout can still be read.
+
 ## Not implemented
 
 - Contract expiry. A contract stays on the board until a player takes it, or the publisher cancels it.

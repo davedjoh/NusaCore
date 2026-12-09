@@ -4,6 +4,10 @@ package com.dave.nusacore.core.currency;
 public enum CurrencyReason {
     ADMIN_GRANT,
     QUEST_REWARD,
+    /** Scrip a publisher puts into escrow for a player contract. A sink until the contract completes. */
+    QUEST_ESCROW,
+    /** Escrow returned to the publisher when their contract is cancelled. */
+    QUEST_ESCROW_REFUND,
     REFERRAL_REWARD,
     TAX_CLAIM,
     TAX_GUILD,

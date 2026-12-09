@@ -142,6 +142,21 @@ public final class QuestRules {
         return UUID.nameUUIDFromBytes(seed.getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
 
+    /** The ledger operation id for the escrow a publisher pays when a contract is written. */
+    public static UUID escrowOperationId(UUID contractId, UUID publisher) {
+        Objects.requireNonNull(contractId, "contractId");
+        Objects.requireNonNull(publisher, "publisher");
+        String seed = "nusacore-contract-escrow:" + contractId + ":" + publisher;
+        return UUID.nameUUIDFromBytes(seed.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    /** The ledger operation id for returning a cancelled contract's escrow. */
+    public static UUID refundOperationId(UUID contractId) {
+        Objects.requireNonNull(contractId, "contractId");
+        String seed = "nusacore-contract-refund:" + contractId;
+        return UUID.nameUUIDFromBytes(seed.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
     /**
      * Validates a draft before it is stored.
      *

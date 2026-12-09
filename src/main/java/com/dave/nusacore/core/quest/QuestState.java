@@ -56,10 +56,22 @@ public final class QuestState {
         return new QuestState(byId, byOwner, playerPoints, guildPoints, contributions);
     }
 
-    /** Every definition, sorted by title. */
+    /** Every definition, sorted by title. Contracts are listed by {@link #contracts()} instead. */
     public List<QuestDefinition> definitions() {
         return definitions.values().stream()
+                .filter(definition -> !definition.contract())
                 .sorted((first, second) -> first.title().compareToIgnoreCase(second.title()))
+                .toList();
+    }
+
+    /** Every player contract, oldest first; the board reads this and skips the ones already taken. */
+    public List<QuestDefinition> contracts() {
+        return definitions.values().stream()
+                .filter(QuestDefinition::contract)
+                .sorted((first, second) -> {
+                    int byCreated = first.createdAt().compareTo(second.createdAt());
+                    return byCreated != 0 ? byCreated : first.title().compareToIgnoreCase(second.title());
+                })
                 .toList();
     }
 
@@ -114,6 +126,23 @@ public final class QuestState {
     public List<QuestDefinition> matching(QuestObjectiveKind kind, String subject) {
         return definitions.values().stream()
                 .filter(QuestDefinition::active)
+                .filter(definition -> !definition.contract())
+                .filter(definition -> definition.objective().matches(kind, subject))
+                .sorted((first, second) -> first.id().compareTo(second.id()))
+                .toList();
+    }
+
+    /**
+     * The contracts one player currently holds whose objective counts this activity.
+     *
+     * <p>Only the taker's own actions count. A contract on the board belongs to nobody, and the publisher's work never
+     * advances the job they are paying for.
+     */
+    public List<QuestDefinition> matchingContracts(QuestObjectiveKind kind, String subject, UUID taker) {
+        Objects.requireNonNull(taker, "taker");
+        return definitions.values().stream()
+                .filter(QuestDefinition::active)
+                .filter(definition -> definition.taken() && taker.equals(definition.takenBy()))
                 .filter(definition -> definition.objective().matches(kind, subject))
                 .sorted((first, second) -> first.id().compareTo(second.id()))
                 .toList();

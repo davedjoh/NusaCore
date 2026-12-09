@@ -118,6 +118,11 @@ public final class QuestService {
         return ready() ? state.definition(id) : Optional.empty();
     }
 
+    /** Every player contract, oldest first; callers skip the ones already taken. */
+    public List<QuestDefinition> contracts() {
+        return ready() ? state.contracts() : List.of();
+    }
+
     /** One owner's progress on one quest, from the cache only. */
     public QuestProgress progress(UUID questId, UUID ownerId) {
         return progress(questId, ownerId, 1);
