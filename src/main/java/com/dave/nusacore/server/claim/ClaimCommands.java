@@ -250,7 +250,7 @@ public final class ClaimCommands {
         int secondZ = IntegerArgumentType.getInteger(context, "z2");
         ClaimKey key;
         try {
-            key = new ClaimKey(actor.key().dimension(), firstX, firstZ, secondX, secondZ);
+            key = ClaimKey.between(actor.key().dimension(), firstX, firstZ, secondX, secondZ);
         } catch (IllegalArgumentException invalid) {
             source.sendFailure(MessageText.component(Messages.CLAIM_AREA_INVALID));
             return Command.SINGLE_SUCCESS;

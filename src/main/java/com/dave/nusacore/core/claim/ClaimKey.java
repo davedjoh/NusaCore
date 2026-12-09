@@ -41,6 +41,17 @@ public record ClaimKey(String dimension, int minX, int minZ, int maxX, int maxZ)
         return new ClaimKey(dimension, x, z, x, z);
     }
 
+    /**
+     * The rectangle through two corners given in any order, the way a player clicks them.
+     *
+     * <p>The constructor stays strict about {@code max >= min}; this factory is the one place that turns a pair of
+     * clicked corners into that shape, so a player who starts in the north-west and ends in the south-east gets the
+     * same plot as one who clicks the other way round.
+     */
+    public static ClaimKey between(String dimension, int x1, int z1, int x2, int z2) {
+        return new ClaimKey(dimension, Math.min(x1, x2), Math.min(z1, z2), Math.max(x1, x2), Math.max(z1, z2));
+    }
+
     /** The exact rectangle of one vanilla chunk, for callers that only ever think in chunks. */
     public static ClaimKey fromChunk(String dimension, int chunkX, int chunkZ) {
         int x = Math.multiplyExact(chunkX, 16);

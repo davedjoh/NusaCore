@@ -75,7 +75,8 @@ The `/menu` Klaim page is the normal way in: **+ Tambah klaim** hands the player
 The wand is the two-corner selection that the command line cannot express:
 
 1. Right-click a block: that is corner 1. The corner is stored on the wand, so it survives a relog.
-2. Right-click another block: that is corner 2. The rectangle is created, charged, and the wand breaks.
+2. Right-click another block: that is corner 2. The rectangle is created, charged, and the wand breaks. Either corner
+   may be clicked first; the plot is the min/max of the two clicks, never the order they came in.
 3. Shift-right-click at any time: clear the corner. The wand stays in hand.
 
 A refusal (not enough Scrip, the area is taken, a side longer than 256 blocks) keeps the wand and corner 1, so the

@@ -82,7 +82,7 @@ public final class ClaimWandRuntime {
 
         ClaimKey key;
         try {
-            key = new ClaimKey(dimension, current.corner().getX(), current.corner().getZ(),
+            key = ClaimKey.between(dimension, current.corner().getX(), current.corner().getZ(),
                     pos.getX(), pos.getZ());
         } catch (IllegalArgumentException invalid) {
             serverPlayer.sendSystemMessage(MessageText.component(Messages.CLAIM_AREA_INVALID));
