@@ -50,9 +50,10 @@ final class NusaSidebarRenderer {
         });
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> client.execute(() -> {
             if (client.getConnection() != handler) return;
-            EPOCH.incrementAndGet();
+            // The server starts pushing snapshots right after login, before the world finishes loading. Bumping the
+            // epoch here would drop that first answer and the server would not resend it, because it already recorded
+            // the snapshot as sent. The disconnect handler owns the reset instead.
             visible = true;
-            STATE.reset();
         }));
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             long disconnectedEpoch = EPOCH.incrementAndGet();
