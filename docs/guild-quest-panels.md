@@ -118,5 +118,7 @@ notifies the panel runtime. A late close for an older book does not close the cu
 `ClaimPanelClickTest` exercises the drawn release and trust buttons at their registered hitboxes, including a compact
 window. `PanelClaimReleaseTest` drives the request through the panel handler and claim service, including duplicate
 requests and a failed commit. `PanelContractsTest` drives publish, take, release and cancel through the panel handler
-against the real SQLite quest repository, and checks the permission refusal. A real multiplayer client is still needed
-to see how the book renders and to check LuckPerms and the rest of the two-player checklist.
+against the real SQLite quest repository, and checks the permission refusal. A real Fabric client published, listed and
+cancelled a contract on the Kontrak page, with the ledger confirming the charge and refund. A two-player pass on a real
+server is still needed — take by one player, release, and the publisher's view of the taker — together with the
+LuckPerms checklist.

@@ -617,8 +617,9 @@ final class PanelPages {
                         Math.min(row.progress(), row.target()), row.target());
             }
             g.drawString(font, clip(font, meta, textWidth), box.x() + 4, box.y() + 16, SECONDARY, false);
-            g.fill(box.x() + 4, box.y() + 27, box.right() - 4, box.y() + 31, INSET);
             if (!entry.published()) {
+                // A published row has no progress of the viewer's own to show; a waiting contract draws no bar.
+                g.fill(box.x() + 4, box.y() + 27, box.right() - 4, box.y() + 31, INSET);
                 g.fill(box.x() + 4, box.y() + 27, box.x() + 4 + (box.width() - 8) * row.percent() / 100,
                         box.y() + 31, ACCENT);
             }
