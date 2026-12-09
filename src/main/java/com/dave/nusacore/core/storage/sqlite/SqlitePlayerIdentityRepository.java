@@ -2,6 +2,7 @@ package com.dave.nusacore.core.storage.sqlite;
 
 import com.dave.nusacore.core.identity.PlayerIdentity;
 import com.dave.nusacore.core.identity.PlayerIdentityRepository;
+import com.dave.nusacore.core.identity.PlayerIdentityService;
 
 import org.sqlite.SQLiteDataSource;
 
@@ -105,6 +106,12 @@ public final class SqlitePlayerIdentityRepository implements PlayerIdentityRepos
     }
 
     @Override
+    public CompletableFuture<List<PlayerIdentity>> recent(int limit) {
+        int capped = Math.max(1, Math.min(PlayerIdentityService.MAX_RECENT, limit));
+        return submit(() -> recentNow(capped));
+    }
+
+    @Override
     public void close() {
         if (!closed.compareAndSet(false, true)) return;
         executor.shutdown();
@@ -127,6 +134,26 @@ public final class SqlitePlayerIdentityRepository implements PlayerIdentityRepos
     private Optional<PlayerIdentity> findByIdNow(String nusaid) throws SQLException {
         try (Connection connection = connection()) {
             return read(connection, nusaid);
+        }
+    }
+
+    private List<PlayerIdentity> recentNow(int limit) throws SQLException {
+        List<String> ids = new ArrayList<>();
+        try (Connection connection = connection()) {
+            try (PreparedStatement statement = connection.prepareStatement(
+                    "SELECT nusaid FROM player_identity WHERE revoked_at IS NULL ORDER BY last_seen DESC LIMIT ?")) {
+                statement.setInt(1, limit);
+                try (ResultSet row = statement.executeQuery()) {
+                    while (row.next()) ids.add(row.getString(1));
+                }
+            }
+            List<PlayerIdentity> identities = new ArrayList<>(ids.size());
+            for (String id : ids) {
+                // One read per row on the worker thread. The list is capped at MAX_RECENT, so this stays a handful of
+                // small statements rather than a join that has to be kept in step with read().
+                read(connection, id).ifPresent(identities::add);
+            }
+            return List.copyOf(identities);
         }
     }
 

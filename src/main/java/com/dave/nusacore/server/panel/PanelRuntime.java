@@ -14,6 +14,8 @@ import com.dave.nusacore.core.message.Messages;
 import com.dave.nusacore.core.message.PanelText;
 import com.dave.nusacore.core.panel.PanelAction;
 import com.dave.nusacore.core.panel.PanelPage;
+import com.dave.nusacore.core.panel.PickerEntry;
+import com.dave.nusacore.core.panel.PlayerDirectory;
 import com.dave.nusacore.core.permission.PermissionNodes;
 import com.dave.nusacore.core.quest.QuestDefinition;
 import com.dave.nusacore.core.quest.QuestProgress;
@@ -178,8 +180,43 @@ public final class PanelRuntime {
     }
 
     private void send(ServerPlayer player, MinecraftServer server, Session session) {
-        packets.accept(player, PermissionNodes.check(player, PermissionNodes.MENU_OPEN)
-                ? snapshot(player, server, session) : denied(session, session.page));
+        PanelPayload payload = PermissionNodes.check(player, PermissionNodes.MENU_OPEN)
+                ? snapshot(player, server, session) : denied(session, session.page);
+        if (payload.readiness() != PanelPayload.DENIED) payload = payload.withPeople(people(player, server));
+        packets.accept(player, payload);
+    }
+
+    /**
+     * Who the picker may offer: everyone online now, then the identities seen most recently.
+     *
+     * <p>Built from the tick thread and from caches only — the online list from the player list, the rest from the
+     * snapshot {@code IdentityStorageLifecycle} refreshes on join. An identity whose links have all been detached has
+     * no address to fill in, so it is left out rather than offered as a name nobody can select.
+     */
+    private List<PickerEntry> people(ServerPlayer player, MinecraftServer server) {
+        List<PickerEntry> online = new ArrayList<>();
+        // A player who is disconnecting can reach here with no server left; an empty online half is the honest answer
+        // then, and it keeps the picker from failing the page it is attached to.
+        var playerList = server == null ? null : server.getPlayerList();
+        if (playerList != null) {
+            List<ServerPlayer> candidates = new ArrayList<>(playerList.getPlayers());
+            candidates.sort(Comparator.comparing(candidate -> candidate.getGameProfile().getName(),
+                    String.CASE_INSENSITIVE_ORDER));
+            for (ServerPlayer candidate : candidates) {
+                online.add(new PickerEntry(candidate.getGameProfile().getName(),
+                        com.dave.nusacore.server.storage.IdentityStorageLifecycle.nusaidOf(candidate.getUUID())
+                                .orElse(""),
+                        candidate.getUUID(), true));
+            }
+        }
+        List<PickerEntry> recent = new ArrayList<>();
+        for (com.dave.nusacore.core.identity.PlayerIdentity identity
+                : com.dave.nusacore.server.storage.IdentityStorageLifecycle.recentIdentities()) {
+            if (identity.links().isEmpty()) continue;
+            recent.add(new PickerEntry(identity.displayName(), identity.nusaid(),
+                    identity.links().get(0).playerUuid(), false));
+        }
+        return PlayerDirectory.merge(online, recent, player.getUUID(), PanelPayload.MAX_PEOPLE);
     }
 
     // ---------------------------------------------------------------------------------------------------------

@@ -1,6 +1,8 @@
 package com.dave.nusacore.network;
 
 import com.dave.nusacore.core.panel.PanelPage;
+import com.dave.nusacore.core.panel.PickerEntry;
+import com.dave.nusacore.core.panel.PlayerDirectory;
 
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
@@ -20,7 +22,9 @@ import java.util.UUID;
  * protocol versions for the same idea.
  *
  * <p>The payload carries only the section its {@code page} names. That keeps a guild page from shipping quest rows and
- * a tax page from shipping a member list, and it keeps every payload inside one packet.
+ * a tax page from shipping a member list, and it keeps every payload inside one packet. The one exception is the player
+ * list: every page carries the same short list of names a picker may offer, because an invite and a trust entry start
+ * on two different pages and both need it.
  *
  * <p>Every list is bounded and every string clipped before it goes on the wire, so a guild with 200 members or a quest
  * with a long title still encodes. The client renders this and nothing else: it never decides who may see a member
@@ -36,7 +40,8 @@ public record PanelPayload(
         Quest quest,
         Tax tax,
         Claims claims,
-        Profile profile) implements CustomPacketPayload {
+        Profile profile,
+        List<PickerEntry> people) implements CustomPacketPayload {
 
     /** Ready to render. */
     public static final byte READY = 0;
@@ -58,6 +63,8 @@ public record PanelPayload(
     public static final int MAX_INVOICES = 16;
     public static final int MAX_CLAIMS = 8;
     public static final int MAX_PAYEES = 4;
+    /** How many players the picker may carry. Chosen with {@link PlayerDirectory}, which owns the order. */
+    public static final int MAX_PEOPLE = PlayerDirectory.MAX_ENTRIES;
 
     public static final Type<PanelPayload> TYPE = new Type<>(
             ResourceLocation.fromNamespaceAndPath("nusacore", "panel_v1"));
@@ -71,17 +78,32 @@ public record PanelPayload(
         Objects.requireNonNull(tax, "tax");
         Objects.requireNonNull(claims, "claims");
         Objects.requireNonNull(profile, "profile");
+        Objects.requireNonNull(people, "people");
+        people = List.copyOf(people);
+        if (people.size() > MAX_PEOPLE) throw new IllegalArgumentException("Too many people");
         if (menuId < 1 || revision < 1) throw new IllegalArgumentException("Bad panel identity");
         if (page < 0 || page >= PanelPage.values().length) throw new IllegalArgumentException("Bad panel page");
+    }
+
+    /** Keeps every page that carries a profile but no player list readable at its old call shape. */
+    public PanelPayload(int protocolVersion, long menuId, long revision, byte page, byte readiness, Guild guild,
+            Quest quest, Tax tax, Claims claims, Profile profile) {
+        this(protocolVersion, menuId, revision, page, readiness, guild, quest, tax, claims, profile, List.of());
     }
 
     /** Keeps every page that does not carry a profile readable at its old call shape. */
     public PanelPayload(int protocolVersion, long menuId, long revision, byte page, byte readiness, Guild guild,
             Quest quest, Tax tax, Claims claims) {
-        this(protocolVersion, menuId, revision, page, readiness, guild, quest, tax, claims, Profile.empty());
+        this(protocolVersion, menuId, revision, page, readiness, guild, quest, tax, claims, Profile.empty(), List.of());
     }
 
     public PanelPage pageKind() { return PanelPage.of(page); }
+
+    /** The same page with the picker's player list attached. */
+    public PanelPayload withPeople(List<PickerEntry> entries) {
+        return new PanelPayload(protocolVersion, menuId, revision, page, readiness, guild, quest, tax, claims,
+                profile, entries);
+    }
 
     public boolean isCurrentProtocol() { return protocolVersion == PanelProtocol.PROTOCOL_VERSION; }
 
@@ -107,6 +129,13 @@ public record PanelPayload(
             case PROFILE -> value.profile().write(buf);
             default -> { }
         }
+        buf.writeByte(value.people().size());
+        for (PickerEntry person : value.people()) {
+            buf.writeUtf(person.name(), PickerEntry.MAX_NAME);
+            buf.writeUtf(person.nusaId(), PickerEntry.MAX_NUSAID);
+            buf.writeUUID(person.playerId());
+            buf.writeBoolean(person.online());
+        }
     }
 
     private static PanelPayload read(RegistryFriendlyByteBuf buf) {
@@ -128,7 +157,13 @@ public record PanelPayload(
             case PROFILE -> profile = Profile.read(buf);
             default -> { }
         }
-        return new PanelPayload(version, menu, revision, page, readiness, guild, quest, tax, claims, profile);
+        int people = buf.readUnsignedByte();
+        List<PickerEntry> list = new ArrayList<>(people);
+        for (int index = 0; index < people; index++) {
+            list.add(new PickerEntry(buf.readUtf(PickerEntry.MAX_NAME), buf.readUtf(PickerEntry.MAX_NUSAID),
+                    buf.readUUID(), buf.readBoolean()));
+        }
+        return new PanelPayload(version, menu, revision, page, readiness, guild, quest, tax, claims, profile, list);
     }
 
     // ---------------------------------------------------------------------------------------------------------

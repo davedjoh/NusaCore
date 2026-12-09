@@ -60,6 +60,16 @@ public final class PanelText {
     public static final String CLAIMS_EMPTY = "Belum punya klaim";
     public static final String CLAIMS_EMPTY_HINT = "Tekan Tambah klaim untuk memegang tongkat klaim.";
 
+    /* player picker */
+    public static final String PICKER_OPEN = "Pilih pemain";
+    public static final String PICKER_TITLE = "Pilih pemain";
+    public static final String PICKER_SEARCH = "Cari nama…";
+    public static final String PICKER_EMPTY = "Tidak ada pemain yang cocok";
+    public static final String PICKER_ONLINE = "online";
+    public static final String PICKER_OFFLINE = "offline";
+    public static final String PICKER_CANCEL = "Batal";
+    public static final String PICKER_HINT = "Klik nama untuk mengisi kolom.";
+
     /* quest page */
     public static final String QUEST_TAB_DAILY = "Harian";
     public static final String QUEST_TAB_NORMAL = "Biasa";

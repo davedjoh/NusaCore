@@ -1,6 +1,7 @@
 package com.dave.nusacore.core.identity;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -18,6 +19,14 @@ public interface PlayerIdentityRepository {
 
     /** Resolves an identity by its printed id, after normalisation. */
     CompletableFuture<Optional<PlayerIdentity>> findById(String nusaid);
+
+    /**
+     * The active identities seen most recently, most recent first.
+     *
+     * <p>This exists for the player picker: the menu has to name the people a player may invite or trust without
+     * asking the server thread to touch the disk. A revoked identity is left out, because it can no longer act.
+     */
+    CompletableFuture<List<PlayerIdentity>> recent(int limit);
 
     /**
      * Records that a player connected: creates the identity if this UUID is new, otherwise updates the last-seen

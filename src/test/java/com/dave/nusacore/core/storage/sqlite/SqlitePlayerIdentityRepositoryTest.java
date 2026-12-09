@@ -188,4 +188,44 @@ class SqlitePlayerIdentityRepositoryTest {
         repository.close();
         assertThrows(ExecutionException.class, () -> repository.find(uuid("alice")).get());
     }
+
+    @Test
+    void theRecentListIsMostRecentlySeenFirst() throws Exception {
+        joined(uuid("alice"), "Alice", "NUSA-AAAA-AAAA", T0);
+        joined(uuid("cici"), "Cici", "NUSA-CCCC-CCCC", T1);
+        joined(uuid("bob"), "Bob", "NUSA-BBBB-BBBB", Instant.parse("2026-12-03T00:00:00Z"));
+
+        assertEquals(java.util.List.of("Bob", "Cici", "Alice"),
+                repository.recent(10).get().stream().map(PlayerIdentity::displayName).toList());
+    }
+
+    @Test
+    void theRecentListStopsAtItsLimit() throws Exception {
+        joined(uuid("alice"), "Alice", "NUSA-AAAA-AAAA", T0);
+        joined(uuid("bob"), "Bob", "NUSA-BBBB-BBBB", T1);
+
+        assertEquals(java.util.List.of("Bob"), repository.recent(1).get().stream()
+                .map(PlayerIdentity::displayName).toList());
+    }
+
+    @Test
+    void aRevokedIdentityIsNotOfferedByTheRecentList() throws Exception {
+        joined(uuid("alice"), "Alice", "NUSA-AAAA-AAAA", T0);
+        joined(uuid("bob"), "Bob", "NUSA-BBBB-BBBB", T1);
+        assertTrue(repository.revoke("NUSA-BBBB-BBBB", T1).get());
+
+        assertEquals(java.util.List.of("Alice"),
+                repository.recent(10).get().stream().map(PlayerIdentity::displayName).toList());
+    }
+
+    @Test
+    void theRecentListCarriesTheLinkAPickerWouldFillIn() throws Exception {
+        UUID player = uuid("alice");
+        joined(player, "Alice", "NUSA-AAAA-AAAA", T0);
+
+        PlayerIdentity listed = repository.recent(10).get().get(0);
+
+        assertEquals(player, listed.links().get(0).playerUuid());
+        assertEquals("NUSA-AAAA-AAAA", listed.nusaid());
+    }
 }

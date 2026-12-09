@@ -23,6 +23,9 @@ public final class PlayerIdentityService {
     /** The longest display name accepted, matching the account name limit. */
     public static final int MAX_NAME = 32;
 
+    /** How many recent identities the picker may ask for at once. */
+    public static final int MAX_RECENT = 64;
+
     private static final Pattern NAME = Pattern.compile("[A-Za-z0-9_.]{1," + MAX_NAME + "}");
 
     private final PlayerIdentityRepository repository;
@@ -52,6 +55,17 @@ public final class PlayerIdentityService {
     public CompletableFuture<Optional<PlayerIdentity>> byId(String typed) {
         if (!NusaIds.isValid(typed)) return CompletableFuture.completedFuture(Optional.empty());
         return repository.findById(NusaIds.canonical(typed));
+    }
+
+    /**
+     * The active identities seen most recently, at most {@code limit} of them.
+     *
+     * <p>The picker offers these names, so the limit is clamped rather than trusted: the menu has one packet to spend
+     * and a list nobody asked for is not worth a bigger one.
+     */
+    public CompletableFuture<java.util.List<PlayerIdentity>> recent(int limit) {
+        int capped = Math.max(1, Math.min(MAX_RECENT, limit));
+        return repository.recent(capped);
     }
 
     /**

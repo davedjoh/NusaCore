@@ -9,11 +9,13 @@ import com.dave.nusacore.core.message.MessageText;
 import com.dave.nusacore.core.message.PanelText;
 import com.dave.nusacore.core.panel.PanelAction;
 import com.dave.nusacore.core.panel.PanelPage;
+import com.dave.nusacore.core.panel.PickerEntry;
 import com.dave.nusacore.core.ui.MenuInteractionState;
 import com.dave.nusacore.core.ui.MenuInteractionState.Form;
 import com.dave.nusacore.core.ui.MenuInteractionState.Location;
 import com.dave.nusacore.core.ui.MenuLayout;
 import com.dave.nusacore.core.ui.MenuLayout.Rect;
+import com.dave.nusacore.core.ui.PlayerPickerLayout;
 import com.dave.nusacore.network.ClaimMenuPayload;
 import com.dave.nusacore.network.ClaimMenuProtocol;
 import com.dave.nusacore.network.MenuActionRequest;
@@ -36,11 +38,13 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.PlayerFaceRenderer;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.client.resources.DefaultPlayerSkin;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FormattedCharSequence;
@@ -110,6 +114,12 @@ final class ClaimMenuScreen extends Screen {
     private boolean feedbackFailure;
     private boolean modelFailed;
     private int drawnOffset;
+
+    /** The player picker: open only while a name field is being filled, never a page of its own. */
+    private boolean pickerOpen;
+    private boolean pickerForTrust;
+    private String pickerQuery = "";
+    private EditBox pickerField;
 
     ClaimMenuScreen(ClaimMenuPayload snapshot) {
         super(Component.literal(ClaimMenuText.TITLE));
@@ -266,6 +276,146 @@ final class ClaimMenuScreen extends Screen {
             setFocused(focus);
             reveal(focus);
         }
+        // Built last so it is not part of the focus restore above: an open picker owns the keyboard.
+        if (pickerOpen) buildPickerField();
+    }
+
+    private PlayerPickerLayout pickerLayout() {
+        return PlayerPickerLayout.at(width, height, pickerMatches().size());
+    }
+
+    /** The names the picker offers, narrowed by what has been typed. The server chose the list and its order. */
+    private List<PickerEntry> pickerMatches() {
+        PanelPayload payload = PanelClient.snapshot(page);
+        if (payload == null) return List.of();
+        String query = pickerQuery.trim().toLowerCase(Locale.ROOT);
+        List<PickerEntry> matches = new ArrayList<>();
+        for (PickerEntry person : payload.people()) {
+            if (query.isEmpty()
+                    || person.name().toLowerCase(Locale.ROOT).contains(query)
+                    || person.nusaId().toLowerCase(Locale.ROOT).contains(query)) {
+                matches.add(person);
+            }
+        }
+        return matches;
+    }
+
+    private void buildPickerField() {
+        PlayerPickerLayout picker = pickerLayout();
+        Rect search = picker.search();
+        pickerField = new EditBox(font, search.x() + 3, search.y() + 3, Math.max(10, search.width() - 6),
+                search.height() - 6, Component.literal(PanelText.PICKER_SEARCH));
+        pickerField.setMaxLength(16);
+        pickerField.setHint(Component.literal(PanelText.PICKER_SEARCH));
+        pickerField.setValue(pickerQuery);
+        pickerField.setResponder(value -> pickerQuery = value);
+        addWidget(pickerField);
+        setFocused(pickerField);
+    }
+
+    private void openPlayerPicker(boolean forTrust) {
+        pickerOpen = true;
+        pickerForTrust = forTrust;
+        pickerQuery = "";
+        refresh(false);
+    }
+
+    private void closePlayerPicker() {
+        pickerOpen = false;
+        pickerQuery = "";
+        refresh(false);
+    }
+
+    /** Fills the name field the picker was opened from. It sends nothing: the form's own button still does that. */
+    private void applyPick(PickerEntry person) {
+        if (pickerForTrust ? state.form() != Form.TRUST : !panelPages.formOpen()) {
+            closePlayerPicker();
+            return;
+        }
+        if (pickerForTrust) {
+            state.target(person.name());
+        } else {
+            panelPages.formValue(person.name());
+        }
+        pickerOpen = false;
+        pickerQuery = "";
+        refresh(false);
+    }
+
+    private void drawPlayerPicker(GuiGraphics g, int mouseX, int mouseY) {
+        PlayerPickerLayout picker = pickerLayout();
+        Rect book = layout.panel();
+        g.fill(book.x(), book.y(), book.right(), book.bottom(), 0xB0000000);
+        Rect panel = picker.panel();
+        g.fill(panel.x(), panel.y(), panel.right(), panel.bottom(), PANEL);
+        border(g, panel.x(), panel.y(), panel.width(), panel.height(), BORDER);
+        g.drawString(font, PanelText.PICKER_TITLE, picker.title().x(), picker.title().y() + 3, INK, false);
+
+        Rect search = picker.search();
+        g.fill(search.x(), search.y(), search.right(), search.bottom(), HIGHLIGHT);
+        border(g, search.x(), search.y(), search.width(), search.height(), BORDER);
+        if (pickerField != null) pickerField.render(g, mouseX, mouseY, 0f);
+
+        List<PickerEntry> matches = pickerMatches();
+        if (matches.isEmpty()) {
+            Rect row = picker.rows().get(0);
+            g.drawString(font, PanelText.PICKER_EMPTY, row.x() + 2, row.y() + 5, SECONDARY, false);
+        } else {
+            int shown = Math.min(picker.rows().size(), matches.size());
+            for (int index = 0; index < shown; index++) {
+                Rect row = picker.rows().get(index);
+                PickerEntry person = matches.get(index);
+                boolean hover = row.contains(mouseX, mouseY);
+                g.fill(row.x(), row.y(), row.right(), row.bottom(), hover ? HIGHLIGHT : INSET);
+                border(g, row.x(), row.y(), row.width(), row.height(), BORDER);
+                PlayerFaceRenderer.draw(g, DefaultPlayerSkin.get(person.playerId()), row.x() + 3, row.y() + 4, 8);
+                g.drawString(font, trim(person.name(), Math.max(20, row.width() - 54)), row.x() + 14, row.y() + 4,
+                        INK, false);
+                String state = person.online() ? PanelText.PICKER_ONLINE : PanelText.PICKER_OFFLINE;
+                g.drawString(font, state, row.right() - 14 - font.width(state), row.y() + 4,
+                        person.online() ? ACCENT : SECONDARY, false);
+                g.drawString(font, "+", row.right() - 9, row.y() + 4, ACCENT, false);
+            }
+        }
+
+        Rect cancel = picker.cancel();
+        g.fill(cancel.x(), cancel.y(), cancel.right(), cancel.bottom(), INSET);
+        border(g, cancel.x(), cancel.y(), cancel.width(), cancel.height(), BORDER);
+        g.drawString(font, PanelText.PICKER_CANCEL,
+                cancel.x() + (cancel.width() - font.width(PanelText.PICKER_CANCEL)) / 2, cancel.y() + 5, INK, false);
+    }
+
+    private boolean pickerClick(double mouseX, double mouseY, int button) {
+        if (button != 0) return true;
+        PlayerPickerLayout picker = pickerLayout();
+        if (picker.search().contains(mouseX, mouseY)) {
+            if (pickerField != null) {
+                setFocused(pickerField);
+                setDragging(true);
+            }
+            return true;
+        }
+        List<PickerEntry> matches = pickerMatches();
+        for (int index = 0; index < Math.min(picker.rows().size(), matches.size()); index++) {
+            if (picker.rows().get(index).contains(mouseX, mouseY)) {
+                applyPick(matches.get(index));
+                return true;
+            }
+        }
+        if (picker.cancel().contains(mouseX, mouseY)) {
+            closePlayerPicker();
+            return true;
+        }
+        return true;
+    }
+
+    /** The one button the panel text form has: its field takes Enter, this takes a pick. */
+    private Rect panelFormPickButton() {
+        Rect content = layout.content();
+        int width = Math.min(240, content.width() - 16);
+        int x = content.x() + (content.width() - width) / 2;
+        int y = content.y() + content.height() / 2 - 10;
+        return new Rect(x, y + 24, width, 18);
     }
 
     /** The rail label for a page, from the panel's own copy so the menu never invents text. */
@@ -494,6 +644,8 @@ final class ClaimMenuScreen extends Screen {
             field.setResponder(value -> { state.target(value); syncWidgets(); });
             addContent(field, () -> canSend(MenuAction.TRUST));
             contentRoot.child(Components.wrapVanillaWidget(field));
+            contentRoot.child(wrapButton("pick-player", Math.min(bodyWidth(), 150), PanelText.PICKER_OPEN,
+                    Tone.NORMAL, () -> openPlayerPicker(true), () -> canSend(MenuAction.TRUST)));
         } else {
             ClaimMenuView.TrustedEntry entry = selectedEntry();
             contentRoot.child(paragraph(entry == null ? ClaimMenuText.TARGET_GONE : entry.name(), INK));
@@ -693,6 +845,7 @@ final class ClaimMenuScreen extends Screen {
         // Chrome last, so the bookmarks and an open text field sit above whatever the page drew.
         for (AbstractWidget widget : chrome) widget.render(g, mouseX, mouseY - offset, delta);
         drawPortrait(g, mouseX, mouseY - offset);
+        if (pickerOpen) drawPlayerPicker(g, mouseX, mouseY - offset);
         g.disableScissor();
         g.pose().popPose();
     }
@@ -724,10 +877,16 @@ final class ClaimMenuScreen extends Screen {
         int x = content.x() + (content.width() - width) / 2;
         int y = content.y() + content.height() / 2 - height / 2;
         g.fill(content.x(), content.y(), content.right(), content.bottom(), 0xB0D0D1C9);
-        g.fill(x - 4, y - 20, x + width + 4, y + height + 16, PANEL);
-        border(g, x - 4, y - 20, width + 8, height + 36, BORDER);
+        g.fill(x - 4, y - 20, x + width + 4, y + height + 40, PANEL);
+        border(g, x - 4, y - 20, width + 8, height + 60, BORDER);
         g.drawString(font, trim(panelPages.formLabel(), width), x, y - 15, INK, false);
-        g.drawString(font, PanelText.FORM_HINT, x, y + height + 3, SECONDARY, false);
+        Rect pick = panelFormPickButton();
+        g.fill(pick.x(), pick.y(), pick.right(), pick.bottom(), INSET);
+        border(g, pick.x(), pick.y(), pick.width(), pick.height(), BORDER);
+        g.drawString(font, PanelText.PICKER_OPEN, pick.x() + (pick.width() - font.width(PanelText.PICKER_OPEN)) / 2,
+                pick.y() + 5, INK, false);
+        g.drawString(font, PanelText.PICKER_HINT, x, y + height + 24, SECONDARY, false);
+        g.drawString(font, PanelText.FORM_HINT, x, y + height + 34, SECONDARY, false);
     }
 
     /**
@@ -796,6 +955,20 @@ final class ClaimMenuScreen extends Screen {
     }
 
     @Override public boolean keyPressed(int key, int scancode, int modifiers) {
+        if (pickerOpen) {
+            if (key == GLFW.GLFW_KEY_ESCAPE) {
+                closePlayerPicker();
+                return true;
+            }
+            if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) {
+                List<PickerEntry> matches = pickerMatches();
+                if (!matches.isEmpty()) applyPick(matches.getFirst());
+                return true;
+            }
+            // Tab must not walk back into the page behind the picker; only the search field takes keys.
+            if (key == GLFW.GLFW_KEY_TAB) return true;
+            return super.keyPressed(key, scancode, modifiers);
+        }
         if (panelPages.formOpen()) {
             if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) {
                 confirmPanelForm();
@@ -834,6 +1007,11 @@ final class ClaimMenuScreen extends Screen {
         if (observeLocation()) refresh(true);
         syncWidgets();
         mouseY -= drawnOffset;
+        if (pickerOpen) return pickerClick(mouseX, mouseY, button);
+        if (panelPages.formOpen() && button == 0 && panelFormPickButton().contains(mouseX, mouseY)) {
+            openPlayerPicker(false);
+            return true;
+        }
         for (AbstractWidget widget : List.copyOf(chrome)) if (widget.mouseClicked(mouseX, mouseY, button)) {
             if (children().contains(widget)) setFocused(widget);
             return true;
@@ -866,6 +1044,7 @@ final class ClaimMenuScreen extends Screen {
     }
 
     @Override public boolean mouseScrolled(double x, double y, double horizontal, double vertical) {
+        if (pickerOpen) return true;
         if (layout.content().contains(x, y)) {
             scrollBy((int) Math.round(-vertical * 24));
             return true;

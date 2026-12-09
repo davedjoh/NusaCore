@@ -333,6 +333,9 @@ class PayCommandsTest {
             @Override public CompletableFuture<Boolean> revoke(String nusaid, Instant at) {
                 return CompletableFuture.completedFuture(false);
             }
+            @Override public CompletableFuture<List<PlayerIdentity>> recent(int limit) {
+                return CompletableFuture.completedFuture(List.of(identity));
+            }
         });
     }
 

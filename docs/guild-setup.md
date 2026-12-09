@@ -77,6 +77,10 @@ command at all, while ownership decides whether the command applies to them.
 | `/guild describe <text>` | owner | `descriptionPrice` |
 | `/guild disband confirm` | owner | returns `disbandRefundPercent` |
 
+The same actions exist in the book: `/menu` → Guild → **Undang** opens the invite form, where **Pilih pemain** offers
+the server's player list (online first, then recently seen) so an invite does not depend on spelling a name correctly.
+Clicking a name fills the field; the form still sends the request, and the guild service resolves it like the command.
+
 Names are 3-24 letters, digits, or underscores and are unique regardless of case. Descriptions are up to 120
 characters on one line.
 

@@ -43,6 +43,16 @@ public final class IdentityStorageLifecycle {
      */
     private static final java.util.Map<UUID, String> NUSAIDS = new java.util.concurrent.ConcurrentHashMap<>();
 
+    /**
+     * The picker's copy of the active identities, most recently seen first.
+     *
+     * <p>The /menu page is built on the server tick, and identity storage answers on its own worker. Refreshing this
+     * snapshot after startup and after each join keeps the page's read synchronous, at the price of a list that is
+     * accurate to the last join rather than to the millisecond.
+     */
+    private static volatile java.util.List<com.dave.nusacore.core.identity.PlayerIdentity> RECENT =
+            java.util.List.of();
+
     private IdentityStorageLifecycle() {
     }
 
@@ -66,6 +76,11 @@ public final class IdentityStorageLifecycle {
         return player == null ? Optional.empty() : Optional.ofNullable(NUSAIDS.get(player));
     }
 
+    /** The picker's snapshot of active identities, most recently seen first. Never blocks. */
+    public static java.util.List<com.dave.nusacore.core.identity.PlayerIdentity> recentIdentities() {
+        return RECENT;
+    }
+
     public static void install() {
         ServerLifecycleEvents.SERVER_STARTING.register(IdentityStorageLifecycle::start);
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> close());
@@ -78,6 +93,21 @@ public final class IdentityStorageLifecycle {
                 databasePath(server), WORKER_THREAD_NAME);
         session = new Session(repository, new PlayerIdentityService(repository));
         LoggerFactory.getLogger("nusacore").info("Identity storage opened beside the economy database");
+        refreshRecent();
+    }
+
+    /** Rebuilds the picker's snapshot off the server thread. A failure keeps the previous list. */
+    private static void refreshRecent() {
+        Session current = session;
+        if (current == null) return;
+        current.service().recent(PlayerIdentityService.MAX_RECENT).whenComplete((identities, failure) -> {
+            if (failure != null) {
+                LoggerFactory.getLogger("nusacore").warn("Could not read the recent identities for the picker",
+                        failure);
+                return;
+            }
+            if (identities != null) RECENT = java.util.List.copyOf(identities);
+        });
     }
 
     private static void record(ServerPlayer player, MinecraftServer server) {
@@ -92,6 +122,7 @@ public final class IdentityStorageLifecycle {
                                 player.getUUID(), failure);
                     } else if (identity != null && identity.isPresent()) {
                         NUSAIDS.put(player.getUUID(), identity.get().nusaid());
+                        refreshRecent();
                     }
                 });
     }
@@ -100,6 +131,7 @@ public final class IdentityStorageLifecycle {
         Session current = session;
         session = null;
         NUSAIDS.clear();
+        RECENT = java.util.List.of();
         if (current != null) current.repository().close();
     }
 

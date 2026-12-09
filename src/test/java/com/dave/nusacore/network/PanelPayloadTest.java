@@ -2,6 +2,7 @@ package com.dave.nusacore.network;
 
 import com.dave.nusacore.core.panel.PanelAction;
 import com.dave.nusacore.core.panel.PanelPage;
+import com.dave.nusacore.core.panel.PickerEntry;
 
 import io.netty.buffer.Unpooled;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -208,5 +209,55 @@ class PanelPayloadTest {
         }
         assertThrows(IllegalArgumentException.class, () -> PanelPage.of(-1));
         assertThrows(IllegalArgumentException.class, () -> PanelPage.of(PanelPage.values().length));
+    }
+
+    private static PickerEntry person(String name, boolean online) {
+        return new PickerEntry(name, "NUSA-AAAA-BBBB", UUID.randomUUID(), online);
+    }
+
+    @Test
+    void thePlayerListRidesOnAnyPage() {
+        for (PanelPage page : List.of(PanelPage.GUILD, PanelPage.CLAIMS, PanelPage.PROFILE)) {
+            var original = new PanelPayload(PanelProtocol.PROTOCOL_VERSION, 7L, 12L, (byte) page.ordinal(),
+                    PanelPayload.READY, PanelPayload.Guild.empty(), PanelPayload.Quest.empty(),
+                    PanelPayload.Tax.empty(), PanelPayload.Claims.empty(), PanelPayload.Profile.empty(),
+                    List.of(person("Budi", true), person("Sari", false)));
+            var buf = buffer();
+            try {
+                PanelPayload.CODEC.encode(buf, original);
+                var decoded = PanelPayload.CODEC.decode(buf);
+                assertEquals(original, decoded, "page " + page);
+                assertEquals(List.of("Budi", "Sari"),
+                        decoded.people().stream().map(com.dave.nusacore.core.panel.PickerEntry::name).toList());
+                assertTrue(decoded.people().get(0).online());
+                assertFalse(decoded.people().get(1).online());
+                assertEquals(0, buf.readableBytes());
+            } finally {
+                buf.release();
+            }
+        }
+    }
+
+    @Test
+    void aPageWithoutAPlayerListSaysSoRatherThanGuessing() {
+        var original = new PanelPayload(PanelProtocol.PROTOCOL_VERSION, 7L, 13L, (byte) PanelPage.TAX.ordinal(),
+                PanelPayload.READY, PanelPayload.Guild.empty(), PanelPayload.Quest.empty(), PanelPayload.Tax.empty(),
+                PanelPayload.Claims.empty());
+
+        assertTrue(original.people().isEmpty());
+    }
+
+    @Test
+    void aPlayerListBeyondThePacketBudgetIsRefused() {
+        List<com.dave.nusacore.core.panel.PickerEntry> tooMany = java.util.stream.IntStream
+                .range(0, PanelPayload.MAX_PEOPLE + 1)
+                .mapToObj(index -> person("Player" + index, true))
+                .toList();
+
+        assertThrows(IllegalArgumentException.class,
+                () -> new PanelPayload(PanelProtocol.PROTOCOL_VERSION, 7L, 14L, (byte) PanelPage.GUILD.ordinal(),
+                        PanelPayload.READY, PanelPayload.Guild.empty(), PanelPayload.Quest.empty(),
+                        PanelPayload.Tax.empty(), PanelPayload.Claims.empty(), PanelPayload.Profile.empty(),
+                        tooMany));
     }
 }

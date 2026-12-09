@@ -86,6 +86,17 @@ charge is always recomputed by the service.
 
 The wand is a separate item, not a tagged stick, because a plain stick is already the inspection tool.
 
+## Trust from the menu
+
+`/menu` → Akses → **Tambah pemain** opens the trust form, and **Pilih pemain** fills its name field from a list
+instead of the keyboard. The list is everyone online now, then the identities the server has seen most recently, at
+most 24; typing narrows it by name or NusaID, and clicking a name writes it into the field. The form's own button still
+sends the request, and the server resolves the name exactly as it does for `/trust`, so a picked name has no more
+authority than a typed one.
+
+The list is a snapshot taken at startup and after each join, built from NusaID storage. A player who has never joined
+this server cannot be picked — there is no name to offer — and the command remains the way to invite someone by name.
+
 ## Migration from the chunk model
 
 The database migrates itself on first start. Schema version 1 stored a chunk per claim; version 2 renames those columns
