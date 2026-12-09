@@ -16,6 +16,9 @@ import net.minecraft.SharedConstants;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -41,6 +44,7 @@ import static org.mockito.Mockito.*;
 class ShopAdminRuntimeTest {
     private static final String DIAMOND = "minecraft:diamond";
     private static final String SPONGE = "minecraft:sponge";
+    private static final String IRON = "minecraft:iron_ingot";
 
     @TempDir Path dir;
     private final ArrayDeque<Runnable> writes = new ArrayDeque<>();
@@ -172,6 +176,51 @@ class ShopAdminRuntimeTest {
         assertEquals(45, diskPrice(DIAMOND));
         edit(admin, opened, 2, Operation.UPDATE, DIAMOND, 30);
         assertTrue(writes.isEmpty());
+    }
+
+    @Test
+    void aHeldItemCanBeAddedAndThenUpdatedFromTheCatalog() throws Exception {
+        var admin = playerHolding(true, Items.IRON_INGOT);
+        assertTrue(editor.openEditor(admin));
+        var opened = last(admin);
+        edit(admin, opened, 1, Operation.ADD, IRON, 5);
+        writes.removeFirst().run();
+        assertEquals(Result.SAVED, last(admin).result());
+        assertEquals(5, livePrice(IRON));
+        assertEquals(5, diskPrice(IRON));
+        assertEquals(new ShopAdminPayload.Entry(IRON, 5, true), entry(last(admin), IRON));
+
+        when(admin.getMainHandItem()).thenReturn(ItemStack.EMPTY);
+        edit(admin, last(admin), 2, Operation.UPDATE, IRON, 7);
+        writes.removeFirst().run();
+        assertEquals(Result.SAVED, last(admin).result());
+        assertEquals(7, livePrice(IRON));
+        assertEquals(7, diskPrice(IRON));
+    }
+
+    @Test
+    void aSecondAdminCannotAddANonRosterItemWithoutHoldingIt() {
+        var first = playerHolding(true, Items.IRON_INGOT);
+        var second = player(true);
+        assertTrue(editor.openEditor(first));
+        assertTrue(editor.openEditor(second));
+        edit(first, last(first), 1, Operation.ADD, IRON, 5);
+        writes.removeFirst().run();
+        var synced = last(second);
+        assertEquals(Result.SYNC, synced.result());
+        edit(second, synced, 1, Operation.ADD, "minecraft:gold_ingot", 9);
+        assertEquals(Result.NOT_APPROVED, last(second).result());
+        assertTrue(writes.isEmpty());
+    }
+
+    private ShopAdminPayload.Entry entry(ShopAdminPayload payload, String item) {
+        return payload.entries().stream().filter(entry -> entry.itemId().equals(item)).findFirst().orElseThrow();
+    }
+
+    private ServerPlayer playerHolding(boolean allowed, Item item) {
+        var player = player(allowed);
+        when(player.getMainHandItem()).thenReturn(new ItemStack(item));
+        return player;
     }
 
     private ServerPlayer player(boolean allowed) {

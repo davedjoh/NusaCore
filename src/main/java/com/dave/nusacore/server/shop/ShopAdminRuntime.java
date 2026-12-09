@@ -154,7 +154,7 @@ public final class ShopAdminRuntime {
         }
         var current = service.catalog().orElseThrow();
         var plan = ShopCatalogEdit.plan(current, request.operation().edit(), request.itemId(), request.price(),
-                ShopAdminRuntime::registered);
+                ShopAdminRuntime::registered, ShopInventory.handId(player).orElse(null));
         Result result = switch (plan.status()) {
             case CHANGE -> null;
             case UNCHANGED -> Result.UNCHANGED;

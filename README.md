@@ -142,8 +142,9 @@ in the world, nothing can be sold, so `/shop npc spawn` is part of installing th
 says where the shop is, and `/shop prices` lists the first twelve prices from anywhere.
 
 Staff with `nusacore.shop.catalog` can open `/shop admin` to edit the shared catalog. Search and select an item to
-change its base price, add a previously approved item, or remove a price with confirmation. Successful edits apply
-without a restart and are saved to the server's config. This editor does not open the selling screen.
+change its base price, add a previously approved item from the list or any registered item held in the main hand, or
+remove a price with confirmation. Successful edits apply without a restart and are saved to the server's config. This
+editor does not open the selling screen.
 
 Config, permissions, the exact arithmetic, and what is deliberately absent are in
 [`docs/shop-setup.md`](docs/shop-setup.md), including the 12-item price table and its rationale.

@@ -30,6 +30,28 @@ class ShopAdminLayoutTest {
     }
 
     @Test
+    void theSourcePopupFitsTheBodyAndKeepsItsRowsAboveTheCancelButton() {
+        for (var screen : new int[][]{{640, 360}, {320, 240}}) {
+            var layout = ShopAdminLayout.at(screen[0], screen[1]);
+            var popup = layout.popup();
+            var body = layout.body();
+            assertTrue(body.contains(popup), "popup fits the body at " + screen[0] + "x" + screen[1]);
+            assertEquals(134, popup.height());
+            assertEquals(body.x() + (body.width() - popup.width()) / 2, popup.x());
+            assertEquals(body.y() + (body.height() - popup.height()) / 2, popup.y());
+            assertEquals(38, layout.sourceRow(0).height());
+            assertEquals(popup.y() + 22, layout.sourceRow(0).y());
+            assertEquals(layout.sourceRow(0).bottom() + 2, layout.sourceRow(1).y());
+            assertTrue(popup.contains(layout.sourceRow(0)));
+            assertTrue(popup.contains(layout.sourceRow(1)));
+            assertTrue(popup.contains(layout.sourceCancel()));
+            assertTrue(layout.sourceRow(0).bottom() < layout.sourceRow(1).y());
+            assertTrue(layout.sourceCancel().y() - layout.sourceRow(1).bottom() >= 6);
+            assertTrue(layout.sourceRow(1).bottom() < layout.sourceCancel().y());
+        }
+    }
+
+    @Test
     void aSmallerWindowKeepsOnlyTheResizeHint() {
         var layout = ShopAdminLayout.at(220, 130);
         assertFalse(layout.fits());

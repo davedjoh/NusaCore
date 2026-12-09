@@ -17,6 +17,19 @@ public final class ShopAdminText {
     public static final String ADD_TITLE = "Tambah ke katalog";
     public static final String ADD_HINT = "Pilih item yang sudah disetujui dan belum dibeli NPC.";
     public static final String ADD_EMPTY = "Tidak ada item yang bisa ditambah.";
+    public static final String SOURCE_TITLE = "Tambah item";
+    public static final String HELD = "Item di tangan";
+    public static final String HELD_EMPTY = "Tangan kosong. Pegang item sebelum buka katalog.";
+    public static final String HELD_UNSUPPORTED = "Item ini tidak bisa masuk katalog.";
+    public static final String HELD_NEW = "Belum di katalog.";
+    public static final String HELD_PRICED = "%s Scrip/unit · sudah di katalog.";
+    public static final String HELD_EDIT = "%s sudah di katalog. Ubah harganya di sini.";
+    public static final String LIST = "Pilih dari daftar";
+    public static final String LIST_COUNT = "%d item disetujui belum di katalog.";
+    public static final String LIST_EMPTY = "Semua item yang disetujui sudah ada di katalog.";
+    public static final String SOURCE_HINT = "Pilih sumber item baru. Item di tangan dibaca dari slot yang kamu pegang.";
+    public static final String CHANGE_ITEM = "Ganti item";
+    public static final String HELD_BULK = "Harga dasar per unit, sebelum potongan bulk. Kondisi, enchant, dan isi item tidak dilihat.";
     public static final String PICK_ANOTHER = "Pilih item lain";
     public static final String ADD_ITEM = "Tambahkan item";
     public static final String ACTIVE_PRICE = "Harga aktif per unit";
@@ -33,7 +46,7 @@ public final class ShopAdminText {
     public static final String SELECT = "Pilih barang";
     public static final String SELECT_HINT = "Pilih item untuk melihat harga aktif.";
     public static final String SAVE_HINT = "Harga baru berlaku setelah kamu simpan.";
-    public static final String REMOVE_ONLY = "Item ini hanya bisa dikeluarkan dari katalog.";
+    public static final String REMOVE_ONLY = "Item ini tidak dikenali server, jadi hanya bisa dikeluarkan dari katalog.";
     public static final String PRICE_ERROR = "Gunakan angka bulat 1 sampai 1.000.000.000.";
     public static final String SAVING = "Menyimpan perubahan…";
     public static final String TIMEOUT = "Belum ada jawaban. Buka ulang /shop admin untuk cek.";
@@ -60,7 +73,7 @@ public final class ShopAdminText {
             case OPEN, SYNC, SAVED -> SAVE_HINT;
             case UNCHANGED -> "Harga belum berubah.";
             case INVALID -> "Perubahan tidak valid. Periksa harga dan isi katalog.";
-            case NOT_APPROVED -> "Item ini tidak bisa diberi harga lewat editor.";
+            case NOT_APPROVED -> "Item ini tidak bisa ditambahkan. Pilih dari daftar yang disetujui, atau pegang itemnya di tangan utama.";
             case ALREADY_PRICED -> "Item sudah ada. Pilih item di katalog untuk mengubah harga.";
             case NOT_PRICED -> "Item sudah tidak ada di katalog.";
             case STALE -> UPDATED;

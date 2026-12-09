@@ -189,8 +189,11 @@ for **all** Penjual NPCs. Search by item name or registry ID. The list uses fixe
 and the item editor take turns on the screen.
 
 - Select an item and enter its new base price in whole Scrip per unit. `Simpan harga` changes only that price.
-- `Tambah item` shows registered GQ-080 items that are not currently priced. If all 12 approved items are already
-  active, the picker is empty. Expanding the approved roster is a separate economy decision, not a GUI action.
+- `Tambah item` opens a source popup. `Pilih dari daftar` shows registered GQ-080 items that are not currently
+  priced; it is empty once all 12 approved items are active. `Item di tangan` reads the item in the admin's main hand:
+  any registered item, vanilla or modded, can be added this way, and an item that is already priced opens its price
+  ticket instead. The popup always shows the item's icon and name, so nothing is added from text alone. The server
+  reads the main hand itself; the client never asserts what is held.
 - `Keluarkan item` asks for confirmation. It removes the price, not the player's items or their accumulated bulk
   penalty. An empty catalog with explicit `"prices": {}` buys nothing and can still be edited.
 
@@ -198,9 +201,10 @@ The server checks the permission on every edit, rejects requests against an old 
 writes. It replaces the `prices` object in `config/nusacore-shop.json` using an atomic file move before publishing
 the catalog to buyers. Other config keys are preserved. If the file cannot be written, the live catalog stays put;
 if a manual edit is detected, the editor asks for a restart instead of overwriting it. Don't edit the file manually
-while using the GUI. The editor requires `defaultPrice` to be zero or absent and won't add or reprice an unapproved
-item. It can remove a legacy entry. No currency schema migration, permission grant, or bulk parameter change is
-performed by installing the mod.
+while using the GUI. The editor requires `defaultPrice` to be zero or absent. It can add an approved roster item, or
+any registered item the admin is holding; an item that already has a price can be updated or removed without holding
+it, and a priced entry the server no longer registers can only be removed. No currency schema migration, permission
+grant, or bulk parameter change is performed by installing the mod.
 
 The seller gets a new quote when a staged item's base price changes. A stale quote is refused before taking goods.
 A batch that the server already accepted keeps its base prices until it finishes. Shop wire layouts for the selling

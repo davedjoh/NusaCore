@@ -1,6 +1,7 @@
 package com.dave.nusacore.client;
 
 import com.dave.nusacore.core.shop.ShopCatalog;
+import com.dave.nusacore.core.shop.ShopLine;
 import com.dave.nusacore.core.ui.MenuLayout.Rect;
 import com.dave.nusacore.core.ui.ShopAdminLayout;
 import com.dave.nusacore.network.ShopAdminPayload;
@@ -11,6 +12,7 @@ import com.dave.nusacore.network.ShopAdminRequest;
 import com.dave.nusacore.network.ShopAdminRequest.Operation;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractButton;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
@@ -32,8 +34,8 @@ import static com.dave.nusacore.core.message.ShopAdminText.*;
 import static com.dave.nusacore.core.ui.ShopAdminLayout.CONTROL;
 
 final class ShopAdminScreen extends Screen {
-    private enum View { CATALOG, EDIT, PICK, ADD, REMOVE }
-    private enum Focus { SEARCH, PRICE, PICK, CANCEL }
+    private enum View { CATALOG, EDIT, PICK, ADD, REMOVE, SOURCE }
+    private enum Focus { SEARCH, PRICE, PICK, CANCEL, SOURCE }
     private enum Tone { NORMAL, PRIMARY, DANGER }
 
     private record Product(Entry entry, String name, ItemStack icon) {
@@ -49,6 +51,8 @@ final class ShopAdminScreen extends Screen {
     }
 
     private record Pending(long id, Operation operation, Product product, long price) { }
+
+    private record HeldSource(Product product, ItemStack icon, boolean empty) { }
 
     private final List<LedgerRow> rows = new ArrayList<>();
     private final NumberFormat prices = NumberFormat.getIntegerInstance(Locale.forLanguageTag("id-ID"));
@@ -81,6 +85,14 @@ final class ShopAdminScreen extends Screen {
     private LedgerRow firstChoice;
     private boolean handlingClick;
     private Runnable afterClick;
+    private final List<AbstractWidget> dimmed = new ArrayList<>();
+    private Product held;
+    private boolean heldOrigin;
+    private boolean overlay;
+    private SourceRow heldRow;
+    private SourceRow listRow;
+    private ActionButton sourceCancel;
+    private AbstractWidget sourceInitial;
 
     ShopAdminScreen(ShopAdminPayload snapshot) {
         super(Component.literal(TITLE));
@@ -133,7 +145,7 @@ final class ShopAdminScreen extends Screen {
 
     private void reconcile() {
         var product = current();
-        if (product == null || product.price() == 0 || view == View.ADD || view == View.PICK) {
+        if (product == null || product.price() == 0 || view == View.ADD || view == View.PICK || view == View.SOURCE) {
             view = View.CATALOG;
             selectFirst();
         } else if (view == View.REMOVE) {
@@ -173,24 +185,40 @@ final class ShopAdminScreen extends Screen {
     }
 
     private void rebuild(Focus focus) {
+        boolean keepHeld = view == View.SOURCE || (view == View.ADD && heldOrigin);
+        if (!keepHeld) {
+            held = null;
+            heldOrigin = false;
+        }
         setFocused(null);
         clearWidgets();
         rows.clear();
+        dimmed.clear();
         input = search = null;
         save = cancel = back = add = previous = next = null;
         firstChoice = null;
+        heldRow = null;
+        listRow = null;
+        sourceCancel = null;
+        sourceInitial = null;
         if (!layout.fits()) return;
 
-        if (showsCatalog()) buildCatalog();
-        if (showsDetail()) buildDetail();
-        var target = switch (focus) {
+        if (view == View.SOURCE) {
+            buildSource();
+        } else {
+            if (showsCatalog()) buildCatalog();
+            if (showsDetail()) buildDetail();
+        }
+        AbstractWidget target = switch (focus) {
             case SEARCH -> search;
             case PRICE -> input;
             case PICK -> firstChoice;
             case CANCEL -> cancel;
+            case SOURCE -> sourceInitial;
         };
         if (target == null || !target.active) {
-            if (cancel != null && cancel.active) target = cancel;
+            if (view == View.SOURCE) target = sourceCancel;
+            else if (cancel != null && cancel.active) target = cancel;
             else if (back != null && back.active) target = back;
             else if (search != null && search.active) target = search;
         }
@@ -203,11 +231,12 @@ final class ShopAdminScreen extends Screen {
             case EDIT, ADD -> Focus.PRICE;
             case PICK -> Focus.PICK;
             case REMOVE -> Focus.CANCEL;
+            case SOURCE -> Focus.SOURCE;
         };
     }
 
-    private boolean showsCatalog() { return layout.wide() || view == View.CATALOG; }
-    private boolean showsDetail() { return layout.wide() || view != View.CATALOG; }
+    private boolean showsCatalog() { return view == View.SOURCE || layout.wide() || view == View.CATALOG; }
+    private boolean showsDetail() { return view != View.SOURCE && (layout.wide() || view != View.CATALOG); }
     private boolean ready() { return snapshot.state() == State.READY; }
     private boolean unlocked() { return ready() && pending == null; }
 
@@ -215,22 +244,22 @@ final class ShopAdminScreen extends Screen {
     private List<Product> addableItems() { return products.stream().filter(product -> product.price() == 0).toList(); }
 
     private Product current() {
-        return products.stream().filter(product -> product.id().equals(selected)).findFirst().orElse(null);
+        var found = products.stream().filter(product -> product.id().equals(selected)).findFirst().orElse(null);
+        if (found != null) return found;
+        return held != null && held.id().equals(selected) ? held : null;
     }
 
     private void buildCatalog() {
         boolean enabled = unlocked() && view != View.REMOVE;
-        search = addRenderableWidget(new CatalogField(layout.search(), SEARCH, SEARCH, query, "", 96));
+        search = register(new CatalogField(layout.search(), SEARCH, SEARCH, query, "", 96));
         search.active = enabled;
         add = action(layout.add(), ADD, Tone.NORMAL, () -> {
-            view = View.PICK;
-            pickPage = 0;
-            tell(ADD_HINT, false);
-            rebuild(Focus.PICK);
+            view = View.SOURCE;
+            rebuild(Focus.SOURCE);
         });
         add.active = enabled;
         for (int index = 0; index < layout.catalogRows(); index++) {
-            rows.add(addRenderableWidget(new LedgerRow(layout.catalogRow(index), false)));
+            rows.add(register(new LedgerRow(layout.catalogRow(index), false)));
         }
         Rect catalog = layout.catalog();
         previous = action(new Rect(catalog.x(), layout.pagerY(), 70, CONTROL), PREVIOUS, Tone.NORMAL,
@@ -243,6 +272,99 @@ final class ShopAdminScreen extends Screen {
             page = 0;
             applyRows();
         });
+    }
+
+    private HeldSource readHeld() {
+        if (minecraft == null || minecraft.player == null) return new HeldSource(null, ItemStack.EMPTY, true);
+        ItemStack stack = minecraft.player.getMainHandItem();
+        if (stack.isEmpty()) return new HeldSource(null, ItemStack.EMPTY, true);
+        ItemStack icon = stack.copy();
+        var key = BuiltInRegistries.ITEM.getKey(stack.getItem());
+        if (key == null) return new HeldSource(null, icon, false);
+        String id = key.toString();
+        if (!ShopLine.validId(id) || !BuiltInRegistries.ITEM.containsKey(key)) return new HeldSource(null, icon, false);
+        long price = products.stream().filter(product -> product.id().equals(id) && product.price() > 0)
+                .mapToLong(Product::price).findFirst().orElse(0);
+        return new HeldSource(new Product(new Entry(id, price, true), stack.getHoverName().getString(), icon),
+                icon, false);
+    }
+
+    private void buildSource() {
+        HeldSource source = readHeld();
+        held = source.product();
+        var addables = addableItems();
+        boolean listActive = !addables.isEmpty() && unlocked();
+        ItemStack listIcon = addables.isEmpty() ? ItemStack.EMPTY : addables.get(0).icon().copy();
+        String listDetail = addables.isEmpty() ? LIST_EMPTY : LIST_COUNT.formatted(addables.size());
+        overlay = true;
+        try {
+            buildCatalog();
+        } finally {
+            overlay = false;
+        }
+        String heldDetail;
+        boolean heldActive;
+        Runnable heldAction = null;
+        if (source.empty()) {
+            heldDetail = HELD_EMPTY;
+            heldActive = false;
+        } else if (source.product() == null) {
+            heldDetail = HELD_UNSUPPORTED;
+            heldActive = false;
+        } else if (source.product().price() > 0) {
+            heldDetail = HELD_PRICED.formatted(prices.format(source.product().price()));
+            heldActive = unlocked();
+            Product priced = source.product();
+            heldAction = () -> editHeld(priced);
+        } else {
+            heldDetail = HELD_NEW;
+            heldActive = unlocked();
+            Product fresh = source.product();
+            heldAction = () -> addHeld(fresh);
+        }
+        heldRow = addRenderableWidget(new SourceRow(layout.sourceRow(0), HELD, heldDetail, source.icon(),
+                heldActive, heldAction));
+        listRow = addRenderableWidget(new SourceRow(layout.sourceRow(1), LIST, listDetail, listIcon, listActive,
+                () -> {
+                    view = View.PICK;
+                    pickPage = 0;
+                    tell(ADD_HINT, false);
+                    rebuild(Focus.PICK);
+                }));
+        sourceCancel = action(layout.sourceCancel(), CANCEL, Tone.NORMAL, this::sourceBack);
+        sourceInitial = heldActive ? heldRow : listActive ? listRow : sourceCancel;
+    }
+
+    private void editHeld(Product heldProduct) {
+        Product product = products.stream().filter(item -> item.id().equals(heldProduct.id())).findFirst()
+                .orElse(heldProduct);
+        select(product, false);
+        tell(HELD_EDIT.formatted(product.name()), false);
+    }
+
+    private void addHeld(Product heldProduct) {
+        held = heldProduct;
+        heldOrigin = true;
+        select(heldProduct, true);
+    }
+
+    private void sourceBack() {
+        view = View.CATALOG;
+        if (current() == null || current().price() == 0) selectFirst();
+        restoreDraft();
+        tell(SELECT_HINT, false);
+        rebuild(Focus.SEARCH);
+        if (add != null && add.active) setInitialFocus(add);
+    }
+
+    private boolean heldAdd() { return view == View.ADD && heldOrigin; }
+
+    private <T extends AbstractWidget> T register(T widget) {
+        if (overlay) {
+            dimmed.add(widget);
+            return widget;
+        }
+        return addRenderableWidget(widget);
     }
 
     private void movePage(int step) {
@@ -270,7 +392,7 @@ final class ShopAdminScreen extends Screen {
     }
 
     private void buildDetail() {
-        if (!ready()) return;
+        if (!ready() || view == View.SOURCE) return;
         if (!layout.wide()) {
             back = action(layout.back(), BACK, Tone.NORMAL, this::goBack);
             back.active = pending == null && view != View.REMOVE;
@@ -279,6 +401,7 @@ final class ShopAdminScreen extends Screen {
             case PICK -> buildPicker();
             case REMOVE -> buildConfirm();
             case CATALOG, EDIT, ADD -> buildPrice();
+            case SOURCE -> { }
         }
     }
 
@@ -288,7 +411,7 @@ final class ShopAdminScreen extends Screen {
         pickPages = Math.max(1, (items.size() + size - 1) / size);
         pickPage = Math.clamp(pickPage, 0, pickPages - 1);
         for (int index = 0; index < size && pickPage * size + index < items.size(); index++) {
-            var widget = addRenderableWidget(new LedgerRow(layout.pickerRow(index), true));
+            var widget = register(new LedgerRow(layout.pickerRow(index), true));
             widget.display(items.get(pickPage * size + index), unlocked());
             if (firstChoice == null) firstChoice = widget;
         }
@@ -319,17 +442,24 @@ final class ShopAdminScreen extends Screen {
         if (product == null || (product.price() == 0 && view != View.ADD)) return;
         boolean adding = view == View.ADD;
         if (product.entry().editable()) {
-            input = addRenderableWidget(new CatalogField(priceField(), NEW_PRICE, "", draft, SCRIP, 12));
+            input = register(new CatalogField(priceField(), NEW_PRICE, "", draft, SCRIP, 12));
             input.active = unlocked();
             input.setEditable(unlocked());
             input.setResponder(value -> { draft = value; updateSave(); });
         }
         if (adding) {
-            cancel = action(leftAction(88), PICK_ANOTHER, Tone.NORMAL, () -> {
-                view = View.PICK;
-                selected = null;
-                rebuild(Focus.PICK);
-            });
+            if (heldAdd()) {
+                cancel = action(leftAction(88), CHANGE_ITEM, Tone.NORMAL, () -> {
+                    view = View.SOURCE;
+                    rebuild(Focus.SOURCE);
+                });
+            } else {
+                cancel = action(leftAction(88), PICK_ANOTHER, Tone.NORMAL, () -> {
+                    view = View.PICK;
+                    selected = null;
+                    rebuild(Focus.PICK);
+                });
+            }
         } else {
             cancel = action(leftAction(88), REMOVE, Tone.DANGER, () -> {
                 view = View.REMOVE;
@@ -370,6 +500,11 @@ final class ShopAdminScreen extends Screen {
 
     private void goBack() {
         if (view == View.ADD) {
+            if (heldOrigin) {
+                view = View.SOURCE;
+                rebuild(Focus.SOURCE);
+                return;
+            }
             view = View.PICK;
             selected = null;
             rebuild(Focus.PICK);
@@ -426,7 +561,7 @@ final class ShopAdminScreen extends Screen {
         if (layout != null && !layout.fits()) return WINDOW;
         if (!ready()) return state(snapshot.state());
         if (pending != null) return pendingTicks >= 200 ? TIMEOUT : SAVING;
-        return notice;
+        return view == View.SOURCE ? SOURCE_HINT : notice;
     }
 
     @Override public void tick() {
@@ -436,6 +571,7 @@ final class ShopAdminScreen extends Screen {
     @Override public boolean keyPressed(int key, int scanCode, int mods) {
         if (layout == null || !layout.fits()) return super.keyPressed(key, scanCode, mods);
         if (key == GLFW.GLFW_KEY_ESCAPE && pending == null) {
+            if (view == View.SOURCE) { sourceBack(); return true; }
             if (view == View.REMOVE) { cancelRemove(); return true; }
             if (view == View.PICK || view == View.ADD || (view == View.EDIT && !layout.wide())) {
                 goBack();
@@ -494,20 +630,36 @@ final class ShopAdminScreen extends Screen {
             rightText(g, SCOPE, header.right() - 7, header.y() + 9, header.width() - font.width(TITLE) - 26, COVER_TEXT);
             if (layout.wide()) fill(g, new Rect(layout.catalog().right() + 3, header.bottom(), 4,
                     layout.status().y() - header.bottom()), SPINE);
-            if (showsCatalog()) drawCatalog(g);
-            if (showsDetail()) drawDetail(g);
+            if (view == View.SOURCE) {
+                if (layout.wide()) {
+                    drawCatalog(g);
+                    for (AbstractWidget widget : dimmed) widget.render(g, -1000, -1000, delta);
+                }
+                fill(g, layout.body(), 0x8A0E0B08);
+                drawPopup(g);
+            } else {
+                if (showsCatalog()) drawCatalog(g);
+                if (showsDetail()) drawDetail(g);
+            }
         }
         Rect status = layout.status();
         fill(g, status, INSET);
         String notice = statusText();
         Rect message = new Rect(status.x() + 6, status.y() + 3, Math.max(0, status.width() - 12),
                 Math.max(0, status.height() - 5));
-        boolean clipped = lines(g, notice, message, warning || (!ready() && snapshot.state() != State.LOADING)
-                ? 0xFF793529 : INK);
+        boolean clipped = lines(g, notice, message, (view != View.SOURCE && warning)
+                || (!ready() && snapshot.state() != State.LOADING) ? 0xFF793529 : INK);
         super.render(g, x, y, delta);
         if (clipped && status.contains(x, y)) {
             g.renderTooltip(font, font.split(Component.literal(notice), Math.max(1, Math.min(220, width - 24))), x, y);
         }
+    }
+
+    private void drawPopup(GuiGraphics g) {
+        Rect popup = layout.popup();
+        fill(g, popup, HIGHLIGHT);
+        outline(g, popup, BORDER);
+        text(g, SOURCE_TITLE, popup.x() + 6, popup.y() + 7, popup.width() - 12, INK);
     }
 
     private void drawCatalog(GuiGraphics g) {
@@ -544,12 +696,14 @@ final class ShopAdminScreen extends Screen {
         var product = current();
         if (view == View.REMOVE) {
             text(g, CONFIRM, x, r.y() + 8, r.width() - 12, DANGER);
-            drawProduct(g, product, x, r.y() + 26, r.width() - 12);
+            drawProduct(g, product, x, r.y() + 26, r.width() - 12, 1);
             lines(g, REMOVE_HINT, new Rect(x, r.y() + 54, r.width() - 12, layout.actionY() - r.y() - 58), INK);
             return;
         }
-        drawProduct(g, product, x, r.y() + 7, r.width() - 12);
-        rule(g, x, r.y() + 32, r.right() - 6);
+        boolean held = heldAdd();
+        if (held) drawProduct(g, product, x, r.y() + 3, r.width() - 12, 2);
+        else drawProduct(g, product, x, r.y() + 7, r.width() - 12, 1);
+        rule(g, x, held ? r.y() + 38 : r.y() + 32, r.right() - 6);
         Rect field = priceField();
         int activeWidth = field.x() - x - 5;
         if (view != View.ADD) {
@@ -565,24 +719,38 @@ final class ShopAdminScreen extends Screen {
                 text(g, SCRIP, x + 4, field.y() + 12, activeWidth - 8, SECONDARY);
             }
         }
-        if (input != null) lines(g, NEW_PRICE, new Rect(field.x(), r.y() + 37, field.width(), 19), SECONDARY);
+        if (input != null) {
+            lines(g, NEW_PRICE, new Rect(field.x(), held ? r.y() + 40 : r.y() + 37, field.width(), 19), SECONDARY);
+        }
         boolean invalid = input != null && !draft.isBlank() && priceValue() == 0;
         int messageY = field.bottom() + 4;
-        lines(g, invalid ? PRICE_ERROR : input == null ? REMOVE_ONLY : BULK,
-                new Rect(x, messageY, r.width() - 12, layout.actionY() - messageY - 3), invalid ? DANGER : SECONDARY);
+        String note = invalid ? PRICE_ERROR : input == null ? REMOVE_ONLY : held ? HELD_BULK : BULK;
+        lines(g, note, new Rect(x, messageY, r.width() - 12, layout.actionY() - messageY - 3),
+                invalid ? DANGER : SECONDARY);
         rule(g, x, layout.actionY() - 3, r.right() - 6);
     }
 
-    private void drawProduct(GuiGraphics g, Product product, int x, int y, int w) {
-        if (!product.icon().isEmpty()) g.renderItem(product.icon(), x, y + 2);
-        text(g, product.name(), x + 22, y, w - 22, INK);
-        text(g, product.id(), x + 22, y + 12, w - 22, SECONDARY);
+    private void drawProduct(GuiGraphics g, Product product, int x, int y, int w, int scale) {
+        if (!product.icon().isEmpty()) {
+            if (scale == 1) {
+                g.renderItem(product.icon(), x, y + 2);
+            } else {
+                g.pose().pushPose();
+                g.pose().translate(x, y, 0);
+                g.pose().scale(scale, scale, 1f);
+                g.renderItem(product.icon(), 0, 0);
+                g.pose().popPose();
+            }
+        }
+        int indent = 22 * scale;
+        text(g, product.name(), x + indent, scale == 1 ? y : y + 5, w - indent, INK);
+        text(g, product.id(), x + indent, scale == 1 ? y + 12 : y + 17, w - indent, SECONDARY);
     }
 
     private Rect priceField() {
         Rect r = layout.detail();
         int start = view == View.ADD ? r.x() + 6 : r.x() + r.width() * 46 / 100;
-        return new Rect(start, r.y() + 56, r.right() - 6 - start, CONTROL);
+        return new Rect(start, r.y() + (heldAdd() ? 52 : 56), r.right() - 6 - start, CONTROL);
     }
 
     private Rect leftAction(int w) { return new Rect(layout.detail().x() + 6, layout.actionY(), w, CONTROL); }
@@ -593,7 +761,7 @@ final class ShopAdminScreen extends Screen {
     }
 
     private ActionButton action(Rect r, String label, String visual, Tone tone, Runnable onClick) {
-        return addRenderableWidget(new ActionButton(r, label, visual, tone, onClick));
+        return register(new ActionButton(r, label, visual, tone, onClick));
     }
 
     private final class CatalogField extends EditBox {
@@ -673,6 +841,40 @@ final class ShopAdminScreen extends Screen {
             text(g, product.name(), rect.x() + 28, rect.y() + 7, rect.width() - 36 - font.width(value), INK);
             rightText(g, value, rect.right() - 4, rect.y() + 7, rect.width() - 30, INK);
             if (active && isFocused()) outline(g, rect, INK);
+        }
+
+        @Override protected void updateWidgetNarration(NarrationElementOutput output) { defaultButtonNarrationText(output); }
+    }
+
+    private final class SourceRow extends AbstractButton {
+        private final Rect rect;
+        private final String title;
+        private final String detail;
+        private final ItemStack icon;
+        private final Runnable onClick;
+
+        SourceRow(Rect rect, String title, String detail, ItemStack icon, boolean enabled, Runnable onClick) {
+            super(rect.x(), rect.y(), rect.width(), rect.height(), Component.literal(title + ". " + detail));
+            this.rect = rect;
+            this.title = title;
+            this.detail = detail;
+            this.icon = icon;
+            this.onClick = onClick;
+            this.active = enabled;
+        }
+
+        @Override public void onPress() {
+            if (active && onClick != null) activate(onClick);
+        }
+
+        @Override protected void renderWidget(GuiGraphics g, int x, int y, float delta) {
+            fill(g, rect, !active ? INSET : isHoveredOrFocused() ? HIGHLIGHT : PANEL);
+            outline(g, rect, INK);
+            if (active && isFocused()) outline(g, inset(rect), INK);
+            fill(g, new Rect(rect.x() + 4, rect.y() + 10, 18, 18), INSET);
+            if (!icon.isEmpty()) g.renderItem(icon, rect.x() + 5, rect.y() + 11);
+            text(g, title, rect.x() + 28, rect.y() + 4, rect.width() - 34, active ? INK : SECONDARY);
+            lines(g, detail, new Rect(rect.x() + 28, rect.y() + 15, rect.width() - 34, 20), SECONDARY);
         }
 
         @Override protected void updateWidgetNarration(NarrationElementOutput output) { defaultButtonNarrationText(output); }

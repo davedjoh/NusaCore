@@ -688,6 +688,19 @@ Istilah berikut dipakai dalam diskusi. PP, GP, dan uang belum dikunci sebagai ko
 - Daftar persetujuan GQ-080 terpisah dari daftar harga aktif. Mengeluarkan item tidak menghapus persetujuannya atau barang milik pemain; item itu bisa dimasukkan lagi dengan harga yang dipilih admin. Item di luar persetujuan tidak bisa ditambahkan atau diberi harga melalui editor. Rumus bulk dan `defaultPrice: 0` tetap.
 - Panduan penggunaan dan kontrak penyimpanan: [Shop setup](shop-setup.md#admin-catalog).
 
+### GQ-084: Item di tangan di katalog Penjual
+
+- Tanggal: 2026-12-06. Status: permintaan pengguna, diimplementasi di NusaCore 0.4.2-dev.
+- D1: `+ Tambah item` membuka popup dengan tepat dua sumber, `Pilih dari daftar` dan `Item di tangan`, plus `Batal`.
+- D2: memilih item di tangan langsung membuka tiket "set harga" yang sudah ada, bukan daftar antara.
+- D3: setiap langkah menampilkan ikon dan nama item, sehingga admin selalu melihat barangnya dan tidak menambah buta dari teks.
+- D4: item di tangan boleh item terdaftar apa pun, vanilla atau mod. Tidak ada filter item teknis di tugas ini.
+- D5: item yang sudah punya harga bisa diubah atau dikeluarkan tanpa memegangnya. Memegang hanya wajib untuk menambah item di luar roster.
+- D6: server membaca tangan utama admin sendiri. Klien hanya mengirim permintaan ADD biasa dan tidak pernah menyatakan apa yang dipegang.
+- D7: format jaringan `nusacore:shop_admin_v1` dan `nusacore:shop_admin_request_v1` tetap byte-compatible; tidak ada payload baru.
+- Menggantikan kalimat GQ-083 "Item di luar persetujuan tidak bisa ditambahkan atau diberi harga melalui editor". Roster GQ-080 tetap menjadi isi `Pilih dari daftar`, dan rumus bulk serta `defaultPrice: 0` tidak berubah.
+- Panduan penggunaan: [Shop setup](shop-setup.md#admin-catalog).
+
 ## Rekomendasi teknis yang belum disepakati
 
 ### Satu engine, dua scope
@@ -746,6 +759,8 @@ Rekomendasi saat ini: PP, GP dan uang adalah tiga saldo berbeda tanpa konversi i
 22. GQ-074 dan GQ-075 (2026-11-23): parameter harga bulk disepakati (ambang 16 unit, turun 2% per unit, lantai 40%, pulih 1% per jam, hanya untuk penjual dan item itu). Satu paket angka ekonomi juga disepakati: pajak aset 1000/200/5000 dengan frontier 3 km, pajak clan 300, guild 2500/500/250 dengan refund 50% dan cap 20, revival 150, cap kuda 2. `nusacore-transport.json` sudah mati sejak GQ-072.
 
 23. GQ-080 (2026-11-29) mengganti tabel harga GQ-075. Toko hanya membeli 12 barang berbentuk mentah yang pasokannya dibatasi dunia (ore dan loot struktur), `defaultPrice` menjadi 0. Farm enam besar (gold, iron, drowned, raid, witch, dan generator/crop) tidak lagi bernilai apa pun. Alasan: gold farm terbaik 14.400 ingot/jam, sehingga harga bulat yang mempertahankan anchor 300/jam adalah nol.
+
+24. GQ-084 (2026-12-06): katalog Penjual menerima item di tangan utama admin sebagai sumber tambahan di samping roster GQ-080. Item terdaftar apa pun boleh ditambahkan sambil dipegang; item yang sudah berharga tetap bisa diubah atau dikeluarkan tanpa memegangnya. Popup menampilkan ikon dan nama, dan server membaca tangan sendiri; format jaringan tidak berubah.
 
 19. GQ-060 sampai GQ-070 (2026-11-23) mengubah lingkup tax dan ekonomi: auction tanpa biaya (GQ-060), tax hanya aset/perusahaan/clan/transportasi (GQ-061), tax perusahaan ditunda (GQ-062), tax clan hanya ke owner (GQ-063), harga jual bulk turun per pemain per item dan pulih perlahan (GQ-064, GQ-070), tax aset berpola cincin dari lobby/maincity dengan sabuk murah 1-2.5 km dan frontier mahal di atas 2.5 km (GQ-065, GQ-068), tax clan sebagai biaya berulang di atas harga pembuatan (GQ-069), tax transportasi harga tetap (GQ-066), dan Easy NPC sebagai usulan basis NPC (GQ-067). Masih terbuka: nilai harga dasar/minimum/frontier dan batas 2 atau 3 km (masuk config), bentuk interpolasi, metrik jarak dan lintas dimensi, perilaku saat `/setlobby` dipindah, nominal dan siklus tax clan, serta laju pemulihan harga bulk.
 

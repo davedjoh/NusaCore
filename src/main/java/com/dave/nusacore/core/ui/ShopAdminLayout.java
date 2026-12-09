@@ -36,6 +36,32 @@ public record ShopAdminLayout(Rect panel, Rect header, Rect catalog, Rect detail
     public int catalogRows() { return wide ? 5 : 4; }
     public int pickerRows() { return wide ? 3 : 2; }
 
+    /** The two pages a wide book spreads, or the single compact page. */
+    public Rect body() {
+        return wide
+                ? new Rect(catalog.x(), catalog.y(), detail.right() - catalog.x(), catalog.height())
+                : catalog;
+    }
+
+    /** The source popup card, centered over the book body. */
+    public Rect popup() {
+        Rect body = body();
+        int w = wide ? 236 : Math.max(1, body.width() - 16);
+        int h = Math.min(134, Math.max(1, body.height()));
+        return new Rect(body.x() + (body.width() - w) / 2, body.y() + (body.height() - h) / 2, w, h);
+    }
+
+    /** One of the two source rows inside the popup: 0 for the held item, 1 for the approved list. */
+    public Rect sourceRow(int index) {
+        Rect popup = popup();
+        return new Rect(popup.x() + PAD, popup.y() + 22 + index * 40, Math.max(0, popup.width() - 2 * PAD), 38);
+    }
+
+    public Rect sourceCancel() {
+        Rect popup = popup();
+        return new Rect(popup.right() - PAD - 64, popup.bottom() - PAD - CONTROL, 64, CONTROL);
+    }
+
     public Rect search() { return new Rect(catalog.x(), catalog.y(), catalog.width() - 80, CONTROL); }
     public Rect add() { return new Rect(search().right() + 4, catalog.y(), 76, CONTROL); }
 
