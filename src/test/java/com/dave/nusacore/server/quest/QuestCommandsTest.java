@@ -116,6 +116,26 @@ class QuestCommandsTest {
     }
 
     @Test
+    void helpOffersClickableTemplatesAndHidesWhatTheCallerCannotRun() throws Exception {
+        setUp();
+
+        RecordingSource player = run("quest help");
+        assertTrue(player.messages.stream().anyMatch(line -> line.startsWith("/quest info")),
+                "a player sees the commands they can run");
+        assertTrue(player.messages.stream().noneMatch(line -> line.contains("/quest create")),
+                "an admin template is not shown without the node");
+
+        grant(PermissionNodes.QUEST_ADMIN, PermissionNodes.QUEST_PUBLISH, PermissionNodes.QUEST_TAKE);
+        RecordingSource admin = run("quest help");
+        assertTrue(admin.messages.stream().anyMatch(line ->
+                line.startsWith("/quest create personal block_break")), "create template is shown to an admin");
+        assertTrue(admin.messages.stream().anyMatch(line -> line.startsWith("/quest edit")),
+                "edit template is shown to an admin");
+        assertTrue(admin.messages.stream().anyMatch(line -> line.startsWith("/quest publish")),
+                "publish template is shown to a player who may publish");
+    }
+
+    @Test
     void everyQuestCommandIsDeniedWithoutItsNode() throws Exception {
         setUp();
 

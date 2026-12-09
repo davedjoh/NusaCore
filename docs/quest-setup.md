@@ -112,6 +112,11 @@ refused with "Invalid player data". `CommandTreeCheck` verifies the whole tree o
 
 ## Editing a quest
 
+`/quest help` lists the commands with clickable examples: click a line, replace the parts in `<angle brackets>`, press
+enter. The list is filtered by permission, so a player never sees an admin template the server would refuse. Tab
+completion still fills the fixed values (`scope`, `kind`, registry ids, titles, online players); there is no typo
+autocorrection, and an unknown or ambiguous title is refused rather than guessed.
+
 An administrator can change a quest without deleting it, so its progress survives. The title is quoted because it
 contains spaces:
 

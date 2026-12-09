@@ -4,6 +4,7 @@ import com.dave.nusacore.core.guild.Guild;
 import com.dave.nusacore.core.guild.GuildService;
 import com.dave.nusacore.core.message.MessageText;
 import com.dave.nusacore.core.message.Messages;
+import com.dave.nusacore.core.message.QuestHelpText;
 import com.dave.nusacore.core.message.QuestText;
 import com.dave.nusacore.core.permission.PermissionNodes;
 import com.dave.nusacore.core.quest.QuestDefinition;
@@ -96,6 +97,7 @@ public final class QuestCommands {
     public LiteralArgumentBuilder<CommandSourceStack> builder() {
         return LiteralArgumentBuilder.<CommandSourceStack>literal(COMMAND)
                 .executes(this::list)
+                .then(literal("help").executes(this::help))
                 .then(literal("list").executes(this::list))
                 .then(literal("info").executes(this::info))
                 .then(literal("points").executes(this::points))
@@ -328,6 +330,22 @@ public final class QuestCommands {
     // ---------------------------------------------------------------------------------------------------------
     // Views
     // ---------------------------------------------------------------------------------------------------------
+
+    /**
+     * {@code /quest help}: the command list with clickable examples.
+     *
+     * <p>No permission is needed to read the help. The lines are filtered by what the caller may run, so a player never
+     * sees an admin template that the server would refuse.
+     */
+    private int help(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        for (var line : QuestHelpText.lines(PermissionNodes.check(source, PermissionNodes.QUEST_TAKE),
+                PermissionNodes.check(source, PermissionNodes.QUEST_PUBLISH),
+                PermissionNodes.check(source, PermissionNodes.QUEST_ADMIN))) {
+            source.sendSuccess(() -> line, false);
+        }
+        return Command.SINGLE_SUCCESS;
+    }
 
     private int list(CommandContext<CommandSourceStack> context) {
         CommandSourceStack source = context.getSource();

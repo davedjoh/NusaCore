@@ -52,6 +52,7 @@ A fresh world ships with starter quests from `config/nusacore-quests.json`, read
 
 ```
 /quest                                      list the definitions
+/quest help                                 clickable examples for every command
 /quest info                                 your progress on each quest
 /quest points                               your PP and your guild's GP
 /quest create <scope> <kind> <subject|any> <target> <points> <scrip> <minContribution> <title...>
