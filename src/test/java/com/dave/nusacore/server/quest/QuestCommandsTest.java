@@ -194,7 +194,8 @@ class QuestCommandsTest {
 
         // Brigadier sorts completions by text, so the expectation is alphabetical, not declaration order.
         assertEquals(List.of("guild", "personal"), suggestions("quest create "));
-        assertEquals(List.of("admin", "block_break", "entity_kill"), suggestions("quest create personal "));
+        assertEquals(List.of("admin", "block_break", "block_place", "entity_breed", "entity_kill", "item_consume",
+                "item_craft", "item_pickup"), suggestions("quest create personal "));
 
         // The subject position offers the "any" literal plus the ids the chosen kind can match.
         List<String> blockSubjects = suggestions("quest create personal block_break ");
@@ -209,6 +210,24 @@ class QuestCommandsTest {
         assertEquals(List.of("Ship it"), suggestions("quest delete "), "delete suggests defined titles");
         assertEquals(List.of("alice", "bob"), suggestions("quest grant "), "grant suggests online players");
         assertEquals(List.of("Ship it"), suggestions("quest grant alice 1 "), "grant suggests titles");
+    }
+
+    @Test
+    void anAdminEditsAQuestByItsQuotedTitleAndKeepsTheId() throws Exception {
+        setUp();
+        grant(PermissionNodes.QUEST_ADMIN);
+        run("quest create personal block_break minecraft:stone 5 0 100 0 Kill five");
+        UUID id = service.definitions().get(0).id();
+
+        RecordingSource edited = run("quest edit \"Kill five\" target 12");
+        assertEquals(List.of(text(Messages.QUEST_UPDATED, "Kill five")), edited.messages);
+        assertEquals(12, service.definitions().get(0).target());
+        assertEquals(id, service.definitions().get(0).id(), "an edit keeps the id, so progress survives");
+
+        run("quest edit \"Kill five\" daily on");
+        assertTrue(service.definitions().get(0).daily());
+        run("quest edit \"Kill five\" active off");
+        assertFalse(service.definitions().get(0).active());
     }
 
     @Test

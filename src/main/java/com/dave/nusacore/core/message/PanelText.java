@@ -114,6 +114,36 @@ public final class PanelText {
     public static final String QUEST_GUILD = "guild";
     public static final String QUEST_PROGRESS = "%s / %s";
 
+    /**
+     * What a quest asks, in the menu's own language.
+     *
+     * <p>The subject is a registry id. It is shown with its namespace removed and underscores turned into spaces, so a
+     * player reads "pasang oak log" instead of "pasang minecraft:oak_log". The server writes the hint once so the client
+     * never has to know a registry.
+     */
+    public static String objective(com.dave.nusacore.core.quest.QuestObjective objective) {
+        String subject = shortId(objective.subject());
+        boolean any = subject.isEmpty();
+        return switch (objective.kind()) {
+            case BLOCK_BREAK -> any ? "Hancurkan blok apa saja" : "Hancurkan " + subject;
+            case BLOCK_PLACE -> any ? "Pasang blok apa saja" : "Pasang " + subject;
+            case ENTITY_KILL -> any ? "Kalahkan apa saja" : "Kalahkan " + subject;
+            case ENTITY_BREED -> any ? "Ternakkan hewan apa saja" : "Ternakkan " + subject;
+            case ITEM_CRAFT -> any ? "Buat item apa saja" : "Buat " + subject;
+            case ITEM_PICKUP -> any ? "Ambil item apa saja" : "Ambil " + subject;
+            case ITEM_CONSUME -> any ? "Pakai item apa saja" : "Pakai " + subject;
+            case ADMIN -> "Ditandai admin";
+        };
+    }
+
+    /** A registry id as a player reads it: no namespace, spaces for underscores. */
+    public static String shortId(String id) {
+        if (id == null || id.isEmpty()) return "";
+        int colon = id.indexOf(':');
+        String path = colon >= 0 ? id.substring(colon + 1) : id;
+        return path.replace('_', ' ');
+    }
+
     public static final String TAX_TITLE = "Pajak";
     public static final String TAX_CLEAR = "Tidak ada tagihan";
     public static final String TAX_CLEAR_SUB = "Semua pajakmu sudah lunas.";

@@ -5,6 +5,9 @@ import com.dave.nusacore.core.claim.ClaimKeys;
 import com.dave.nusacore.core.claim.ClaimMenuView;
 import com.dave.nusacore.core.currency.CurrencyHudState;
 import com.dave.nusacore.core.message.ClaimMenuText;
+import com.dave.nusacore.core.quest.QuestHudState;
+import com.dave.nusacore.core.quest.QuestObjectiveKind;
+import com.dave.nusacore.core.quest.QuestTracker;
 import com.dave.nusacore.network.ClaimHudPayload;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
@@ -31,6 +34,7 @@ final class NusaSidebarRenderer {
     private static final AtomicLong EPOCH = new AtomicLong();
     private static HudPanel panel;
     private static boolean panelCompact;
+    private static int panelQuestRows = -1;
     /** Set once the panel fails, so one bad frame cannot repeat the failure every tick. */
     private static boolean broken;
 
@@ -72,7 +76,8 @@ final class NusaSidebarRenderer {
                     return;
                 }
                 STATE.accept(payload.dimension(), payload.chunkX(), payload.chunkZ(), payload.status(),
-                        payload.detail(), payload.ownedClaimCount(), payload.currencyState(), payload.scripBalance());
+                        payload.detail(), payload.ownedClaimCount(), payload.currencyState(), payload.scripBalance(),
+                        payload.questState(), tracked(payload));
             });
         });
         HudRenderCallback.EVENT.register(NusaSidebarRenderer::render);
@@ -104,16 +109,34 @@ final class NusaSidebarRenderer {
         if (screenWidth < 182 + margin * 2) return;
         boolean showCurrency = STATE.currencyState() != CurrencyHudState.HIDDEN;
         boolean compact = screenHeight < (showCurrency ? 172 : 126) + margin * 2;
+        int desiredQuests = STATE.questState() == QuestHudState.HIDDEN ? 0
+                : Math.max(1, STATE.quests().size());
+        int questRows = compact ? 0 : HudPanel.fitQuestRows(screenHeight, margin, desiredQuests);
 
-        if (panel == null || compact != panelCompact) {
-            panel = HudPanel.create(compact);
+        if (panel == null || compact != panelCompact || questRows != panelQuestRows) {
+            panel = HudPanel.create(compact, questRows);
             panelCompact = compact;
+            panelQuestRows = questRows;
         }
         if (screenHeight < panel.height() + margin * 2) return;
         panel.place(screenWidth, margin);
         panel.update(client.player.getName().getString(), STATE.status(), STATE.detail(), currentChunk,
-                STATE.ownedClaimCount(), STATE.currencyState(), STATE.scripBalance());
+                STATE.ownedClaimCount(), STATE.currencyState(), STATE.scripBalance(), STATE.questState(),
+                STATE.quests());
         panel.render(g, delta.getGameTimeDeltaPartialTick(true));
+    }
+
+    /** The wire row as the same core value the tracker produced on the server. */
+    private static java.util.List<QuestTracker.Tracked> tracked(ClaimHudPayload payload) {
+        QuestObjectiveKind[] kinds = QuestObjectiveKind.values();
+        java.util.List<QuestTracker.Tracked> rows = new java.util.ArrayList<>();
+        for (ClaimHudPayload.TrackedQuest quest : payload.quests()) {
+            int kind = quest.kind() & 0xFF;
+            if (kind >= kinds.length) continue;
+            rows.add(new QuestTracker.Tracked(quest.title(), quest.progress(), quest.target(), kinds[kind],
+                    quest.daily(), quest.guild(), quest.contract()));
+        }
+        return rows;
     }
 
 }

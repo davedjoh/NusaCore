@@ -136,6 +136,7 @@ public final class Messages {
 
     // --- Quest: results -------------------------------------------------------
     public static final String QUEST_DEFINED = "nusacore.quest.defined";
+    public static final String QUEST_UPDATED = "nusacore.quest.updated";
     public static final String QUEST_DELETED = "nusacore.quest.deleted";
     public static final String QUEST_PROGRESSED = "nusacore.quest.progressed";
     public static final String QUEST_COMPLETED_REWARD = "nusacore.quest.completed.reward";
@@ -200,6 +201,16 @@ public final class Messages {
     public static final String QUEST_OBJECTIVE_KILL_ANY = "nusacore.quest.objective.kill.any";
     public static final String QUEST_OBJECTIVE_KILL = "nusacore.quest.objective.kill";
     public static final String QUEST_OBJECTIVE_ADMIN = "nusacore.quest.objective.admin";
+    public static final String QUEST_OBJECTIVE_PLACE_ANY = "nusacore.quest.objective.place.any";
+    public static final String QUEST_OBJECTIVE_PLACE = "nusacore.quest.objective.place";
+    public static final String QUEST_OBJECTIVE_CRAFT_ANY = "nusacore.quest.objective.craft.any";
+    public static final String QUEST_OBJECTIVE_CRAFT = "nusacore.quest.objective.craft";
+    public static final String QUEST_OBJECTIVE_PICKUP_ANY = "nusacore.quest.objective.pickup.any";
+    public static final String QUEST_OBJECTIVE_PICKUP = "nusacore.quest.objective.pickup";
+    public static final String QUEST_OBJECTIVE_CONSUME_ANY = "nusacore.quest.objective.consume.any";
+    public static final String QUEST_OBJECTIVE_CONSUME = "nusacore.quest.objective.consume";
+    public static final String QUEST_OBJECTIVE_BREED_ANY = "nusacore.quest.objective.breed.any";
+    public static final String QUEST_OBJECTIVE_BREED = "nusacore.quest.objective.breed";
     public static final String QUEST_REWARD_PP = "nusacore.quest.reward.pp";
     public static final String QUEST_REWARD_GP = "nusacore.quest.reward.gp";
     public static final String QUEST_REWARD_SCRIP = "nusacore.quest.reward.scrip";
@@ -590,6 +601,46 @@ public final class Messages {
     /** The objective fragment for an administrator-counted quest. */
     public static String questObjectiveAdmin() {
         return MessageText.resolve(QUEST_OBJECTIVE_ADMIN);
+    }
+
+    public static String questObjectivePlaceAny() {
+        return MessageText.resolve(QUEST_OBJECTIVE_PLACE_ANY);
+    }
+
+    public static String questObjectivePlace(String subject) {
+        return MessageText.resolve(QUEST_OBJECTIVE_PLACE, subject);
+    }
+
+    public static String questObjectiveCraftAny() {
+        return MessageText.resolve(QUEST_OBJECTIVE_CRAFT_ANY);
+    }
+
+    public static String questObjectiveCraft(String subject) {
+        return MessageText.resolve(QUEST_OBJECTIVE_CRAFT, subject);
+    }
+
+    public static String questObjectivePickupAny() {
+        return MessageText.resolve(QUEST_OBJECTIVE_PICKUP_ANY);
+    }
+
+    public static String questObjectivePickup(String subject) {
+        return MessageText.resolve(QUEST_OBJECTIVE_PICKUP, subject);
+    }
+
+    public static String questObjectiveConsumeAny() {
+        return MessageText.resolve(QUEST_OBJECTIVE_CONSUME_ANY);
+    }
+
+    public static String questObjectiveConsume(String subject) {
+        return MessageText.resolve(QUEST_OBJECTIVE_CONSUME, subject);
+    }
+
+    public static String questObjectiveBreedAny() {
+        return MessageText.resolve(QUEST_OBJECTIVE_BREED_ANY);
+    }
+
+    public static String questObjectiveBreed(String subject) {
+        return MessageText.resolve(QUEST_OBJECTIVE_BREED, subject);
     }
 
     /** One personal-point figure in a reward summary. */

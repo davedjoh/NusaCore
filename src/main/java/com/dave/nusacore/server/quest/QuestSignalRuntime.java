@@ -75,12 +75,22 @@ public final class QuestSignalRuntime {
     }
 
     /** Sends one observed activity to the quest engine, if it is ready. */
-    static void signal(ServerPlayer player, QuestObjectiveKind kind, String subject) {
+    public static void signal(ServerPlayer player, QuestObjectiveKind kind, String subject) {
+        signal(player, kind, subject, 1);
+    }
+
+    /**
+     * Sends one observed activity with an amount, so a picked-up stack of four counts as four.
+     *
+     * <p>Mixins and the gameplay listeners call this; nothing else should, because the repository expects one signal
+     * per observed fact and builds its own transaction around it.
+     */
+    public static void signal(ServerPlayer player, QuestObjectiveKind kind, String subject, int amount) {
         QuestService service = QuestStorageLifecycle.service().orElse(null);
         if (service == null || !service.ready()) {
             return;
         }
-        service.apply(new QuestRequest.Signal(player.getUUID(), kind, subject, 1))
+        service.apply(new QuestRequest.Signal(player.getUUID(), kind, subject, amount))
                 .whenComplete((result, failure) -> {
                     if (failure != null) {
                         LoggerFactory.getLogger("nusacore")

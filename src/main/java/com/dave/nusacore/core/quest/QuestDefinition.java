@@ -139,6 +139,37 @@ public record QuestDefinition(
                 false, createdAt);
     }
 
+    /** This definition with a different title. */
+    public QuestDefinition withTitle(String nextTitle) {
+        return new QuestDefinition(id, scope, nextTitle, objective, target, reward, minContribution, active, daily,
+                createdAt, publisherId, escrow, takenBy);
+    }
+
+    /** This definition with a different target. */
+    public QuestDefinition withTarget(long nextTarget) {
+        return new QuestDefinition(id, scope, title, objective, nextTarget, reward, minContribution, active, daily,
+                createdAt, publisherId, escrow, takenBy);
+    }
+
+    /** This definition with a different reward. A contract's escrow cannot be edited, because its money is already held. */
+    public QuestDefinition withReward(QuestReward nextReward) {
+        if (contract()) throw new IllegalStateException("a contract's reward is its held escrow");
+        return new QuestDefinition(id, scope, title, objective, target, nextReward, minContribution, active, daily,
+                createdAt, publisherId, escrow, takenBy);
+    }
+
+    /** This definition with a different minimum contribution. */
+    public QuestDefinition withMinContribution(long nextMinimum) {
+        return new QuestDefinition(id, scope, title, objective, target, reward, nextMinimum, active, daily,
+                createdAt, publisherId, escrow, takenBy);
+    }
+
+    /** This definition with a different daily flag. */
+    public QuestDefinition withDaily(boolean nextDaily) {
+        return new QuestDefinition(id, scope, title, objective, target, reward, minContribution, active, nextDaily,
+                createdAt, publisherId, escrow, takenBy);
+    }
+
     /** This definition with a different active flag. */
     public QuestDefinition withActive(boolean nextActive) {
         return new QuestDefinition(id, scope, title, objective, target, reward, minContribution, nextActive, daily,

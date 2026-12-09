@@ -410,7 +410,8 @@ public final class PanelRuntime {
             PanelPayload.Row row = new PanelPayload.Row(clip(definition.title(), PanelPayload.MAX_NAME),
                     (byte) definition.scope().ordinal(), (byte) definition.objective().kind().ordinal(),
                     definition.target(), counted, PanelText.reward(definition.reward(), guildScope),
-                    progress != null && progress.completedAt() != null, guildScope);
+                    progress != null && progress.completedAt() != null, guildScope,
+                    clip(PanelText.objective(definition.objective()), PanelPayload.MAX_HINT));
             if (definition.daily()) daily.add(row);
             else normal.add(row);
         }

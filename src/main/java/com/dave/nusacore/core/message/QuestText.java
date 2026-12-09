@@ -31,6 +31,7 @@ public final class QuestText {
         String detail = result.detail() == null ? "" : result.detail();
         return switch (result.status()) {
             case DEFINED -> MessageText.component(Messages.QUEST_DEFINED, title);
+            case UPDATED -> MessageText.component(Messages.QUEST_UPDATED, title);
             case DELETED -> MessageText.component(Messages.QUEST_DELETED);
             case PROGRESSED -> MessageText.component(Messages.QUEST_PROGRESSED, title, result.amount());
             case COMPLETED -> completed(result.quest());
@@ -124,6 +125,16 @@ public final class QuestText {
                     : Messages.questObjectiveBreak(subject);
             case ENTITY_KILL -> subject.isEmpty() ? Messages.questObjectiveKillAny()
                     : Messages.questObjectiveKill(subject);
+            case BLOCK_PLACE -> subject.isEmpty() ? Messages.questObjectivePlaceAny()
+                    : Messages.questObjectivePlace(subject);
+            case ITEM_CRAFT -> subject.isEmpty() ? Messages.questObjectiveCraftAny()
+                    : Messages.questObjectiveCraft(subject);
+            case ITEM_PICKUP -> subject.isEmpty() ? Messages.questObjectivePickupAny()
+                    : Messages.questObjectivePickup(subject);
+            case ITEM_CONSUME -> subject.isEmpty() ? Messages.questObjectiveConsumeAny()
+                    : Messages.questObjectiveConsume(subject);
+            case ENTITY_BREED -> subject.isEmpty() ? Messages.questObjectiveBreedAny()
+                    : Messages.questObjectiveBreed(subject);
             case ADMIN -> Messages.questObjectiveAdmin();
         };
     }

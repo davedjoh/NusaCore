@@ -51,6 +51,38 @@ final class HudSurfaces {
                         component.x() + component.width(), component.y() + component.height(), argb);
     }
 
+    /** The book's parchment page, with the same 1px border and top-left highlight as the stone panel. */
+    static final Surface BOOK = (context, component) -> {
+        int x = component.x();
+        int y = component.y();
+        int right = x + component.width();
+        int bottom = y + component.height();
+        context.fill(x, y, right, bottom, BookPalette.BORDER);
+        context.fill(x + 1, y + 1, right - 1, bottom - 1, BookPalette.PANEL);
+        context.fill(x + 2, y + 2, right - 2, y + 3, BookPalette.HIGHLIGHT);
+        context.fill(x + 2, y + 2, x + 3, bottom - 2, BookPalette.HIGHLIGHT);
+    };
+
+    /** A recessed parchment bar, used behind section headings. */
+    static final Surface BOOK_BAR = (context, component) -> {
+        int x = component.x();
+        int y = component.y();
+        int right = x + component.width();
+        int bottom = y + component.height();
+        context.fill(x, y, right, bottom, BookPalette.INSET);
+        context.fill(x, y, right, y + 1, BookPalette.HIGHLIGHT);
+    };
+
+    /** The leather title bar. */
+    static final Surface BOOK_COVER = (context, component) -> {
+        int x = component.x();
+        int y = component.y();
+        int right = x + component.width();
+        int bottom = y + component.height();
+        context.fill(x, y, right, bottom, BookPalette.COVER);
+        context.fill(x, bottom - 1, right, bottom, BookPalette.COVER_MUTED);
+    };
+
     private HudSurfaces() {
     }
 }

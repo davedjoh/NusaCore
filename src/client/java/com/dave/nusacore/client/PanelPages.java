@@ -397,9 +397,14 @@ final class PanelPages {
                 int barY = box.y() + 19;
                 g.fill(box.x() + 4, barY, box.right() - 4, barY + 4, INSET);
                 g.fill(box.x() + 4, barY, box.x() + 4 + (box.width() - 8) * row.percent() / 100, barY + 4, ACCENT);
-                String progress = String.format(PanelText.QUEST_PROGRESS, row.progress(), row.target());
-                String tail = progress + (row.completed() ? " · " + PanelText.QUEST_DONE : "");
-                g.drawString(font, tail, box.x() + 4, box.y() + 28, SECONDARY, false);
+                String progress = row.completed()
+                        ? String.format(PanelText.QUEST_PROGRESS, row.progress(), row.target()) + " · "
+                                + PanelText.QUEST_DONE
+                        : String.format(PanelText.QUEST_PROGRESS, row.progress(), row.target());
+                int progressWidth = font.width(progress);
+                String hint = clip(font, row.hint(), Math.max(0, box.width() - 12 - progressWidth));
+                g.drawString(font, hint, box.x() + 4, box.y() + 28, SECONDARY, false);
+                g.drawString(font, progress, box.right() - 4 - progressWidth, box.y() + 28, SECONDARY, false);
                 y += 46;
             }
             if (pages > 1) pager(g, font, content, y, questPage, pages, mouseX, mouseY, true);

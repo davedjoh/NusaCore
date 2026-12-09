@@ -133,6 +133,11 @@ public final class ClaimMenuText {
     public static final String SIDEBAR_CURRENCY_LOADING = "menunggu data";
     public static final String SIDEBAR_CURRENCY_UNAVAILABLE = "tidak tersedia";
     public static final String SIDEBAR_CURRENCY_TOO_WIDE = "Cek /scrip";
+    public static final String SIDEBAR_QUESTS = "Quest";
+    public static final String SIDEBAR_QUESTS_EMPTY = "Tidak ada quest aktif";
+    public static final String SIDEBAR_QUESTS_LOADING = "Menunggu quest";
+    public static final String SIDEBAR_QUESTS_UNAVAILABLE = "Quest tidak tersedia";
+    public static final String SIDEBAR_QUEST_PROGRESS = "%s/%s";
 
     /*
      * Server result keys as the menu shows them. Chat commands keep their own text in MessageText; the menu is

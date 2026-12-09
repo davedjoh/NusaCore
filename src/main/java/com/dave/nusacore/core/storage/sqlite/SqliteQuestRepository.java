@@ -415,6 +415,7 @@ public final class SqliteQuestRepository implements QuestRepository {
 
                 QuestResult result = switch (request) {
                     case QuestRequest.Create create -> createNow(connection, state, create, now);
+                    case QuestRequest.Update update -> updateNow(connection, state, update);
                     case QuestRequest.Delete delete -> deleteNow(connection, state, delete);
                     case QuestRequest.Signal signal -> signalNow(connection, state, signal, now, recipients, credits);
                     case QuestRequest.Grant grant -> grantNow(connection, state, grant, now, recipients, credits);
@@ -445,6 +446,29 @@ public final class SqliteQuestRepository implements QuestRepository {
         }
         writeDefinition(connection, definition);
         return QuestResult.quest(QuestResult.Status.DEFINED, definition);
+    }
+
+    /**
+     * Applies an administrator's edit to a quest that already exists.
+     *
+     * <p>The id and creation instant are part of the definition the command built, so progress rows keep pointing at
+     * the same quest. A contract cannot reach here: {@link QuestRequest.Update} refuses one, and this checks the store
+     * again so a stale command cannot edit one that appeared in between.
+     */
+    private static QuestResult updateNow(Connection connection, QuestState state, QuestRequest.Update update)
+            throws SQLException {
+        QuestDefinition next = update.definition();
+        QuestDefinition stored = state.definition(next.id()).orElse(null);
+        if (stored == null || stored.contract()) {
+            return QuestResult.of(QuestResult.Status.UNKNOWN_QUEST);
+        }
+        try {
+            QuestRules.validate(next);
+        } catch (IllegalArgumentException invalid) {
+            return QuestResult.of(QuestResult.Status.REWARD_INVALID, invalid.getMessage());
+        }
+        writeDefinition(connection, next);
+        return QuestResult.quest(QuestResult.Status.UPDATED, next);
     }
 
     /**

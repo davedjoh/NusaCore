@@ -79,7 +79,8 @@ class PanelPayloadTest {
 
     @Test
     void aQuestPageRoundTripsProgressAndRefusesToOverfill() {
-        var row = new PanelPayload.Row("Panen pertama", (byte) 0, (byte) 0, 16, 12, "+50 Scrip", false, false);
+        var row = new PanelPayload.Row("Panen pertama", (byte) 0, (byte) 0, 16, 12, "+50 Scrip", false, false,
+                "Panen blok apa saja");
         var original = new PanelPayload(PanelProtocol.PROTOCOL_VERSION, 7L, 4L, (byte) PanelPage.QUEST.ordinal(),
                 PanelPayload.READY, PanelPayload.Guild.empty(), new PanelPayload.Quest(25L, List.of(row), List.of()),
                 PanelPayload.Tax.empty(), PanelPayload.Claims.empty());

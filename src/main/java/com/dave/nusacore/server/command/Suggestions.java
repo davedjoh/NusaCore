@@ -127,4 +127,24 @@ public final class Suggestions {
             return titles;
         });
     }
+
+    /**
+     * The same titles, quoted, for an argument that must accept spaces.
+     *
+     * <p>Quotes are part of the suggestion because a raw title with a space would replace the argument with text the
+     * parser reads as several arguments.
+     */
+    public static SuggestionProvider<CommandSourceStack> quotedQuestTitles(Supplier<QuestService> quests) {
+        return of(() -> {
+            QuestService service = quests.get();
+            if (service == null || !service.ready()) {
+                return List.of();
+            }
+            List<String> titles = new ArrayList<>();
+            for (QuestDefinition definition : service.definitions()) {
+                titles.add('"' + definition.title().replace("\"", "\\\"") + '"');
+            }
+            return titles;
+        });
+    }
 }

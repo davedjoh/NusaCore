@@ -8,11 +8,18 @@ import com.dave.nusacore.core.claim.ClaimStore;
 import com.dave.nusacore.core.claim.LandHudView;
 import com.dave.nusacore.core.currency.CurrencyHudState;
 import com.dave.nusacore.core.currency.CurrencyService;
+import com.dave.nusacore.core.guild.Guild;
+import com.dave.nusacore.core.guild.GuildService;
 import com.dave.nusacore.core.permission.PermissionNodes;
+import com.dave.nusacore.core.quest.QuestHudState;
+import com.dave.nusacore.core.quest.QuestService;
+import com.dave.nusacore.core.quest.QuestTracker;
 import com.dave.nusacore.network.ClaimHudPayload;
 import com.dave.nusacore.network.ClaimMenuProtocol;
 import com.dave.nusacore.server.storage.ClaimStorageLifecycle;
 import com.dave.nusacore.server.storage.CurrencyStorageLifecycle;
+import com.dave.nusacore.server.storage.GuildStorageLifecycle;
+import com.dave.nusacore.server.storage.QuestStorageLifecycle;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
@@ -79,12 +86,21 @@ public final class ClaimHudRuntime {
         var land = store == null || store.unavailable() ? LandHudView.Chip.unavailable()
                 : !ClaimStorageLifecycle.ready() ? LandHudView.Chip.waiting()
                 : LandHudView.chip(true, store.findCached(key).orElse(null), id, ownedCount(id, store));
+        GuildService guilds = GuildStorageLifecycle.service().orElse(null);
+        UUID guildId = guilds == null ? null : guilds.guildOf(id).map(Guild::id).orElse(null);
         return snapshot(key, land, id, PermissionNodes.check(player, PermissionNodes.CURRENCY_BALANCE),
-                CurrencyStorageLifecycle::service);
+                CurrencyStorageLifecycle::service, PermissionNodes.check(player, PermissionNodes.QUEST_LIST),
+                QuestStorageLifecycle::service, guildId);
     }
 
     static ClaimHudPayload snapshot(ClaimKey key, LandHudView.Chip land, UUID viewer, boolean canReadBalance,
             Supplier<Optional<CurrencyService>> currencies) {
+        return snapshot(key, land, viewer, canReadBalance, currencies, false, Optional::empty, null);
+    }
+
+    static ClaimHudPayload snapshot(ClaimKey key, LandHudView.Chip land, UUID viewer, boolean canReadBalance,
+            Supplier<Optional<CurrencyService>> currencies, boolean canReadQuests,
+            Supplier<Optional<QuestService>> quests, UUID guildId) {
         var currencyState = CurrencyHudState.HIDDEN;
         long balance = 0L;
         if (canReadBalance) {
@@ -101,8 +117,29 @@ public final class ClaimHudRuntime {
                 }
             }
         }
+
+        QuestHudState questState = QuestHudState.HIDDEN;
+        java.util.List<ClaimHudPayload.TrackedQuest> tracked = java.util.List.of();
+        if (canReadQuests) {
+            QuestService service = quests.get().orElse(null);
+            if (service == null) {
+                questState = QuestHudState.UNAVAILABLE;
+            } else if (!service.ready()) {
+                questState = service.unavailable() ? QuestHudState.UNAVAILABLE : QuestHudState.LOADING;
+            } else {
+                questState = QuestHudState.READY;
+                java.util.List<ClaimHudPayload.TrackedQuest> rows = new java.util.ArrayList<>();
+                for (QuestTracker.Tracked quest : service.tracked(viewer, guildId, java.time.Instant.now(),
+                        ClaimHudPayload.MAX_TRACKED)) {
+                    rows.add(new ClaimHudPayload.TrackedQuest(quest.title(), quest.progress(), quest.target(),
+                            (byte) quest.kind().ordinal(), quest.daily(), quest.guild(), quest.contract()));
+                }
+                tracked = rows;
+            }
+        }
         return new ClaimHudPayload(ClaimMenuProtocol.SIDEBAR_PROTOCOL_VERSION, key.dimension(), key.chunkX(),
-                key.chunkZ(), land.status(), land.detail(), land.ownedClaimCount(), currencyState, balance);
+                key.chunkZ(), land.status(), land.detail(), land.ownedClaimCount(), currencyState, balance,
+                questState, tracked);
     }
 
     private static int ownedCount(UUID playerId, ClaimStore store) {

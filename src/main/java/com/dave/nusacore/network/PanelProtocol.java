@@ -9,8 +9,8 @@ import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
  * shop because a shop screen is opened by a keeper rather than by the menu.
  */
 public final class PanelProtocol {
-    /** Snapshot layout version carried inside every {@link PanelPayload}. */
-    public static final int PROTOCOL_VERSION = 4;
+    /** Snapshot layout version carried inside every {@link PanelPayload}. Bumped when a quest row gained its hint. */
+    public static final int PROTOCOL_VERSION = 5;
     /** Action layout version carried inside every {@link PanelActionRequest}. */
     public static final int ACTION_VERSION = 1;
 

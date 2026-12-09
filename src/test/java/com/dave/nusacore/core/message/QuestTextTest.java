@@ -69,6 +69,16 @@ class QuestTextTest {
                 QuestText.objectiveSummary(new QuestObjective(QuestObjectiveKind.ENTITY_KILL, "minecraft:zombie")));
         assertEquals("administrator grant",
                 QuestText.objectiveSummary(QuestObjective.any(QuestObjectiveKind.ADMIN)));
+        assertEquals("place minecraft:oak_log",
+                QuestText.objectiveSummary(new QuestObjective(QuestObjectiveKind.BLOCK_PLACE, "minecraft:oak_log")));
+        assertEquals("craft any item",
+                QuestText.objectiveSummary(QuestObjective.any(QuestObjectiveKind.ITEM_CRAFT)));
+        assertEquals("pick up minecraft:apple",
+                QuestText.objectiveSummary(new QuestObjective(QuestObjectiveKind.ITEM_PICKUP, "minecraft:apple")));
+        assertEquals("use minecraft:bread",
+                QuestText.objectiveSummary(new QuestObjective(QuestObjectiveKind.ITEM_CONSUME, "minecraft:bread")));
+        assertEquals("breed minecraft:cow",
+                QuestText.objectiveSummary(new QuestObjective(QuestObjectiveKind.ENTITY_BREED, "minecraft:cow")));
     }
 
     @Test

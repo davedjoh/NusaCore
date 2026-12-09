@@ -84,6 +84,21 @@ public sealed interface QuestRequest {
         }
     }
 
+    /**
+     * Replace an administrator quest with an edited copy of itself.
+     *
+     * <p>Only the definition's own fields may change. Its id and creation instant stay, so progress survives an edit;
+     * a contract is refused because its escrow is already held.
+     */
+    record Update(QuestDefinition definition) implements QuestRequest {
+        public Update {
+            Objects.requireNonNull(definition, "definition");
+            if (definition.contract()) {
+                throw new IllegalArgumentException("a contract cannot be edited by an administrator");
+            }
+        }
+    }
+
     /** Take an open contract. First one wins; a second take is refused. */
     record Take(UUID takerId, String title) implements QuestRequest {
         public Take {

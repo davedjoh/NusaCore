@@ -3,11 +3,14 @@ package com.dave.nusacore.client;
 import com.dave.nusacore.core.claim.ClaimMenuView;
 import com.dave.nusacore.core.currency.CurrencyHudState;
 import com.dave.nusacore.core.message.ClaimMenuText;
+import com.dave.nusacore.core.quest.QuestHudState;
+import com.dave.nusacore.core.quest.QuestTracker;
 
 import io.wispforest.owo.ui.component.Components;
 import io.wispforest.owo.ui.component.LabelComponent;
 import io.wispforest.owo.ui.container.Containers;
 import io.wispforest.owo.ui.container.FlowLayout;
+import io.wispforest.owo.ui.container.StackLayout;
 import io.wispforest.owo.ui.core.Color;
 import io.wispforest.owo.ui.core.HorizontalAlignment;
 import io.wispforest.owo.ui.core.Insets;
@@ -15,17 +18,22 @@ import io.wispforest.owo.ui.core.OwoUIAdapter;
 import io.wispforest.owo.ui.core.Sizing;
 import io.wispforest.owo.ui.core.VerticalAlignment;
 
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * The NusaCore sidebar, built from owo-ui components instead of raw fills.
  *
  * <p>owo is used for what it is good at: laying rows out without arithmetic, drawing item icons from the game's own
- * textures, and animating values through {@code AnimatableProperty}. The look is still ours — every panel is drawn by
- * {@link HudSurfaces}, not by owo's grey default, so the stone and moss palette does not move.
+ * textures, and animating values through {@code AnimatableProperty}. The look now follows the /menu book rather than the
+ * older stone HUD: a leather title bar over a parchment page, with the same moss accent for progress. A player should
+ * read the sidebar and the book as one product.
  *
  * <p>This class owns no game state. {@link NusaSidebarRenderer} keeps the connection epoch, the snapshot, and the
  * visibility rule, and calls {@link #update} then {@link #render}. Keeping that split means a change to the sidebar's
@@ -33,10 +41,24 @@ import net.minecraft.world.item.Items;
  */
 final class HudPanel {
     private static final int WIDTH = 182;
-    private static final int FULL_HEIGHT = 138;
-    private static final int COMPACT_HEIGHT = 126;
+    private static final int BASE_HEIGHT = 138;
+    private static final int QUEST_SECTION = 18;
+    private static final int QUEST_ROW = 20;
     private static final int SLIDE_TICKS = 180;
     private static final long FLASH_MILLIS = 700;
+
+    /** One drawn quest row, kept so a progress change costs a string instead of a rebuild. */
+    private static final class QuestRowView {
+        final LabelComponent title;
+        final LabelComponent count;
+        final FlowLayout fill;
+
+        QuestRowView(LabelComponent title, LabelComponent count, FlowLayout fill) {
+            this.title = title;
+            this.count = count;
+            this.fill = fill;
+        }
+    }
 
     private final OwoUIAdapter<FlowLayout> adapter;
     private final LabelComponent playerValue;
@@ -48,34 +70,37 @@ final class HudPanel {
     private final LabelComponent statusValue;
     private final LabelComponent detailValue;
     private final LabelComponent claimValue;
+    private final FlowLayout questList;
+    private final List<QuestRowView> questRows = new ArrayList<>();
+    private String questSignature = "";
 
     private long scripFlashUntil;
     private long lastScrip = Long.MIN_VALUE;
     private boolean appeared;
 
-    private HudPanel(int height) {
+    private HudPanel(int height, boolean withQuests) {
         this.adapter = OwoUIAdapter.createWithoutScreen(0, 0, WIDTH, height, (horizontal, vertical) -> {
             FlowLayout root = Containers.verticalFlow(horizontal, vertical);
-            root.surface(HudSurfaces.STONE);
+            root.surface(HudSurfaces.BOOK);
             root.padding(Insets.of(4, 5, 4, 5));
             root.gap(0);
             return root;
         });
         FlowLayout root = adapter.rootComponent;
 
-        // Title bar. owo's default panel is replaced by our own moss bar.
+        // Title bar. The leather cover matches the /menu book, so the HUD reads as the same object.
         FlowLayout header = Containers.horizontalFlow(Sizing.fill(100), Sizing.fixed(17));
-        header.surface(HudSurfaces.ACCENT_BAR);
+        header.surface(HudSurfaces.BOOK_COVER);
         header.padding(Insets.both(0, 5));
         header.verticalAlignment(VerticalAlignment.CENTER);
-        header.child(label(ClaimMenuText.TITLE, MenuPalette.ACCENT_TEXT, true));
+        header.child(label(ClaimMenuText.TITLE, BookPalette.COVER_TEXT, true));
         root.child(header);
 
         root.child(section(ClaimMenuText.SIDEBAR_PROFILE));
 
         FlowLayout playerRow = row();
-        playerRow.child(label(ClaimMenuText.SIDEBAR_PLAYER, MenuPalette.SECONDARY, false));
-        playerValue = rightAligned(MenuPalette.INK);
+        playerRow.child(label(ClaimMenuText.SIDEBAR_PLAYER, BookPalette.SECONDARY, false));
+        playerValue = rightAligned(BookPalette.INK);
         playerRow.child(playerValue);
         root.child(playerRow);
 
@@ -86,57 +111,73 @@ final class HudPanel {
         scripRow.verticalAlignment(VerticalAlignment.CENTER);
         scripIcon = Components.item(new ItemStack(Items.EMERALD));
         scripRow.child(scripIcon);
-        scripLabel = label(ClaimMenuText.SIDEBAR_BALANCE, MenuPalette.SECONDARY, false);
+        scripLabel = label(ClaimMenuText.SIDEBAR_BALANCE, BookPalette.SECONDARY, false);
         scripRow.child(scripLabel);
-        scripValue = rightAligned(MenuPalette.INK);
+        scripValue = rightAligned(BookPalette.INK);
         scripRow.child(scripValue);
         root.child(scripRow);
 
         root.child(section(ClaimMenuText.SIDEBAR_LAND));
 
         FlowLayout statusRow = row();
-        statusRow.child(dot(MenuPalette.ACCENT));
-        statusValue = rightAligned(MenuPalette.INK);
-        statusRow.child(label(ClaimMenuText.SIDEBAR_STATUS, MenuPalette.SECONDARY, false));
+        statusRow.child(dot(BookPalette.ACCENT));
+        statusValue = rightAligned(BookPalette.INK);
+        statusRow.child(label(ClaimMenuText.SIDEBAR_STATUS, BookPalette.SECONDARY, false));
         statusRow.child(statusValue);
         root.child(statusRow);
 
         // The chunk line gets the whole width: with an "Info" label beside it the value had no room left and was cut.
         FlowLayout detailRow = Containers.horizontalFlow(Sizing.fill(100), Sizing.fixed(11));
         detailRow.padding(Insets.left(5));
-        detailValue = label("", MenuPalette.SECONDARY, false);
+        detailValue = label("", BookPalette.SECONDARY, false);
         detailValue.horizontalSizing(Sizing.fill(100));
         detailRow.child(detailValue);
         root.child(detailRow);
 
         FlowLayout claimRow = row();
-        claimRow.child(label(ClaimMenuText.SIDEBAR_CLAIMS, MenuPalette.SECONDARY, false));
-        claimValue = rightAligned(MenuPalette.INK);
+        claimRow.child(label(ClaimMenuText.SIDEBAR_CLAIMS, BookPalette.SECONDARY, false));
+        claimValue = rightAligned(BookPalette.INK);
         claimRow.child(claimValue);
         root.child(claimRow);
 
         // Claim meter: an inset track with a moss fill over it, sized by percentage.
-        io.wispforest.owo.ui.container.StackLayout meter =
-                Containers.stack(Sizing.fill(100), Sizing.fixed(5));
+        StackLayout meter = Containers.stack(Sizing.fill(100), Sizing.fixed(5));
         meter.margins(Insets.of(3, 4, 5, 5));
         FlowLayout track = Containers.horizontalFlow(Sizing.fill(100), Sizing.fill(100));
-        track.surface(HudSurfaces.solid(MenuPalette.INSET));
+        track.surface(HudSurfaces.solid(BookPalette.INSET));
         meterFill = Containers.horizontalFlow(Sizing.fill(0), Sizing.fill(100));
-        meterFill.surface(HudSurfaces.solid(MenuPalette.ACCENT));
+        meterFill.surface(HudSurfaces.solid(BookPalette.ACCENT));
         meter.child(track);
         meter.child(meterFill);
         root.child(meter);
+
+        if (withQuests) {
+            root.child(section(ClaimMenuText.SIDEBAR_QUESTS));
+            questList = Containers.verticalFlow(Sizing.fill(100), Sizing.content());
+            questList.padding(Insets.left(5));
+            root.child(questList);
+        } else {
+            questList = null;
+        }
     }
 
-    /** Builds a panel for the given screen height, or reuses the one that already fits. */
-    static HudPanel create(boolean compact) {
-        HudPanel panel = new HudPanel(compact ? COMPACT_HEIGHT : FULL_HEIGHT);
+    /** Builds a panel for the given screen height and quest row count, or reuses the one that already fits. */
+    static HudPanel create(boolean compact, int questRows) {
+        int rows = Math.max(0, Math.min(3, questRows));
+        int height = compact ? 126 : BASE_HEIGHT + (rows > 0 ? QUEST_SECTION + rows * QUEST_ROW : 0);
+        HudPanel panel = new HudPanel(height, !compact && rows > 0);
         panel.adapter.inflateAndMount();
         return panel;
     }
 
     int height() {
         return adapter.height();
+    }
+
+    /** How many quest rows fit under the land block on this screen, up to the tracker's own cap. */
+    static int fitQuestRows(int screenHeight, int margin, int desired) {
+        int available = screenHeight - margin * 2 - BASE_HEIGHT - QUEST_SECTION;
+        return Math.max(0, Math.min(3, Math.min(desired, available / QUEST_ROW)));
     }
 
     /** Moves the panel to the top-right corner, in GUI coordinates. */
@@ -148,10 +189,11 @@ final class HudPanel {
      * Applies one snapshot.
      *
      * <p>Text changes do not rebuild the tree; only the labels are set, so a value that changes every tick costs a
-     * string, not a layout pass.
+     * string, not a layout pass. The quest rows are rebuilt only when the set of quests changes, not on every count.
      */
     void update(String playerName, ClaimMenuView.Status status, String detail, boolean currentChunk,
-            int ownedClaims, CurrencyHudState currency, long scrip) {
+            int ownedClaims, CurrencyHudState currency, long scrip, QuestHudState questState,
+            List<QuestTracker.Tracked> quests) {
         playerValue.text(Component.literal(playerName));
 
         boolean showCurrency = currency != CurrencyHudState.HIDDEN;
@@ -173,31 +215,111 @@ final class HudPanel {
             lastScrip = scrip;
         }
         scripValue.color(Color.ofArgb(System.currentTimeMillis() < scripFlashUntil
-                ? MenuPalette.ACCENT : MenuPalette.INK));
+                ? BookPalette.ACCENT : BookPalette.INK));
 
         if (currentChunk) {
             statusValue.text(Component.literal(ClaimMenuText.status(status)));
             statusValue.color(Color.ofArgb(switch (status) {
-                case OTHER -> MenuPalette.DANGER;
-                case UNKNOWN, WILDERNESS -> MenuPalette.SECONDARY;
-                case OWN, ADMIN -> MenuPalette.INK;
+                case OTHER -> BookPalette.DANGER;
+                case UNKNOWN, WILDERNESS -> BookPalette.SECONDARY;
+                case OWN, ADMIN -> BookPalette.INK;
             }));
             detailValue.text(Component.literal(detail == null ? "" : detail));
             claimValue.text(Component.literal(ClaimMenuText.claimSlot(ownedClaims, 1)));
             meterFill.horizontalSizing(Sizing.fill(ownedClaims > 0 ? 100 : 0));
         } else {
             statusValue.text(Component.literal(ClaimMenuText.HUD_WAITING));
-            statusValue.color(Color.ofArgb(MenuPalette.SECONDARY));
+            statusValue.color(Color.ofArgb(BookPalette.SECONDARY));
             detailValue.text(Component.literal(ClaimMenuText.SIDEBAR_WAITING));
             claimValue.text(Component.literal(""));
             meterFill.horizontalSizing(Sizing.fill(0));
         }
+
+        updateQuests(questState, quests);
 
         if (!appeared) {
             appeared = true;
             // Slide in once per panel, so joining a world does not make the sidebar pop.
             adapter.rootComponent.margins().animate(SLIDE_TICKS,
                     io.wispforest.owo.ui.core.Easing.CUBIC, Insets.none());
+        }
+    }
+
+    /**
+     * Rebuilds the quest rows when the chosen set changes, and updates their counts otherwise.
+     *
+     * <p>The signature leaves progress out on purpose: a block break changes a count, not which quests the tracker
+     * picked, and rebuilding three rows per block break would be wasted layout work.
+     */
+    private void updateQuests(QuestHudState state, List<QuestTracker.Tracked> quests) {
+        if (questList == null) return;
+        List<QuestTracker.Tracked> rows = state == QuestHudState.READY ? quests : List.of();
+        String signature = state.name() + "|" + rows.stream()
+                .map(quest -> quest.title() + '~' + quest.daily() + '~' + quest.guild() + '~' + quest.contract())
+                .collect(java.util.stream.Collectors.joining("|"));
+        if (!signature.equals(questSignature)) {
+            questSignature = signature;
+            rebuildQuests(state, rows);
+        }
+        for (int index = 0; index < questRows.size() && index < rows.size(); index++) {
+            QuestRowView view = questRows.get(index);
+            QuestTracker.Tracked quest = rows.get(index);
+            String count = String.format(ClaimMenuText.SIDEBAR_QUEST_PROGRESS, quest.progress(), quest.target());
+            view.count.text(Component.literal(count));
+            view.fill.horizontalSizing(Sizing.fill(quest.percent()));
+        }
+    }
+
+    private void rebuildQuests(QuestHudState state, List<QuestTracker.Tracked> quests) {
+        questList.clearChildren();
+        questRows.clear();
+        if (quests.isEmpty()) {
+            String message = switch (state) {
+                case LOADING -> ClaimMenuText.SIDEBAR_QUESTS_LOADING;
+                case UNAVAILABLE -> ClaimMenuText.SIDEBAR_QUESTS_UNAVAILABLE;
+                case HIDDEN -> "";
+                case READY -> ClaimMenuText.SIDEBAR_QUESTS_EMPTY;
+            };
+            if (!message.isEmpty()) {
+                FlowLayout messageRow = Containers.horizontalFlow(Sizing.fill(100), Sizing.fixed(14));
+                messageRow.child(label(message, BookPalette.SECONDARY, false));
+                questList.child(messageRow);
+            }
+            return;
+        }
+        for (QuestTracker.Tracked quest : quests) {
+            FlowLayout row = Containers.verticalFlow(Sizing.fill(100), Sizing.fixed(QUEST_ROW - 2));
+            row.gap(1);
+
+            FlowLayout line = Containers.horizontalFlow(Sizing.fill(100), Sizing.fixed(10));
+            line.gap(3);
+            line.verticalAlignment(VerticalAlignment.CENTER);
+            FlowLayout marker = Containers.horizontalFlow(Sizing.fixed(3), Sizing.fixed(7));
+            marker.surface(HudSurfaces.solid(quest.daily() ? BookPalette.ACCENT
+                    : quest.contract() ? BookPalette.BORDER : BookPalette.COVER));
+            line.child(marker);
+            String count = String.format(ClaimMenuText.SIDEBAR_QUEST_PROGRESS, quest.progress(), quest.target());
+            int titleRoom = Math.max(20, WIDTH - 16 - Minecraft.getInstance().font.width(count));
+            LabelComponent title = label(Minecraft.getInstance().font.plainSubstrByWidth(quest.title(), titleRoom),
+                    BookPalette.INK, false);
+            title.horizontalSizing(Sizing.expand());
+            LabelComponent countLabel = label(count, BookPalette.SECONDARY, false);
+            line.child(title);
+            line.child(countLabel);
+            row.child(line);
+
+            StackLayout bar = Containers.stack(Sizing.fill(100), Sizing.fixed(3));
+            bar.margins(Insets.of(1, 0, 0, 0));
+            FlowLayout track = Containers.horizontalFlow(Sizing.fill(100), Sizing.fill(100));
+            track.surface(HudSurfaces.solid(BookPalette.INSET));
+            FlowLayout fill = Containers.horizontalFlow(Sizing.fill(quest.percent()), Sizing.fill(100));
+            fill.surface(HudSurfaces.solid(BookPalette.ACCENT));
+            bar.child(track);
+            bar.child(fill);
+            row.child(bar);
+
+            questList.child(row);
+            questRows.add(new QuestRowView(title, countLabel, fill));
         }
     }
 
@@ -234,11 +356,11 @@ final class HudPanel {
 
     private static FlowLayout section(String text) {
         FlowLayout bar = Containers.horizontalFlow(Sizing.fill(100), Sizing.fixed(14));
-        bar.surface(HudSurfaces.INSET_BAR);
+        bar.surface(HudSurfaces.BOOK_BAR);
         bar.padding(Insets.left(5));
         bar.margins(Insets.of(3, 1, 0, 0));
         bar.verticalAlignment(VerticalAlignment.CENTER);
-        bar.child(label(text, MenuPalette.INK, false));
+        bar.child(label(text, BookPalette.INK, false));
         return bar;
     }
 

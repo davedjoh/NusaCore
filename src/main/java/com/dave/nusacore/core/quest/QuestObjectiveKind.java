@@ -18,6 +18,21 @@ public enum QuestObjectiveKind {
     /** A living entity a player killed. The subject is an entity type id, or empty for any entity. */
     ENTITY_KILL,
 
+    /** A block a player placed. The subject is a block id, or empty for any block. */
+    BLOCK_PLACE,
+
+    /** An item a player took out of a crafting result slot. The subject is an item id, or empty for any item. */
+    ITEM_CRAFT,
+
+    /** An item a player picked up from the ground. The subject is an item id, or empty for any item. */
+    ITEM_PICKUP,
+
+    /** An item a player finished using, such as food or a potion. The subject is an item id. */
+    ITEM_CONSUME,
+
+    /** A baby animal produced by two breeding animals. The subject is the parent entity type id. */
+    ENTITY_BREED,
+
     /**
      * Progress granted by an administrator.
      *

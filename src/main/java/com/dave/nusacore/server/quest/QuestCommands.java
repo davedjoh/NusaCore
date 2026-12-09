@@ -106,6 +106,7 @@ public final class QuestCommands {
                                 .executes(context -> delete(context,
                                         StringArgumentType.getString(context, "title")))))
                 .then(grantNode())
+                .then(editNode())
                 .then(publishNode())
                 .then(literal("board").executes(this::board))
                 .then(contractMoveNode("take", PermissionNodes.QUEST_TAKE))
@@ -180,8 +181,9 @@ public final class QuestCommands {
                 // The kind has not been typed yet, so there is nothing to narrow the list by.
             }
             Registry<?> registry = switch (kindText.trim().toUpperCase(Locale.ROOT)) {
-                case "ENTITY_KILL" -> BuiltInRegistries.ENTITY_TYPE;
-                case "BLOCK_BREAK" -> BuiltInRegistries.BLOCK;
+                case "ENTITY_KILL", "ENTITY_BREED" -> BuiltInRegistries.ENTITY_TYPE;
+                case "BLOCK_BREAK", "BLOCK_PLACE" -> BuiltInRegistries.BLOCK;
+                case "ITEM_CRAFT", "ITEM_PICKUP", "ITEM_CONSUME" -> BuiltInRegistries.ITEM;
                 default -> null;
             };
             if (registry != null) {
@@ -196,6 +198,73 @@ public final class QuestCommands {
             }
             return builder.buildFuture();
         };
+    }
+
+    /**
+     * {@code /quest edit "title" <field> <value>}.
+     *
+     * <p>Titles are quoted because they contain spaces and the value often does too. The field is a literal, so the
+     * parser knows whether the value is a number, a switch, or free text before it reads it. Editing keeps the id, so
+     * progress survives; the reward fields edit one figure at a time and keep the rest.
+     */
+    private LiteralArgumentBuilder<CommandSourceStack> editNode() {
+        return literal("edit")
+                .then(string("title")
+                        .suggests(Suggestions.quotedQuestTitles(quests))
+                        .then(literal("title")
+                                .then(string("value").executes(context -> edit(context, definition ->
+                                        definition.withTitle(StringArgumentType.getString(context, "value"))))))
+                        .then(literal("target")
+                                .then(integer("value").executes(context -> edit(context, definition ->
+                                        definition.withTarget(IntegerArgumentType.getInteger(context, "value"))))))
+                        .then(literal("points")
+                                .then(longArg("value").executes(context -> edit(context, definition ->
+                                        definition.withReward(new QuestReward(
+                                                LongArgumentType.getLong(context, "value"),
+                                                definition.reward().scrip(), definition.reward().items(),
+                                                definition.reward().shareItems()))))))
+                        .then(literal("scrip")
+                                .then(longArg("value").executes(context -> edit(context, definition ->
+                                        definition.withReward(new QuestReward(
+                                                definition.reward().points(),
+                                                LongArgumentType.getLong(context, "value"),
+                                                definition.reward().items(),
+                                                definition.reward().shareItems()))))))
+                        .then(literal("min")
+                                .then(longArg("value").executes(context -> edit(context, definition ->
+                                        definition.withMinContribution(
+                                                LongArgumentType.getLong(context, "value"))))))
+                        .then(literal("daily")
+                                .then(literal("on").executes(context -> edit(context,
+                                        definition -> definition.withDaily(true))))
+                                .then(literal("off").executes(context -> edit(context,
+                                        definition -> definition.withDaily(false)))))
+                        .then(literal("active")
+                                .then(literal("on").executes(context -> edit(context,
+                                        definition -> definition.withActive(true))))
+                                .then(literal("off").executes(context -> edit(context,
+                                        definition -> definition.withActive(false))))));
+    }
+
+    /** Resolves the quoted title, applies one change to it, and reports the update. */
+    private int edit(CommandContext<CommandSourceStack> context,
+            Function<QuestDefinition, QuestDefinition> change) {
+        CommandSourceStack source = context.getSource();
+        if (!require(source, PermissionNodes.QUEST_ADMIN)) return 0;
+        QuestService service = quests.get();
+        if (!ready(service, source)) return 0;
+        Optional<QuestDefinition> found = resolveQuest(service, source, StringArgumentType.getString(context, "title"));
+        if (found.isEmpty()) return Command.SINGLE_SUCCESS;
+        QuestDefinition next;
+        try {
+            next = change.apply(found.get());
+        } catch (IllegalArgumentException invalid) {
+            source.sendFailure(MessageText.component(Messages.QUEST_REWARD_INVALID, invalid.getMessage()));
+            return Command.SINGLE_SUCCESS;
+        }
+        service.apply(new QuestRequest.Update(next))
+                .whenComplete((result, failure) -> deliver(source, () -> report(source, result, failure)));
+        return Command.SINGLE_SUCCESS;
     }
 
     /** {@code /quest grant <player> <amount> <title...>}. */
@@ -609,6 +678,10 @@ public final class QuestCommands {
 
     private static RequiredArgumentBuilder<CommandSourceStack, String> text(String name) {
         return RequiredArgumentBuilder.<CommandSourceStack, String>argument(name, StringArgumentType.greedyString());
+    }
+
+    private static RequiredArgumentBuilder<CommandSourceStack, String> string(String name) {
+        return RequiredArgumentBuilder.<CommandSourceStack, String>argument(name, StringArgumentType.string());
     }
 
     private static RequiredArgumentBuilder<CommandSourceStack, Integer> integer(String name,

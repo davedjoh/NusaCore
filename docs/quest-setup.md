@@ -33,7 +33,7 @@ without someone typing seven commands after every reset.
 | `key` | yes | stable identity, 1-64 lower-case letters, digits, `_`, `-` |
 | `scope` | yes | `personal` or `guild` |
 | `title` | yes | 3-48 characters, one line, what the player reads |
-| `objective.kind` | yes | `block_break`, `entity_kill`, or `admin` |
+| `objective.kind` | yes | `block_break`, `block_place`, `entity_kill`, `entity_breed`, `item_craft`, `item_pickup`, `item_consume`, or `admin` |
 | `objective.subject` | no | a namespaced id to match, empty or absent for any |
 | `target` | yes | how much completes it, 1 to 1,000,000 |
 | `reward.points` | no | PP for a personal quest, GP for a guild quest |
@@ -78,10 +78,28 @@ can edit the file freely, and the only way to remove a quest is the same command
 
 `/quest create <scope> <kind> <subject|any> <target> <points> <scrip> <minContribution> <title...>`.
 
-The subject is the exact thing the quest counts: a block id for `block_break`, an entity id for `entity_kill`. It is a
-required argument, and `any` is the only way to ask for "count everything". That is deliberate. Before this, the command stored an
+The subject is the exact thing the quest counts: a block id for `block_break` and `block_place`, an entity id for
+`entity_kill` and `entity_breed`, and an item id for `item_craft`, `item_pickup`, and `item_consume`. It is a required
+argument, and `any` is the only way to ask for "count everything". That is deliberate. Before this, the command stored an
 objective with no subject, and a quest titled "kill chickens" advanced on every kill — the objective counted any entity
 because nobody had said which one. Counting everything is now something the creator has to type.
+
+## What each kind observes
+
+| Kind | Counted by | Subject |
+|---|---|---|
+| `block_break` | a block a player broke | block id |
+| `block_place` | a block a player placed successfully | block id |
+| `entity_kill` | a living entity a player killed | entity type id |
+| `entity_breed` | a baby produced by two animals a player fed | parent entity type id |
+| `item_craft` | the stack a player took from a crafting result slot | item id |
+| `item_pickup` | a stack a player picked up from the ground | item id |
+| `item_consume` | an item a player finished using, such as food or a potion | item id |
+| `admin` | `/quest grant` | free label, never matched |
+
+A stack counts as its size: a shift-click that crafts four planks moves the quest by four, not by one. A pickup that the
+inventory refuses is not counted, because the item stays on the ground. Breeding is attributed to the player who fed the
+animals; a mob that breeds on its own does not advance anybody's quest.
 
 The subject is completed from the registry the chosen kind matches, so the ids are the ones the game actually uses. An id
 that is not in the registry is still accepted (the loader does not check it against the registry) and simply never
@@ -91,6 +109,39 @@ The subject uses a vanilla argument type. That is not a style choice: a custom a
 vanilla's serializer, and until it is, the server cannot send its command tree to a joining client, so every player is
 refused with "Invalid player data". `CommandTreeCheck` verifies the whole tree on every start and logs
 `Command tree is serializable: N argument node(s)`, so that failure is one line instead of a broken join.
+
+## Editing a quest
+
+An administrator can change a quest without deleting it, so its progress survives. The title is quoted because it
+contains spaces:
+
+```
+/quest edit "Starter: Stone Breaker" target 64
+/quest edit "Starter: Stone Breaker" points 20
+/quest edit "Starter: Stone Breaker" scrip 100
+/quest edit "Starter: Stone Breaker" min 2
+/quest edit "Starter: Stone Breaker" daily on
+/quest edit "Starter: Stone Breaker" active off
+/quest edit "Starter: Stone Breaker" title "Starter: Stone and Dirt"
+```
+
+`points` and `scrip` change one figure and keep the other, the item list, and the split flag. `active off` stops the quest
+counting and hides it from players without deleting anything; `active on` resumes it with its old progress. Changing
+`daily` moves the quest to a different cycle, so today's count starts from zero. A title shared by two quests is still
+refused rather than guessed.
+
+A quest that comes from `config/nusacore-quests.json` is rewritten by that file on the next restart. Edit the file for
+those quests; `/quest edit` is for quests made with `/quest create`.
+
+## The sidebar tracker
+
+The sidebar shows up to three active quests with a title, a count, and a progress bar. It picks a daily quest first
+(its progress expires at 00.00 UTC), then a contract the player has taken, then the ordinary quests nearest to
+completion. A finished quest disappears from the tracker; the Quest page in `/menu` still lists it as done.
+
+The tracker follows the `nusacore.quest.list` permission, the same node the Quest page uses. A player without it sees
+no quest section rather than a misleading empty one. At a very short window the tracker is dropped before the land
+panel, so the HUD never spills off the screen.
 
 ## Daily quests
 
@@ -123,18 +174,20 @@ the money table are in [`quest-contract.md`](quest-contract.md).
 
 ## What this slice does not do
 
-- No quest acceptance, selection, or cycle reset. Every offered quest counts from the moment it exists, and the cycle
-  column stays 1.
+- No quest acceptance, selection, or cycle reset beyond the daily UTC day. Every offered quest counts from the moment
+  it exists.
 - No dynamic item budget (GQ-031); item counts are stated directly.
 - No GP spending and no guild tree.
-- No Quest page in `/menu`. The tab is still marked `soon`; the wire contract for it is
-  [`guild-quest-panels.md`](guild-quest-panels.md).
+- No admin editor in `/menu`. Creating and editing stay command-driven; the Quest page is read-only for players.
+- No contract board in `/menu`; `/quest board` and the move commands remain the way to take and release one.
 
 ## Verification
 
 Unit tests cover the file format (`QuestConfigTest`), the idempotent apply against the real SQLite repository
-(`QuestConfigApplyTest`), the message wording (`QuestTextTest`), and the progress-line limiter
-(`QuestFeedbackThrottleTest`). The boot check is the two log lines:
+(`QuestConfigApplyTest`), the message wording (`QuestTextTest`), the progress-line limiter
+(`QuestFeedbackThrottleTest`), the tracker's selection rule (`QuestTrackerTest`), the sidebar payload
+(`ClaimHudPayloadTest`), and an edit keeping progress while an inactive quest stops counting
+(`SqliteQuestRepositoryTest`). The command edit path is exercised end to end in `QuestCommandsTest`. The boot check is the two log lines:
 
 ```
 Quest storage loaded 3 quest(s)

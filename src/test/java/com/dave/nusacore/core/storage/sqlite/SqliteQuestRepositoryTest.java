@@ -460,6 +460,33 @@ class SqliteQuestRepositoryTest {
     }
 
     // ---------------------------------------------------------------------------------------------------------
+    // Administrator edits
+    // ---------------------------------------------------------------------------------------------------------
+
+    @Test
+    void anEditKeepsProgressAndAnInactiveQuestStopsCounting() throws Exception {
+        Path database = temp.resolve("economy.db");
+        SqliteQuestRepository repository = open(database);
+        UUID questId = UUID.randomUUID();
+        apply(repository, createPersonal(questId, 10, 50, List.of()));
+        signal(repository, QuestObjectiveKind.BLOCK_BREAK, "minecraft:stone", 3);
+
+        QuestDefinition before = repository.loadAll().join().valueOrNull().state().definition(questId).orElseThrow();
+        assertResult(QuestResult.Status.UPDATED, apply(repository,
+                new QuestRequest.Update(before.withTitle("Batu baru").withTarget(20).withActive(false))));
+
+        QuestDefinition after = repository.loadAll().join().valueOrNull().state().definition(questId).orElseThrow();
+        assertEquals("Batu baru", after.title());
+        assertEquals(20, after.target());
+        assertFalse(after.active());
+        assertEquals(3, progress(database, questId, PLAYER), "the count survives the edit");
+
+        assertResult(QuestResult.Status.NO_MATCH, signal(repository, QuestObjectiveKind.BLOCK_BREAK,
+                "minecraft:stone", 1));
+        assertEquals(3, progress(database, questId, PLAYER), "an inactive quest no longer counts");
+    }
+
+    // ---------------------------------------------------------------------------------------------------------
 
     private SqliteQuestRepository open(Path database) throws SQLException {
         SqliteQuestRepository repository =

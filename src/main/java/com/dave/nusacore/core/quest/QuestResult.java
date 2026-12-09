@@ -49,6 +49,8 @@ public record QuestResult(Status status, QuestDefinition quest, long amount, Str
     public enum Status {
         // --- accepted, with a change ---
         DEFINED(true),
+        /** An administrator changed a quest's own fields; progress is untouched. */
+        UPDATED(true),
         DELETED(true),
         PROGRESSED(true),
         COMPLETED(true),

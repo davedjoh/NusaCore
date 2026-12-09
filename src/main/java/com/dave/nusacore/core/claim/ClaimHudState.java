@@ -1,10 +1,14 @@
 package com.dave.nusacore.core.claim;
 
 import com.dave.nusacore.core.currency.CurrencyHudState;
+import com.dave.nusacore.core.quest.QuestHudState;
+import com.dave.nusacore.core.quest.QuestTracker;
+
+import java.util.List;
 
 /**
  * Latest sidebar snapshot for this connection. Land fields are only rendered if {@link #describes} matches the
- * current chunk; the wallet belongs to the player and is not tied to the chunk.
+ * current chunk; the wallet and the quest tracker belong to the player and are not tied to the chunk.
  */
 public final class ClaimHudState {
     private String dimension = "";
@@ -15,6 +19,8 @@ public final class ClaimHudState {
     private int ownedClaimCount;
     private CurrencyHudState currencyState = CurrencyHudState.HIDDEN;
     private long scripBalance;
+    private QuestHudState questState = QuestHudState.HIDDEN;
+    private List<QuestTracker.Tracked> quests = List.of();
     private boolean has;
 
     /** True when the client holds any sidebar answer at all. */
@@ -28,6 +34,15 @@ public final class ClaimHudState {
     public int ownedClaimCount() { return ownedClaimCount; }
     public CurrencyHudState currencyState() { return currencyState; }
     public long scripBalance() { return scripBalance; }
+    public QuestHudState questState() { return questState; }
+    public List<QuestTracker.Tracked> quests() { return quests; }
+
+    /** A snapshot from before the quest tracker joined the sidebar; it carries a hidden tracker. */
+    public boolean accept(String dimension, int x, int z, ClaimMenuView.Status status, String detail, int owned,
+            CurrencyHudState currencyState, long scripBalance) {
+        return accept(dimension, x, z, status, detail, owned, currencyState, scripBalance, QuestHudState.HIDDEN,
+                List.of());
+    }
 
     /**
      * Stores a snapshot for rendering after the client has checked its connection and protocol.
@@ -35,15 +50,20 @@ public final class ClaimHudState {
      * @return true when the answer was applied and should be redrawn
      */
     public boolean accept(String dimension, int x, int z, ClaimMenuView.Status status, String detail, int owned,
-            CurrencyHudState currencyState, long scripBalance) {
+            CurrencyHudState currencyState, long scripBalance, QuestHudState questState,
+            List<QuestTracker.Tracked> quests) {
         if (status == null) return false;
         String nextDetail = detail == null ? "" : detail;
         int nextOwned = Math.max(0, owned);
         var nextCurrencyState = currencyState == null ? CurrencyHudState.HIDDEN : currencyState;
         long nextBalance = nextCurrencyState == CurrencyHudState.READY ? Math.max(0L, scripBalance) : 0L;
+        var nextQuestState = questState == null ? QuestHudState.HIDDEN : questState;
+        List<QuestTracker.Tracked> nextQuests = nextQuestState == QuestHudState.READY && quests != null
+                ? List.copyOf(quests) : List.of();
         if (has && this.dimension.equals(dimension) && this.chunkX == x && this.chunkZ == z
                 && this.status == status && this.detail.equals(nextDetail) && this.ownedClaimCount == nextOwned
-                && this.currencyState == nextCurrencyState && this.scripBalance == nextBalance) return false;
+                && this.currencyState == nextCurrencyState && this.scripBalance == nextBalance
+                && this.questState == nextQuestState && this.quests.equals(nextQuests)) return false;
         this.dimension = dimension;
         this.chunkX = x;
         this.chunkZ = z;
@@ -52,6 +72,8 @@ public final class ClaimHudState {
         this.ownedClaimCount = nextOwned;
         this.currencyState = nextCurrencyState;
         this.scripBalance = nextBalance;
+        this.questState = nextQuestState;
+        this.quests = nextQuests;
         this.has = true;
         return true;
     }
@@ -66,6 +88,8 @@ public final class ClaimHudState {
         ownedClaimCount = 0;
         currencyState = CurrencyHudState.HIDDEN;
         scripBalance = 0L;
+        questState = QuestHudState.HIDDEN;
+        quests = List.of();
         has = false;
     }
 

@@ -55,6 +55,8 @@ public record PanelPayload(
     public static final int MAX_NAME = 32;
     public static final int MAX_DESCRIPTION = 128;
     public static final int MAX_REWARD = 64;
+    /** Longest objective hint. Long enough for a full registry path, short enough for one clipped line. */
+    public static final int MAX_HINT = 96;
     public static final int MAX_LABEL = 64;
     public static final int MAX_MEMBERS = 24;
     public static final int MAX_INVITES = 8;
@@ -323,14 +325,22 @@ public record PanelPayload(
 
     /** One quest row: what it is, how far along, what it pays. */
     public record Row(String title, byte scope, byte kind, long target, long progress, String reward, boolean completed,
-            boolean guild) {
+            boolean guild, String hint) {
         public Row {
             Objects.requireNonNull(title, "title");
             Objects.requireNonNull(reward, "reward");
+            hint = hint == null ? "" : hint;
             if (title.isEmpty() || title.length() > MAX_NAME) throw new IllegalArgumentException("Bad quest title");
             if (reward.length() > MAX_REWARD) throw new IllegalArgumentException("Bad reward summary");
+            if (hint.length() > MAX_HINT) throw new IllegalArgumentException("Bad quest hint");
             if (target < 1) throw new IllegalArgumentException("A quest needs a target");
             if (progress < 0 || progress > target) throw new IllegalArgumentException("Progress out of range");
+        }
+
+        /** A row from before the objective hint joined the wire. */
+        public Row(String title, byte scope, byte kind, long target, long progress, String reward, boolean completed,
+                boolean guild) {
+            this(title, scope, kind, target, progress, reward, completed, guild, "");
         }
 
         /** Progress as a percentage, for the bar. */
@@ -345,11 +355,13 @@ public record PanelPayload(
             buf.writeUtf(reward, MAX_REWARD);
             buf.writeBoolean(completed);
             buf.writeBoolean(guild);
+            buf.writeUtf(hint, MAX_HINT);
         }
 
         static Row read(RegistryFriendlyByteBuf buf) {
             return new Row(buf.readUtf(MAX_NAME), buf.readByte(), buf.readByte(), buf.readVarLong(),
-                    buf.readVarLong(), buf.readUtf(MAX_REWARD), buf.readBoolean(), buf.readBoolean());
+                    buf.readVarLong(), buf.readUtf(MAX_REWARD), buf.readBoolean(), buf.readBoolean(),
+                    buf.readUtf(MAX_HINT));
         }
     }
 

@@ -30,7 +30,7 @@ Not implemented here: referral rewards and qualification, officer roles, the gui
 
 ## Quests
 
-`/quest` implements the quest decisions that are settled. A quest is administrator-created data, not code (GQ-005): `/quest create` stores a definition and adding one never needs a rebuild. A definition counts one activity — a block break, an entity kill, or an administrator grant — up to a target, and pays points, Scrip, and/or items (GQ-006, GQ-008).
+`/quest` implements the quest decisions that are settled. A quest is administrator-created data, not code (GQ-005): `/quest create` stores a definition and adding one never needs a rebuild. A definition counts one activity — a block break, a block placed, an entity kill, a breeding, an item crafted, picked up, or consumed, or an administrator grant — up to a target, and pays points, Scrip, and/or items (GQ-006, GQ-008).
 
 A **personal** quest tracks one player and may pay PP, Scrip, items, or any combination. A **guild** quest tracks the guild, must pay GP (GQ-009), and splits one fixed Scrip total and any item pool across eligible contributors by contribution (GQ-030, GQ-032). Eligibility uses a per-quest minimum contribution (GQ-033), so a player who joined one kill before completion takes nothing. `shareItems` chooses between splitting a pool and giving every eligible contributor the full entry, which is what a non-stackable item needs.
 
@@ -38,9 +38,11 @@ A completion pays exactly once. Progress is capped at the target, the reward is 
 
 Quests live in the economy database beside the wallet and guilds for the same reason guilds do: a completion debits nothing but credits Scrip, adds GP, marks progress, and queues items, and those must commit together or not at all. Guild membership is read from the guild tables inside the same transaction, so a membership change cannot race the progress it would authorise.
 
-Gameplay feeds the engine through `QuestSignalRuntime`: a block break signals `BLOCK_BREAK`, a player kill signals `ENTITY_KILL`, and queued item rewards are handed out on join. Anything the server does not observe is counted with `/quest grant`, which is honest about being manual.
+Gameplay feeds the engine through `QuestSignalRuntime`: a block break, a block placed, a kill, a breeding, a crafted stack, a picked-up stack, and a finished usable item each signal their kind, and queued item rewards are handed out on join. Anything the server does not observe is counted with `/quest grant`, which is honest about being manual.
 
-Not implemented here: quest cycles and resets (the cycle column exists but is always 1), quest selection or acceptance by players, the dynamic item budget of GQ-031, guild-quest GP spending, and the Quest page in `/menu` (still marked `soon`; its wire contract is [`docs/guild-quest-panels.md`](docs/guild-quest-panels.md)).
+An administrator can change a quest in place with `/quest edit "<title>" <field> <value>`, so a target, reward, minimum contribution, daily flag, or active flag changes without losing progress. See [`docs/quest-setup.md`](docs/quest-setup.md).
+
+Not implemented here: quest selection or acceptance by players, the dynamic item budget of GQ-031, guild-quest GP spending, and a quest editor in `/menu`. The Quest page itself exists and shows progress; the sidebar tracks up to three active quests.
 
 A completion goes to chat as one line naming the quest and what it paid. Progress goes to the action bar instead, at most once per player every two seconds, because a chat line per block break would bury everything else; `/quest info` is the exact count at any moment. The completion answer is the one the repository prefers, so a break that finishes one quest and only advances a second still reports the completion (GQ-010).
 
@@ -53,8 +55,12 @@ A fresh world ships with starter quests from `config/nusacore-quests.json`, read
 /quest info                                 your progress on each quest
 /quest points                               your PP and your guild's GP
 /quest create <scope> <kind> <subject|any> <target> <points> <scrip> <minContribution> <title...>
+/quest edit "<title>" <title|target|points|scrip|min|daily|active> <value>
 /quest delete <title...>
 /quest grant <player> <amount> <title...>
+/quest publish <scrip> <kind> <subject|any> <target> <title...>
+/quest board
+/quest take|release|cancel <title...>
 ```
 
 `/quest list` shows each quest as title, what the objective counts, the target, and the scope. `/quest info` repeats that per quest with your progress and the reward in the words you receive it, so a player does not have to read a document to know what to break and what it pays. A guild quest you cannot progress because you have no guild is still listed, with a line saying to join one.
@@ -211,13 +217,13 @@ horses being bred by somebody else — that owner is not online to be told why, 
 
 ## NusaHUD sidebar
 
-NusaHUD is part of NusaCore, not a separate mod or JAR. Its [client renderer](src/client/java/com/dave/nusacore/client/NusaSidebarRenderer.java) draws the right-hand sidebar. Press **O** in-game to show or hide it. Grant `nusacore.hud.land` for the sidebar and `nusacore.currency.balance` separately for the **Scrip** row under **Profil**. Neither grants management actions. See the [optional LuckPerms grants](docs/luckperms-setup.md#5-copy-paste-setup).
+NusaHUD is part of NusaCore, not a separate mod or JAR. Its [client renderer](src/client/java/com/dave/nusacore/client/NusaSidebarRenderer.java) draws the right-hand sidebar. Press **O** in-game to show or hide it. Grant `nusacore.hud.land` for the sidebar, `nusacore.currency.balance` separately for the **Scrip** row under **Profil**, and `nusacore.quest.list` for the **Quest** section. None grants management actions. See the [optional LuckPerms grants](docs/luckperms-setup.md#5-copy-paste-setup).
 
-The server reads the player's own committed balance from memory, and sends a new `nusacore:sidebar_v2` snapshot only if the answer changes. A balance of `0` is shown only when the wallet is ready. The Scrip row distinguishes loading from unavailable, and is removed after the balance permission is revoked. Revoking `nusacore.hud.land` clears the entire sidebar. Land details wait for a snapshot of the current chunk; the player's own balance is not tied to their position. Use the same NusaCore build on both client and server; a build that doesn't support this sidebar channel will not receive it.
+The server reads the player's own committed balance and quest progress from memory, and sends a new `nusacore:sidebar_v3` snapshot only if the answer changes. A balance of `0` is shown only when the wallet is ready. The Scrip row distinguishes loading from unavailable, and is removed after the balance permission is revoked. Revoking `nusacore.hud.land` clears the entire sidebar. Land details wait for a snapshot of the current chunk; the player's own balance and quest tracker are not tied to their position. Use the same NusaCore build on both client and server; a build that doesn't support this sidebar channel will not receive it.
 
 The Vanilla+ design uses the game's pixel font and an opaque stone panel so text stays readable over the world. Moss highlights the header; subdued section strips group **Profil** and **Tanah** separately. Keeping Scrip in **Profil** avoids a third panel for one value.
 
-The panel is laid out with `owo-ui` and its surfaces are drawn by `HudSurfaces`, not by owo's grey default, so the stone and moss palette is unchanged. `owo-lib` ships **inside** the NusaCore jar, so a player never installs a library to see a sidebar. Two things the hand-rolled renderer could not do cheaply now come for free: item icons drawn from the game's own textures (the emerald beside the balance), and animation through `AnimatableProperty` — the panel slides in once when it first appears, and the balance flashes moss when its value changes. `NusaSidebarRenderer` keeps the connection epoch, snapshot and visibility; `HudPanel` keeps the layout, so a data change never touches layout code and the reverse.
+The panel is laid out with `owo-ui` and its surfaces are drawn by `HudSurfaces`, not by owo's grey default. The sidebar now uses the same leather-and-parchment palette as the `/menu` book, so the two read as one product. Under **Quest** it shows up to three active quests with a progress bar, choosing a daily quest first, then a taken contract, then the nearest ordinary quest; a very short window drops the tracker before it drops the land panel. `owo-lib` ships **inside** the NusaCore jar, so a player never installs a library to see a sidebar. Two things the hand-rolled renderer could not do cheaply now come for free: item icons drawn from the game's own textures (the emerald beside the balance), and animation through `AnimatableProperty` - the panel slides in once when it first appears, and the balance flashes moss when its value changes. `NusaSidebarRenderer` keeps the connection epoch, snapshot and visibility; `HudPanel` keeps the layout, so a data change never touches layout code and the reverse.
 
 The sidebar can never crash the game: one failure logs a line and turns the panel off for the session, because a missing HUD is a bad afternoon while a crash on the render path is a lost session.
 

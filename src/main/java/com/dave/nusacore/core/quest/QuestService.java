@@ -123,6 +123,40 @@ public final class QuestService {
         return ready() ? state.contracts() : List.of();
     }
 
+    /**
+     * The few quests the sidebar should show for one player.
+     *
+     * <p>Guild quests resolve against the player's guild, personal quests against the player, and a contract against
+     * its taker. A completed quest is left out; the selection and ordering rule live in {@link QuestTracker}.
+     */
+    public List<QuestTracker.Tracked> tracked(UUID player, UUID guildId, java.time.Instant now, int limit) {
+        Objects.requireNonNull(player, "player");
+        Objects.requireNonNull(now, "now");
+        if (!ready()) return List.of();
+        List<QuestTracker.Candidate> candidates = new java.util.ArrayList<>();
+        for (QuestDefinition definition : state.definitions()) {
+            if (!definition.active()) continue;
+            UUID owner;
+            if (definition.guildScope()) {
+                if (guildId == null) continue;
+                owner = guildId;
+            } else {
+                owner = player;
+            }
+            QuestProgress progress = state.progress(definition.id(), owner, definition.cycleAt(now));
+            if (progress.completedAt() != null) continue;
+            candidates.add(new QuestTracker.Candidate(definition, progress.progress(), definition.guildScope(),
+                    false));
+        }
+        for (QuestDefinition contract : state.contracts()) {
+            if (!contract.active() || !player.equals(contract.takenBy())) continue;
+            QuestProgress progress = state.progress(contract.id(), player, contract.cycleAt(now));
+            if (progress.completedAt() != null) continue;
+            candidates.add(new QuestTracker.Candidate(contract, progress.progress(), false, true));
+        }
+        return QuestTracker.select(candidates, limit);
+    }
+
     /** One owner's progress on one quest, from the cache only. */
     public QuestProgress progress(UUID questId, UUID ownerId) {
         return progress(questId, ownerId, 1);
