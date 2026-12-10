@@ -1,5 +1,27 @@
 ﻿# Compatibility evidence
 
+## 0.4.3-dev: contracts, chat quote/undo, and playtime
+
+This is the first build after the deployed 0.4.2 jar. The work below landed on 9–10 December while the version
+string still read `0.4.2-dev`, so the number is bumped here to keep the next jar distinguishable from the one
+already running on PROD.
+
+- The quest engine counts seven activities instead of two: block break, block place, entity kill, breeding, item craft, item pickup, and item consume, plus the administrator grant. Craft and pickup count the stack size, and breeding is attributed to the player who fed the animals.
+- `/quest edit "<title>" <title|target|points|scrip|min|daily|active> <value>` changes a quest in place; the id and progress survive, and `active off` stops it counting without deleting it.
+- `/quest help` lists clickable command templates filtered by permission. The sidebar tracks up to three quests with progress bars in a **Quest** section.
+- Player contracts exist: `/quest publish`, `board`, `take`, `release`, `cancel`. The escrow is charged in the same transaction that writes the row, progress counts only for the taker, and the payout is the publisher's own money. Quest schema version 3 adds `publisher_id`, `escrow_scrip` and `taken_by`.
+- `/menu` gained a fourth bookmark, **Kontrak**, with **Papan**, **Kontrakku** and **Pasang** tabs. The client sends `kind|target|escrow|subject|title` and never decides whether a move is allowed.
+- Guild invite and trust forms offer **Pilih pemain**, fed by the online players plus the 24 identities seen most recently. The payload carries the list, so an old client is refused (`PROTOCOL_VERSION` 4).
+- `/shop admin`'s **Tambah item** popup gained **Item di tangan**: the server reads the admin's main hand, any registered item, and goes straight to the price ticket. The wire format is unchanged.
+- `/shop quote <item> <jumlah>` estimates one sale in chat with the seller's own bulk penalty. It is read-only: no items leave the inventory, no wallet or ledger row is written, and the penalty does not move.
+- `/shop admin undo` previews the newest committed catalog change of the current run and `undo confirm` saves its inverse. The confirmation is bound to the admin and the catalog revision, is refused once any newer edit lands, and is persisted through the same atomic config write. One slot, no history and no redo; an unapproved legacy item is not priced again.
+- `/playtime` reads the vanilla `play_time` statistic: own hours with `nusacore.playtime.view`, another online player with `nusacore.playtime.others`. NusaCore stores no playtime of its own, and an offline name is refused.
+- The decision log records GQ-085: a future shop buy side uses finite stock resold from what players sold, deferred until players accumulate Scrip.
+
+- `gradlew.bat build --offline` on Java 21 passed 878 tests in 107 suites with no failures. Jar `nusacore-0.4.3-dev.jar`, SHA256 `65E194D9A802D40402019696D1162CF7B60D30521C40A9DFFAA2AF2BD8B9C09D`.
+- A local Fabric 1.21.1 client and dedicated server with LuckPerms read `/shop quote minecraft:diamond 20` as 495 at a base price of 25, saw the editor move the price to 30 and the quote rise to 594, then `/shop admin undo` previewed and restored 25 so the quote read 495 again. The config ended at 25, the wallet stayed at 500, and no `SHOP_SALE` row was written.
+- A second local run joined a fresh world and `/playtime` answered `You have played under a minute.` from the vanilla counter.
+
 ## 0.4.2-dev: Penjual catalog editor
 
 - Quests now count seven activities instead of two: block break, block place, entity kill, breeding, item craft, item pickup, and item consume, plus the administrator grant. Each new kind has one observer; craft and pickup count the stack size, and breeding is attributed to the player who fed the animals. `QuestObjectiveKind` grew the matching values, the command suggests the right registry for each kind, and quest rows in `/menu` now show what the objective asks (for example "Hancurkan batu"). 852 tests in 104 suites.

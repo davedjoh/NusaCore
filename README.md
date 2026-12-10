@@ -532,7 +532,7 @@ Setup: grant A and B `nusacore.claim.create`, `nusacore.claim.unclaim`, `nusacor
 
 ## Test build and Gradle build
 
-`.\gradlew.bat build` produces the distributable 1.21.1 artifact at `build/libs/nusacore-0.4.1.jar`, with the sources jar beside it. For a multiplayer check, use that same JAR on the Fabric 1.21.1 client and a separate test server. Both need Fabric API. To enable the commands and sidebar, use a 1.21.1 LuckPerms build on the server and follow the [permission setup](docs/luckperms-setup.md#5-copy-paste-setup). Use a fresh test world, not a production world saved by a newer Minecraft version.
+`.\gradlew.bat build` produces the distributable 1.21.1 artifact at `build/libs/nusacore-0.4.3-dev.jar`, with the sources jar beside it. For a multiplayer check, use that same JAR on the Fabric 1.21.1 client and a separate test server. Both need Fabric API. To enable the commands and sidebar, use a 1.21.1 LuckPerms build on the server and follow the [permission setup](docs/luckperms-setup.md#5-copy-paste-setup). Use a fresh test world, not a production world saved by a newer Minecraft version.
 
 `java` is not on `PATH` and `JAVA_HOME` is not set globally in this environment, so point `JAVA_HOME` at a Java 21 JDK before building. The Gradle-managed JDK works:
 
