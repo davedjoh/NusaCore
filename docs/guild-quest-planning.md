@@ -701,6 +701,14 @@ Istilah berikut dipakai dalam diskusi. PP, GP, dan uang belum dikunci sebagai ko
 - Menggantikan kalimat GQ-083 "Item di luar persetujuan tidak bisa ditambahkan atau diberi harga melalui editor". Roster GQ-080 tetap menjadi isi `Pilih dari daftar`, dan rumus bulk serta `defaultPrice: 0` tidak berubah.
 - Panduan penggunaan: [Shop setup](shop-setup.md#admin-catalog).
 
+### GQ-085: Toko menjual hanya dari stok yang dibeli dari pemain
+
+- Tanggal: 2026-12-10. Status: disepakati pengguna, **belum diimplementasi**. Ditunda dengan sadar: "biarkan player kumpulin uang dlu".
+- Keputusan: kalau sisi beli dibuat, stoknya **finite**, yaitu barang yang sudah dibeli toko dari pemain lalu dijual kembali. NPC tidak punya stok tak terbatas.
+- Alasan: stok tak terbatas adalah faucet kedua tanpa batas dunia, bertentangan dengan logika GQ-080 yang menolak pendapatan tanpa batas pasokan. Stok hasil jualan pemain membuat toko tetap terikat pasokan dunia dan memberi pembelian pemain lawan jual pemain.
+- Alasan penundaan: ekonomi saat ini masih fase pengumpulan Scrip; membuka sisi beli sebelum ada yang menabung hanya memutar uang kembali ke toko.
+- Terbuka: selisih harga beli/jual, batas stok per item dan cara menampilkannya, penyimpanan stok lintas restart dan saat katalog dikeluarkan/diubah, serta apakah membeli dari toko menyentuh penalti bulk penjual.
+
 ## Rekomendasi teknis yang belum disepakati
 
 ### Satu engine, dua scope
@@ -761,6 +769,8 @@ Rekomendasi saat ini: PP, GP dan uang adalah tiga saldo berbeda tanpa konversi i
 23. GQ-080 (2026-11-29) mengganti tabel harga GQ-075. Toko hanya membeli 12 barang berbentuk mentah yang pasokannya dibatasi dunia (ore dan loot struktur), `defaultPrice` menjadi 0. Farm enam besar (gold, iron, drowned, raid, witch, dan generator/crop) tidak lagi bernilai apa pun. Alasan: gold farm terbaik 14.400 ingot/jam, sehingga harga bulat yang mempertahankan anchor 300/jam adalah nol.
 
 24. GQ-084 (2026-12-06): katalog Penjual menerima item di tangan utama admin sebagai sumber tambahan di samping roster GQ-080. Item terdaftar apa pun boleh ditambahkan sambil dipegang; item yang sudah berharga tetap bisa diubah atau dikeluarkan tanpa memegangnya. Popup menampilkan ikon dan nama, dan server membaca tangan sendiri; format jaringan tidak berubah.
+
+25. GQ-085 (2026-12-10): sisi beli toko memakai stok finite dari barang yang sudah dibeli pemain, bukan stok NPC tak terbatas. Belum diimplementasi dan ditunda sampai pemain mengumpulkan Scrip. Terbuka: selisih harga, batas dan tampilan stok, persistensi lintas restart, dan interaksinya dengan penalti bulk.
 
 19. GQ-060 sampai GQ-070 (2026-11-23) mengubah lingkup tax dan ekonomi: auction tanpa biaya (GQ-060), tax hanya aset/perusahaan/clan/transportasi (GQ-061), tax perusahaan ditunda (GQ-062), tax clan hanya ke owner (GQ-063), harga jual bulk turun per pemain per item dan pulih perlahan (GQ-064, GQ-070), tax aset berpola cincin dari lobby/maincity dengan sabuk murah 1-2.5 km dan frontier mahal di atas 2.5 km (GQ-065, GQ-068), tax clan sebagai biaya berulang di atas harga pembuatan (GQ-069), tax transportasi harga tetap (GQ-066), dan Easy NPC sebagai usulan basis NPC (GQ-067). Masih terbuka: nilai harga dasar/minimum/frontier dan batas 2 atau 3 km (masuk config), bentuk interpolasi, metrik jarak dan lintas dimensi, perilaku saat `/setlobby` dipindah, nominal dan siklus tax clan, serta laju pemulihan harga bulk.
 
