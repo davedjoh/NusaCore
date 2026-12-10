@@ -149,6 +149,40 @@ public final class CurrencyService {
         }
     }
 
+    /** Writes one daily snapshot through the same ready gate as every other read and write. */
+    public CompletableFuture<StorageResult<Integer>> recordPlayerDay(CurrencyRepository.PlayerDay row) {
+        Objects.requireNonNull(row, "row");
+        synchronized (stateLock) {
+            if (closed) return closedFuture("currency service is closed");
+            if (!ready || unavailable) {
+                return CompletableFuture.completedFuture(StorageResult.failure(StorageFailure.NOT_READY,
+                        unavailable ? "currency storage is unavailable" : "currency storage is loading"));
+            }
+        }
+        try {
+            return repository.recordPlayerDay(row);
+        } catch (RuntimeException failure) {
+            return failedFuture(StorageFailure.FAILURE, failure.toString());
+        }
+    }
+
+    /** Reads daily snapshots since a date. Monitoring only; nothing is mutated. */
+    public CompletableFuture<StorageResult<List<CurrencyRepository.PlayerDay>>> playerDaysSince(String day) {
+        Objects.requireNonNull(day, "day");
+        synchronized (stateLock) {
+            if (closed) return closedFuture("currency service is closed");
+            if (!ready || unavailable) {
+                return CompletableFuture.completedFuture(StorageResult.failure(StorageFailure.NOT_READY,
+                        unavailable ? "currency storage is unavailable" : "currency storage is loading"));
+            }
+        }
+        try {
+            return repository.playerDaysSince(day);
+        } catch (RuntimeException failure) {
+            return failedFuture(StorageFailure.FAILURE, failure.toString());
+        }
+    }
+
     /**
      * Publishes a wallet balance that another economy module committed to the shared database in its own transaction.
      *

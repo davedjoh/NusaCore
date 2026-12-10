@@ -30,8 +30,28 @@ public interface CurrencyRepository extends AutoCloseable {
      */
     CompletableFuture<StorageResult<List<ReasonTotal>>> reasonTotals(Instant since);
 
+    /**
+     * Writes one player's daily snapshot, replacing an earlier row for the same day and player.
+     *
+     * <p>Replacement is deliberate: the last snapshot of a day is the balance they ended the day with, and a player
+     * who reconnects twice must not leave two rows that a report would have to guess between.
+     */
+    CompletableFuture<StorageResult<Integer>> recordPlayerDay(PlayerDay row);
+
+    /** Every snapshot at or after a {@code yyyy-MM-dd} date, ordered by day and player. */
+    CompletableFuture<StorageResult<List<PlayerDay>>> playerDaysSince(String day);
+
     @Override
     void close();
+
+    /** One player's end-of-day picture: wallet and lifetime play ticks. */
+    record PlayerDay(String day, UUID playerId, long balance, long playTicks) {
+        public PlayerDay {
+            if (day == null || day.length() != 10) throw new IllegalArgumentException("day must be yyyy-MM-dd");
+            if (playerId == null) throw new IllegalArgumentException("player id is required");
+            if (balance < 0 || playTicks < 0) throw new IllegalArgumentException("negative snapshot value");
+        }
+    }
 
     /** One reason's net Scrip movement over the queried window. */
     record ReasonTotal(String reason, long total) {

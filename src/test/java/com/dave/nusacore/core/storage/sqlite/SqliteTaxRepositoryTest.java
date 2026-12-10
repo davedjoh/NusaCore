@@ -309,7 +309,8 @@ class SqliteTaxRepositoryTest {
         issueOne(repository, PAYER);
 
         try (Connection connection = source(database).getConnection()) {
-            assertEquals(1, CurrencySchema.readVersion(connection), "the wallet schema version is untouched");
+            assertEquals(CurrencySchema.CURRENT_VERSION, CurrencySchema.readVersion(connection),
+                "the wallet schema version is untouched");
             assertEquals(TaxSchema.CURRENT_VERSION, TaxSchema.readVersion(connection));
         }
     }

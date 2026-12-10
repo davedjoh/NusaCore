@@ -217,6 +217,13 @@ class ScripCommandsTest {
                 java.time.Instant since) {
             return CompletableFuture.completedFuture(StorageResult.success(java.util.List.of()));
         }
+        @Override public CompletableFuture<StorageResult<Integer>> recordPlayerDay(CurrencyRepository.PlayerDay row) {
+            return CompletableFuture.completedFuture(StorageResult.success(1));
+        }
+        @Override public CompletableFuture<StorageResult<java.util.List<CurrencyRepository.PlayerDay>>> playerDaysSince(
+                String day) {
+            return CompletableFuture.completedFuture(StorageResult.success(java.util.List.of()));
+        }
         @Override public void close() { }
     }
 }

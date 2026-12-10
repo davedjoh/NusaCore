@@ -310,6 +310,8 @@ public final class Messages {
     public static final String ECONOMY_FLOW = "nusacore.economy.flow";
     public static final String ECONOMY_TOP = "nusacore.economy.top";
     public static final String ECONOMY_EMPTY = "nusacore.economy.empty";
+    public static final String ECONOMY_PROGRESS = "nusacore.economy.progress";
+    public static final String ECONOMY_PROGRESS_EMPTY = "nusacore.economy.progress.empty";
 
     // --- Revival --------------------------------------------------------------
     public static final String REVIVAL_NO_SCRIP = "nusacore.revival.no_scrip";

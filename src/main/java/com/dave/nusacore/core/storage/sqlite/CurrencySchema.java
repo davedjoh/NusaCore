@@ -8,7 +8,7 @@ import java.util.List;
 
 /** Versioned schema for the Scrip wallet and transaction ledger. */
 public final class CurrencySchema {
-    public static final int CURRENT_VERSION = 1;
+    public static final int CURRENT_VERSION = 2;
 
     private static final List<List<String>> MIGRATIONS = List.of(List.of(
             """
@@ -32,7 +32,20 @@ public final class CurrencySchema {
             )
             """,
             "CREATE INDEX currency_transactions_player ON currency_transactions (player_uuid, id)",
-            "CREATE INDEX currency_transactions_time ON currency_transactions (occurred_at)"));
+            "CREATE INDEX currency_transactions_time ON currency_transactions (occurred_at)"),
+            // 2: one row per player per local day, written when they leave. The daily picture of progress, kept apart
+            // from the ledger so a report never has to replay every transaction.
+            List.of(
+                    """
+                    CREATE TABLE currency_player_days (
+                        day         TEXT NOT NULL CHECK (length(day) = 10),
+                        player_uuid TEXT NOT NULL CHECK (length(player_uuid) = 36),
+                        balance     INTEGER NOT NULL CHECK (typeof(balance) = 'integer' AND balance >= 0),
+                        play_ticks  INTEGER NOT NULL CHECK (typeof(play_ticks) = 'integer' AND play_ticks >= 0),
+                        PRIMARY KEY (day, player_uuid)
+                    )
+                    """,
+                    "CREATE INDEX currency_player_days_player ON currency_player_days (player_uuid, day)"));
 
     private CurrencySchema() { }
 

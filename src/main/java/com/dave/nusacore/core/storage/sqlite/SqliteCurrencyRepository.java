@@ -135,6 +135,50 @@ public final class SqliteCurrencyRepository implements CurrencyRepository {
         return submit(() -> reasonTotalsNow(since));
     }
 
+    @Override
+    public CompletableFuture<StorageResult<Integer>> recordPlayerDay(CurrencyRepository.PlayerDay row) {
+        Objects.requireNonNull(row, "row");
+        return submit(() -> recordPlayerDayNow(row));
+    }
+
+    @Override
+    public CompletableFuture<StorageResult<List<CurrencyRepository.PlayerDay>>> playerDaysSince(String day) {
+        Objects.requireNonNull(day, "day");
+        return submit(() -> playerDaysSinceNow(day));
+    }
+
+    private StorageResult<Integer> recordPlayerDayNow(CurrencyRepository.PlayerDay row) throws SQLException {
+        try (Connection connection = source.getConnection();
+                PreparedStatement statement = connection.prepareStatement(
+                        "INSERT INTO currency_player_days (day, player_uuid, balance, play_ticks)"
+                                + " VALUES (?, ?, ?, ?)"
+                                + " ON CONFLICT(day, player_uuid) DO UPDATE SET"
+                                + " balance = excluded.balance, play_ticks = excluded.play_ticks")) {
+            statement.setString(1, row.day());
+            statement.setString(2, row.playerId().toString());
+            statement.setLong(3, row.balance());
+            statement.setLong(4, row.playTicks());
+            return StorageResult.success(statement.executeUpdate());
+        }
+    }
+
+    private StorageResult<List<CurrencyRepository.PlayerDay>> playerDaysSinceNow(String day) throws SQLException {
+        List<CurrencyRepository.PlayerDay> rows = new ArrayList<>();
+        try (Connection connection = source.getConnection();
+                PreparedStatement statement = connection.prepareStatement(
+                        "SELECT day, player_uuid, balance, play_ticks FROM currency_player_days"
+                                + " WHERE day >= ? ORDER BY day, player_uuid")) {
+            statement.setString(1, day);
+            try (ResultSet result = statement.executeQuery()) {
+                while (result.next()) {
+                    rows.add(new CurrencyRepository.PlayerDay(result.getString(1),
+                            UUID.fromString(result.getString(2)), result.getLong(3), result.getLong(4)));
+                }
+            }
+        }
+        return StorageResult.success(rows);
+    }
+
     /** Reads the ledger only. {@code occurred_at} is stored as an ISO instant, so a string compare orders it. */
     private StorageResult<List<CurrencyRepository.ReasonTotal>> reasonTotalsNow(Instant since) throws SQLException {
         List<CurrencyRepository.ReasonTotal> totals = new ArrayList<>();

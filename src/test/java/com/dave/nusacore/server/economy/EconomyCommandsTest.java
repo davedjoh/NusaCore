@@ -123,6 +123,33 @@ class EconomyCommandsTest {
     }
 
     @Test
+    void theProgressReportUsesPlaytimeBetweenSnapshots() throws Exception {
+        grant(true);
+        when(repository.playerDaysSince(any())).thenReturn(java.util.concurrent.CompletableFuture.completedFuture(
+                StorageResult.success(List.of(
+                        new CurrencyRepository.PlayerDay("2026-12-08", ALICE, 100, 0),
+                        new CurrencyRepository.PlayerDay("2026-12-09", ALICE, 300, 72000)))));
+
+        assertEquals(1, execute("economy progress"));
+        assertEquals(List.of(MessageText.component(Messages.ECONOMY_PROGRESS, 7, 1, 1, 200L, 200L, 0)
+                .getString()), answers);
+
+        ArgumentCaptor<String> since = ArgumentCaptor.forClass(String.class);
+        verify(repository).playerDaysSince(since.capture());
+        assertEquals("2026-12-03", since.getValue(), "seven WITA days before the injected clock");
+    }
+
+    @Test
+    void progressSaysSoWhenNoPlayerHasTwoSnapshotsYet() throws Exception {
+        grant(true);
+        when(repository.playerDaysSince(any())).thenReturn(java.util.concurrent.CompletableFuture.completedFuture(
+                StorageResult.success(List.of())));
+
+        assertEquals(1, execute("economy progress"));
+        assertEquals(List.of(MessageText.component(Messages.ECONOMY_PROGRESS_EMPTY).getString()), answers);
+    }
+
+    @Test
     void theReportNeedsItsOwnNode() throws Exception {
         grant(false);
         assertEquals(0, execute("economy stats"));

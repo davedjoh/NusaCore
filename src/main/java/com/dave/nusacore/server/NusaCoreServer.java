@@ -9,6 +9,7 @@ import com.dave.nusacore.server.claim.ClaimInspectRuntime;
 import com.dave.nusacore.server.currency.PayCommands;
 import com.dave.nusacore.server.currency.ScripCommands;
 import com.dave.nusacore.server.economy.EconomyCommands;
+import com.dave.nusacore.server.economy.EconomySnapshotRuntime;
 import com.dave.nusacore.server.guild.GuildCommands;
 import com.dave.nusacore.server.playtime.PlaytimeCommands;
 import com.dave.nusacore.server.quest.QuestCommands;
@@ -110,6 +111,7 @@ public final class NusaCoreServer {
         IdentityStorageLifecycle.install();
         ShopMenuRuntime.install();
         ShopAdminRuntime.install();
+        EconomySnapshotRuntime.install();
         QuestSignalRuntime.install();
         // The revival fee is a passive cost, so it needs no command; the mixin asks it on the revive button.
         ServerLifecycleEvents.SERVER_STARTING.register(server ->

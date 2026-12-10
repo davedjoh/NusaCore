@@ -372,6 +372,11 @@ public final class MessageText {
             Map.entry(Messages.ECONOMY_FLOW, "Last %s day(s): faucet %s, sink %s, net %s Scrip."),
             Map.entry(Messages.ECONOMY_TOP, "Biggest source: %s. Biggest sink: %s."),
             Map.entry(Messages.ECONOMY_EMPTY, "No Scrip is in circulation yet."),
+            Map.entry(Messages.ECONOMY_PROGRESS,
+                    "Progress over %s day(s): %s players, %s with an hour or more. Median %s Scrip/hour, p90 %s. "
+                            + "%s ended lower while playing."),
+            Map.entry(Messages.ECONOMY_PROGRESS_EMPTY,
+                    "Not enough daily snapshots yet. One is written each time a player leaves."),
             // --- Revival ---------------------------------------------------------
             Map.entry(Messages.REVIVAL_NO_SCRIP,
                     "Reviving a horse costs %s Scrip and your wallet does not have it."),

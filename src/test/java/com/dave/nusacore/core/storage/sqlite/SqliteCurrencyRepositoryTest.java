@@ -3,6 +3,7 @@ package com.dave.nusacore.core.storage.sqlite;
 import com.dave.nusacore.core.currency.CurrencyMutation;
 import com.dave.nusacore.core.currency.CurrencyMutationResult;
 import com.dave.nusacore.core.currency.CurrencyReason;
+import com.dave.nusacore.core.currency.CurrencyRepository;
 import com.dave.nusacore.core.currency.CurrencyTransfer;
 import com.dave.nusacore.core.currency.CurrencyTransferResult;
 import com.dave.nusacore.core.storage.StorageFailure;
@@ -346,6 +347,27 @@ class SqliteCurrencyRepositoryTest {
             assertEquals(3, all.size(), "an older grant is included only in the wider window");
             assertEquals(117, await(repository.loadAll()).valueOrNull().balances().get(PLAYER),
                     "reading totals must not change a wallet");
+        }
+    }
+
+    @Test
+    void aSameDaySnapshotIsReplacedAndOlderDaysAreFilteredOut() throws Exception {
+        try (var repository = SqliteCurrencyRepository.open(directory.resolve("currency.db"), WORKER)) {
+            await(repository.recordPlayerDay(new CurrencyRepository.PlayerDay("2026-12-08", PLAYER, 100, 1200)));
+            await(repository.recordPlayerDay(new CurrencyRepository.PlayerDay("2026-12-09", PLAYER, 300, 84000)));
+            assertEquals(1, await(repository.recordPlayerDay(
+                    new CurrencyRepository.PlayerDay("2026-12-09", PLAYER, 250, 90000))).valueOrNull().intValue());
+
+            var sinceNinth = await(repository.playerDaysSince("2026-12-09")).valueOrNull();
+            assertEquals(1, sinceNinth.size());
+            assertEquals(250, sinceNinth.getFirst().balance());
+            assertEquals(90_000, sinceNinth.getFirst().playTicks());
+
+            var both = await(repository.playerDaysSince("2026-12-01")).valueOrNull();
+            assertEquals(2, both.size());
+            assertEquals(100, both.getFirst().balance());
+            assertEquals(0, await(repository.loadAll()).valueOrNull().balances().getOrDefault(PLAYER, 0L),
+                    "a snapshot write must not create or change a wallet");
         }
     }
 

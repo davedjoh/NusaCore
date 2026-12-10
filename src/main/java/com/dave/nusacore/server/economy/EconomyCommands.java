@@ -1,7 +1,9 @@
 package com.dave.nusacore.server.economy;
 
+import com.dave.nusacore.core.currency.CurrencyRepository.PlayerDay;
 import com.dave.nusacore.core.currency.CurrencyRepository.ReasonTotal;
 import com.dave.nusacore.core.currency.CurrencyService;
+import com.dave.nusacore.core.economy.EconomyProgress;
 import com.dave.nusacore.core.economy.EconomyReport;
 import com.dave.nusacore.core.message.MessageText;
 import com.dave.nusacore.core.message.Messages;
@@ -31,11 +33,12 @@ import java.util.UUID;
 import java.util.function.Supplier;
 
 /**
- * {@code /economy stats [days]}: a staff report over the wallet cache and the ledger.
+ * {@code /economy stats [days]} and {@code /economy progress [days]}: staff reports over the wallet cache, the ledger
+ * and the daily snapshots.
  *
- * <p>Read-only by construction. It takes a copy of the cached wallets and one aggregate query, and never opens a
- * write path, so asking for the report cannot change a balance or a ledger row. The window only applies to the
- * faucet/sink half; the distribution half is the cash that exists right now.
+ * <p>Read-only by construction. A report takes a copy of the cached wallets and one query, and never opens a write
+ * path, so asking for one cannot change a balance or a ledger row. The window applies to the flow and progress halves;
+ * the distribution in {@code stats} is the cash that exists right now.
  */
 public final class EconomyCommands {
     public static final String COMMAND = "economy";
@@ -70,25 +73,19 @@ public final class EconomyCommands {
                         .executes(context -> stats(context, DEFAULT_DAYS))
                         .then(RequiredArgumentBuilder.<CommandSourceStack, Integer>argument("days",
                                         IntegerArgumentType.integer(1, MAX_DAYS))
-                                .executes(context -> stats(context, IntegerArgumentType.getInteger(context, "days")))));
+                                .executes(context -> stats(context, IntegerArgumentType.getInteger(context, "days")))))
+                .then(LiteralArgumentBuilder.<CommandSourceStack>literal("progress")
+                        .executes(context -> progress(context, DEFAULT_DAYS))
+                        .then(RequiredArgumentBuilder.<CommandSourceStack, Integer>argument("days",
+                                        IntegerArgumentType.integer(1, MAX_DAYS))
+                                .executes(context -> progress(context, IntegerArgumentType.getInteger(context,
+                                        "days")))));
     }
 
     private int stats(CommandContext<CommandSourceStack> context, int days) {
         CommandSourceStack source = context.getSource();
-        if (!PermissionNodes.check(source, PermissionNodes.ECONOMY_STATS)) {
-            source.sendFailure(Messages.noPermission());
-            return 0;
-        }
-        CurrencyService service = services.get();
-        if (service == null) {
-            source.sendFailure(MessageText.component(Messages.CURRENCY_STORAGE_UNAVAILABLE));
-            return 0;
-        }
-        if (!service.ready()) {
-            source.sendFailure(MessageText.component(service.unavailable()
-                    ? Messages.CURRENCY_STORAGE_UNAVAILABLE : Messages.CURRENCY_STORAGE_LOADING));
-            return 0;
-        }
+        CurrencyService service = ready(context);
+        if (service == null) return 0;
         Optional<Map<UUID, Long>> wallets = service.wallets();
         if (wallets.isEmpty()) {
             source.sendFailure(MessageText.component(Messages.CURRENCY_STORAGE_UNAVAILABLE));
@@ -98,6 +95,36 @@ public final class EconomyCommands {
         service.reasonTotals(since).whenComplete((result, failure) -> deliver(source,
                 () -> report(source, days, wallets.orElseThrow(), result, failure)));
         return Command.SINGLE_SUCCESS;
+    }
+
+    private int progress(CommandContext<CommandSourceStack> context, int days) {
+        CommandSourceStack source = context.getSource();
+        CurrencyService service = ready(context);
+        if (service == null) return 0;
+        String since = EconomySnapshotRuntime.day(clock.get().minus(Duration.ofDays(days)));
+        service.playerDaysSince(since).whenComplete((result, failure) -> deliver(source,
+                () -> reportProgress(source, days, result, failure)));
+        return Command.SINGLE_SUCCESS;
+    }
+
+    /** The permission and storage checks both reports start with; null means a failure was already sent. */
+    private CurrencyService ready(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        if (!PermissionNodes.check(source, PermissionNodes.ECONOMY_STATS)) {
+            source.sendFailure(Messages.noPermission());
+            return null;
+        }
+        CurrencyService service = services.get();
+        if (service == null) {
+            source.sendFailure(MessageText.component(Messages.CURRENCY_STORAGE_UNAVAILABLE));
+            return null;
+        }
+        if (!service.ready()) {
+            source.sendFailure(MessageText.component(service.unavailable()
+                    ? Messages.CURRENCY_STORAGE_UNAVAILABLE : Messages.CURRENCY_STORAGE_LOADING));
+            return null;
+        }
+        return service;
     }
 
     private static void report(CommandSourceStack source, int days, Map<UUID, Long> wallets,
@@ -123,6 +150,22 @@ public final class EconomyCommands {
             String topSink = sink.map(entry -> entry.getKey() + " " + entry.getValue()).orElse("none");
             source.sendSuccess(() -> MessageText.component(Messages.ECONOMY_TOP, topFaucet, topSink), false);
         }
+    }
+
+    private static void reportProgress(CommandSourceStack source, int days,
+            StorageResult<List<PlayerDay>> result, Throwable failure) {
+        if (failure != null || result == null || result.failed()) {
+            source.sendFailure(MessageText.component(Messages.CURRENCY_STORAGE_ERROR));
+            if (failure != null) LOGGER.warn("Economy progress could not be read", failure);
+            return;
+        }
+        EconomyProgress progress = EconomyProgress.of(result.valueOrNull());
+        if (progress.active() == 0) {
+            source.sendSuccess(() -> MessageText.component(Messages.ECONOMY_PROGRESS_EMPTY), false);
+            return;
+        }
+        source.sendSuccess(() -> MessageText.component(Messages.ECONOMY_PROGRESS, days, progress.players(),
+                progress.active(), progress.medianPerHour(), progress.p90PerHour(), progress.losing()), false);
     }
 
     private static void deliver(CommandSourceStack source, Runnable task) {

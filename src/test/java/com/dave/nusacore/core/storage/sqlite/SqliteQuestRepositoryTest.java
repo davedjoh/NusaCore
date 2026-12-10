@@ -297,7 +297,8 @@ class SqliteQuestRepositoryTest {
         apply(repository, createPersonal(UUID.randomUUID(), 1, 1, List.of()));
 
         try (Connection connection = source(database).getConnection()) {
-            assertEquals(1, CurrencySchema.readVersion(connection), "the wallet schema version is untouched");
+            assertEquals(CurrencySchema.CURRENT_VERSION, CurrencySchema.readVersion(connection),
+                "the wallet schema version is untouched");
             assertEquals(GuildSchema.CURRENT_VERSION, GuildSchema.readVersion(connection));
             assertEquals(QuestSchema.CURRENT_VERSION, QuestSchema.readVersion(connection));
         }

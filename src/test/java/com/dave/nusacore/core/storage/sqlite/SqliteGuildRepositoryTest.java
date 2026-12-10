@@ -285,7 +285,8 @@ class SqliteGuildRepositoryTest {
         create(guilds, OWNER, "Nusa", UUID.randomUUID(), UUID.randomUUID());
 
         try (Connection connection = source(database).getConnection()) {
-            assertEquals(1, CurrencySchema.readVersion(connection), "the wallet schema version is untouched");
+            assertEquals(CurrencySchema.CURRENT_VERSION, CurrencySchema.readVersion(connection),
+                "the wallet schema version is untouched");
             assertEquals(GuildSchema.CURRENT_VERSION, GuildSchema.readVersion(connection));
         }
         assertEquals(400, balance(database, OWNER), "900 granted, 500 spent");
