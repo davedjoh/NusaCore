@@ -216,11 +216,42 @@ screen are unchanged; the editor uses its own channels, `nusacore:shop_admin_v1`
 |---|---|---|
 | `/shop` | `nusacore.shop.sell` | says that selling happens at the keeper |
 | `/shop prices` | `nusacore.shop.sell` | lists the first 12 prices in chat, from anywhere. The shipped table has exactly 12 entries, so on this server it lists all of them |
+| `/shop quote <item> <jumlah>` | `nusacore.shop.sell` | estimates one sale in chat, using the seller's own penalty; it never takes items or writes anything |
 | `/shop admin` | `nusacore.shop.catalog` | opens the editor for the shared catalog |
+| `/shop admin undo` | `nusacore.shop.catalog` | previews the last committed catalog change and its inverse |
+| `/shop admin undo confirm` | `nusacore.shop.catalog` | saves that inverse, if the catalog has not changed since the preview |
 | `/shop npc spawn` | `nusacore.shop.admin` | places a keeper |
 | `/shop npc remove` | `nusacore.shop.admin` | removes keepers within 8 blocks |
 
 These nodes are denied by default. NPC placement, catalog edits, and selling are separate grants.
+
+## Quote from chat
+
+`/shop quote minecraft:diamond 20` answers what that sale would pay right now, without a keeper and without the
+screen. It runs the same quote path as the counter: the seller's own bulk penalty, the marginal unit curve, and the
+single rounding at the end. It reads only — no items leave the inventory, no wallet or ledger row is written, the
+penalty does not move, and the catalog is untouched. Selling still happens only at the keeper, so the quote is an
+estimate, not a reservation.
+
+Two refusals are deliberately different. An item the shop does not buy is named as such. An item it does buy whose
+quote rounds down to zero is reported as a number that would be refused, because that is a valid price and a real
+limit rather than a missing entry. The argument takes the same registry id the counter uses, and tab completion
+offers only the items this shop currently buys.
+
+## Undo the last catalog change
+
+`/shop admin undo` prints the newest committed change of the current server run and what its inverse would do;
+`/shop admin undo confirm` saves it. The confirmation is bound to the admin who read the preview and to the exact
+catalog revision, so any newer edit — by the same admin or another — turns it into a stale refusal instead of
+undoing the wrong change. Permission is checked again when confirming, and the write waits while another save is in
+flight.
+
+One slot, no history and no redo: the slot is cleared after a successful undo and when the server stops. The inverse
+follows the editor's own rules: an added item is removed, a repriced item returns to its previous base price, and a
+removed item is priced again. A removed entry is only restored if it is on the GQ-080 roster; an item that was only
+ever added from the main hand does not come back through undo. The result goes through the same atomic config rewrite
+as an editor save, so it survives a restart, and it touches no wallet, ledger row, item, bulk penalty, or reward — it
+changes prices only. Open editors and seller quotes refresh through the existing catalog-changed path.
 
 ## What this slice does not do
 

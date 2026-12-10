@@ -39,6 +39,13 @@ final class ShopInventory {
         return Optional.of(BuiltInRegistries.ITEM.get(key));
     }
 
+    /** A readable name for a registry id, falling back to the id so an unknown entry is still visible. */
+    static String displayName(String itemId) {
+        return itemOf(itemId)
+                .map(item -> net.minecraft.network.chat.Component.translatable(item.getDescriptionId()).getString())
+                .orElse(itemId);
+    }
+
     /** How many units of this item the player is carrying, main inventory and offhand together. */
     static int count(ServerPlayer player, Item item) {
         return counts(player).getOrDefault(item, 0);

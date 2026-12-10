@@ -1,6 +1,8 @@
 package com.dave.nusacore.server.shop;
 
 import com.dave.nusacore.core.permission.PermissionNodes;
+import com.dave.nusacore.core.message.MessageText;
+import com.dave.nusacore.core.message.Messages;
 import com.dave.nusacore.core.shop.ShopCatalogFile;
 import com.dave.nusacore.core.shop.ShopRepository;
 import com.dave.nusacore.core.shop.ShopService;
@@ -13,6 +15,7 @@ import com.dave.nusacore.network.ShopAdminRequest.Operation;
 import com.dave.nusacore.server.storage.ShopStorageLifecycle;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.SharedConstants;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -49,6 +52,7 @@ class ShopAdminRuntimeTest {
     @TempDir Path dir;
     private final ArrayDeque<Runnable> writes = new ArrayDeque<>();
     private final Map<ServerPlayer, List<ShopAdminPayload>> packets = new HashMap<>();
+    private final Map<ServerPlayer, List<String>> chat = new HashMap<>();
     private final ShopAdminRuntime editor = new ShopAdminRuntime(writes::addLast);
     private final MinecraftServer server = mock(MinecraftServer.class);
     private MockedStatic<PermissionNodes> permissions;
@@ -213,6 +217,136 @@ class ShopAdminRuntimeTest {
         assertTrue(writes.isEmpty());
     }
 
+    @Test
+    void undoingARepriceRestoresTheOldPriceAndThenTheSlotIsEmpty() throws Exception {
+        var admin = player(true);
+        assertTrue(editor.openEditor(admin));
+        edit(admin, last(admin), 1, Operation.UPDATE, DIAMOND, 30);
+        writes.removeFirst().run();
+        assertEquals(Result.SAVED, last(admin).result());
+
+        assertTrue(editor.previewUndo(admin));
+        assertTrue(lastChat(admin).contains("25"), lastChat(admin));
+        assertTrue(editor.confirmUndo(admin));
+        assertEquals(1, writes.size());
+        writes.removeFirst().run();
+        assertEquals(25, livePrice(DIAMOND));
+        assertEquals(25, diskPrice(DIAMOND));
+        assertTrue(lastChat(admin).contains("25"), lastChat(admin));
+
+        assertFalse(editor.previewUndo(admin));
+        assertEquals(MessageText.component(Messages.SHOP_UNDO_NONE).getString(), lastChat(admin));
+    }
+
+    @Test
+    void undoingAnAddRemovesItAndUndoingARemoveRestoresThePrice() throws Exception {
+        var admin = player(true);
+        assertTrue(editor.openEditor(admin));
+        edit(admin, last(admin), 1, Operation.ADD, SPONGE, 100);
+        writes.removeFirst().run();
+        assertEquals(100, livePrice(SPONGE));
+
+        assertTrue(editor.previewUndo(admin));
+        assertTrue(editor.confirmUndo(admin));
+        writes.removeFirst().run();
+        assertEquals(0, livePrice(SPONGE));
+        assertEquals(0, diskPrice(SPONGE));
+        assertTrue(lastChat(admin).startsWith("Undo saved"), lastChat(admin));
+
+        edit(admin, last(admin), 2, Operation.REMOVE, DIAMOND, 0);
+        writes.removeFirst().run();
+        assertEquals(0, livePrice(DIAMOND));
+
+        assertTrue(editor.previewUndo(admin));
+        assertTrue(editor.confirmUndo(admin));
+        writes.removeFirst().run();
+        assertEquals(25, livePrice(DIAMOND));
+        assertEquals(25, diskPrice(DIAMOND));
+    }
+
+    @Test
+    void undoWillNotPriceAnUnapprovedLegacyItemAgain() throws Exception {
+        var admin = playerHolding(true, Items.IRON_INGOT);
+        assertTrue(editor.openEditor(admin));
+        edit(admin, last(admin), 1, Operation.ADD, IRON, 5);
+        writes.removeFirst().run();
+        when(admin.getMainHandItem()).thenReturn(ItemStack.EMPTY);
+        edit(admin, last(admin), 2, Operation.REMOVE, IRON, 0);
+        writes.removeFirst().run();
+
+        assertTrue(editor.previewUndo(admin));
+        assertTrue(lastChat(admin).contains("5"), lastChat(admin));
+        assertFalse(editor.confirmUndo(admin));
+        assertTrue(writes.isEmpty(), "an unapproved legacy item must not be priced again");
+        assertEquals(MessageText.component(Messages.SHOP_UNDO_LEGACY,
+                ShopInventory.displayName(IRON)).getString(), lastChat(admin));
+        assertEquals(0, diskPrice(IRON));
+    }
+
+    @Test
+    void aDelayedConfirmationCannotUndoANewerEdit() throws Exception {
+        var admin = player(true);
+        assertTrue(editor.openEditor(admin));
+        edit(admin, last(admin), 1, Operation.UPDATE, DIAMOND, 30);
+        writes.removeFirst().run();
+        assertTrue(editor.previewUndo(admin));
+
+        edit(admin, last(admin), 2, Operation.UPDATE, DIAMOND, 40);
+        assertFalse(editor.confirmUndo(admin));
+        assertEquals(MessageText.component(Messages.SHOP_UNDO_BUSY).getString(), lastChat(admin));
+        writes.removeFirst().run();
+        assertEquals(40, livePrice(DIAMOND));
+
+        assertFalse(editor.confirmUndo(admin));
+        assertEquals(MessageText.component(Messages.SHOP_UNDO_STALE).getString(), lastChat(admin));
+        assertEquals(40, livePrice(DIAMOND));
+
+        assertTrue(editor.previewUndo(admin));
+        assertTrue(editor.confirmUndo(admin));
+        writes.removeFirst().run();
+        assertEquals(30, livePrice(DIAMOND));
+        assertEquals(30, diskPrice(DIAMOND));
+    }
+
+    @Test
+    void anExternalConfigEditRefusesTheUndoAndKeepsTheLivePrice() throws Exception {
+        var admin = player(true);
+        assertTrue(editor.openEditor(admin));
+        edit(admin, last(admin), 1, Operation.UPDATE, DIAMOND, 30);
+        writes.removeFirst().run();
+        assertTrue(editor.previewUndo(admin));
+
+        Files.writeString(config, Files.readString(config).replace(": 30", ": 45"));
+        assertTrue(editor.confirmUndo(admin));
+        writes.removeFirst().run();
+        assertEquals(30, livePrice(DIAMOND), "a refused undo must not publish");
+        assertEquals(45, diskPrice(DIAMOND));
+        assertEquals(MessageText.component(Messages.SHOP_UNDO_FILE_CHANGED).getString(), lastChat(admin));
+    }
+
+    @Test
+    void theUndoChecksPermissionAgainAtConfirmation() throws Exception {
+        var admin = player(true);
+        assertTrue(editor.openEditor(admin));
+        edit(admin, last(admin), 1, Operation.UPDATE, DIAMOND, 30);
+        writes.removeFirst().run();
+        assertTrue(editor.previewUndo(admin));
+
+        permissions.when(() -> PermissionNodes.check(admin, PermissionNodes.SHOP_CATALOG)).thenReturn(false);
+        assertFalse(editor.confirmUndo(admin));
+        assertEquals(Messages.noPermission().getString(), lastChat(admin));
+        assertTrue(writes.isEmpty());
+    }
+
+    @Test
+    void aConfirmationWithoutAPreviewNamesThePreviewCommand() {
+        var admin = player(true);
+        assertFalse(editor.confirmUndo(admin));
+        assertEquals(MessageText.component(Messages.SHOP_UNDO_NO_PENDING).getString(), lastChat(admin));
+    }
+
+    private String lastChat(ServerPlayer player) { return chat.get(player).getLast(); }
+
     private ShopAdminPayload.Entry entry(ShopAdminPayload payload, String item) {
         return payload.entries().stream().filter(entry -> entry.itemId().equals(item)).findFirst().orElseThrow();
     }
@@ -226,9 +360,15 @@ class ShopAdminRuntimeTest {
     private ServerPlayer player(boolean allowed) {
         var player = mock(ServerPlayer.class);
         when(player.getUUID()).thenReturn(UUID.randomUUID());
+        when(player.getServer()).thenReturn(server);
         permissions.when(() -> PermissionNodes.check(player, PermissionNodes.SHOP_CATALOG)).thenReturn(allowed);
         net.when(() -> ServerPlayNetworking.canSend(player, ShopAdminPayload.TYPE)).thenReturn(true);
         packets.put(player, new ArrayList<>());
+        chat.put(player, new ArrayList<>());
+        doAnswer(call -> {
+            chat.get(player).add(call.<Component>getArgument(0).getString());
+            return null;
+        }).when(player).sendSystemMessage(any(Component.class));
         return player;
     }
 
