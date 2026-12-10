@@ -136,6 +136,15 @@ public final class PermissionNodes {
     /** Skips the horse revival fee. For staff testing a horse without paying. */
     public static final String REVIVAL_EXEMPT = "nusacore.revival.exempt";
 
+    /** Allows reading the executing player's own playtime from the vanilla play_time statistic. */
+    public static final String PLAYTIME_VIEW = "nusacore.playtime.view";
+
+    /**
+     * Allows reading another online player's playtime with {@code /playtime <player>}. Separate from
+     * {@link #PLAYTIME_VIEW} so a server can let players see their own hours without letting them read everyone else's.
+     */
+    public static final String PLAYTIME_OTHERS = "nusacore.playtime.others";
+
     /** Reads one's own NusaID, and resolves someone else's by name. */
     public static final String IDENTITY_VIEW = "nusacore.identity.view";
 

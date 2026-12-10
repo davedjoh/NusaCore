@@ -55,6 +55,8 @@ The active permission nodes are listed in
 | `nusacore.currency.balance` | `/scrip`, NusaHUD Scrip row | Reads only the player's own balance. The sidebar also needs `nusacore.hud.land`. |
 | `nusacore.currency.admin.grant` | `/scrip grant <player> <amount>` | Creates Scrip for an online target. Grant separately to a trusted operator if needed. |
 | `nusacore.currency.pay` | `/pay <player> <amount>` | Sends Scrip already in the wallet to an online player. Cannot create or destroy Scrip. |
+| `nusacore.playtime.view` | `/playtime` | Reads the caller's own vanilla `play_time` counter. Nothing is stored by NusaCore. |
+| `nusacore.playtime.others` | `/playtime <player>` | Reads another **online** player's counter. Separate from the self node so own hours can be public without exposing everyone's. |
 | `nusacore.profile.view` | Reserved profile panel | The restored 0.4.1 book has no Profil bookmark; `/nusaid` uses `nusacore.identity.view`. |
 | `nusacore.guild.create` | `/guild create <name>` | Charges the founder the configured price. Refused without a price and cap in `config/nusacore-guild.json`. |
 | `nusacore.guild.info` | `/guild`, `/guild info [name]` | Read-only. |

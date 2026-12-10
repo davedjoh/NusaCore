@@ -300,6 +300,11 @@ public final class Messages {
     public static final String SHOP_MENU_PRICE = "nusacore.shop.menu.price";
     public static final String SHOP_MENU_PRICE_PENALTY = "nusacore.shop.menu.price.penalty";
 
+    // --- Playtime -------------------------------------------------------------
+    public static final String PLAYTIME_SELF = "nusacore.playtime.self";
+    public static final String PLAYTIME_OTHER = "nusacore.playtime.other";
+    public static final String PLAYTIME_TARGET_OFFLINE = "nusacore.playtime.target.offline";
+
     // --- Revival --------------------------------------------------------------
     public static final String REVIVAL_NO_SCRIP = "nusacore.revival.no_scrip";
     public static final String REVIVAL_CHARGED = "nusacore.revival.charged";

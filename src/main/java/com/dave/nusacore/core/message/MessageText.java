@@ -361,6 +361,11 @@ public final class MessageText {
             Map.entry(Messages.SHOP_MENU_UNAVAILABLE, "Toko tidak tersedia"),
             Map.entry(Messages.SHOP_MENU_PRICE, "%s Scrip"),
             Map.entry(Messages.SHOP_MENU_PRICE_PENALTY, "%s Scrip  (%s%%)"),
+            // --- Playtime --------------------------------------------------------
+            Map.entry(Messages.PLAYTIME_SELF, "You have played %s."),
+            Map.entry(Messages.PLAYTIME_OTHER, "%s has played %s."),
+            Map.entry(Messages.PLAYTIME_TARGET_OFFLINE,
+                    "That player must be online. Playtime is read from the live session."),
             // --- Revival ---------------------------------------------------------
             Map.entry(Messages.REVIVAL_NO_SCRIP,
                     "Reviving a horse costs %s Scrip and your wallet does not have it."),
