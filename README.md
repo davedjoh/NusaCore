@@ -2,7 +2,7 @@
 
 NusaCore is a client and server mod for **Minecraft Java Edition 1.21.1 on Fabric**. Players install the modpack. The server is authoritative; clients render approved state and send validated requests.
 
-Implemented code: the bootstrap lifecycle, `/lobby`, persistent claims, nearby claim outlines and stick inspection, the `/menu` book with land actions, the NusaCore sidebar HUD, the Scrip wallet/ledger with `/scrip`, online-player admin grants and `/pay`, NusaID with `/nusaid`, playtime from the vanilla counter with `/playtime`, guild core with `/guild`, the quest engine with `/quest` and shipped quest content from `config/nusacore-quests.json`, the Scrip shop with its keeper NPC, tax collection with `/tax`, a horse revival fee, and a two-horse cap per player. The guild tree, referral rewards, company tax, and claim expiry policy remain unimplemented or deferred. Code presence is not deployment or dedicated-server acceptance.
+Implemented code: the bootstrap lifecycle, `/lobby`, persistent claims, nearby claim outlines and stick inspection, the `/menu` book with land actions, the NusaCore sidebar HUD, the Scrip wallet/ledger with `/scrip`, online-player admin grants and `/pay`, NusaID with `/nusaid`, playtime from the vanilla counter with `/playtime`, a staff economy report with `/economy stats`, guild core with `/guild`, the quest engine with `/quest` and shipped quest content from `config/nusacore-quests.json`, the Scrip shop with its keeper NPC, tax collection with `/tax`, a horse revival fee, and a two-horse cap per player. The guild tree, referral rewards, company tax, and claim expiry policy remain unimplemented or deferred. Code presence is not deployment or dedicated-server acceptance.
 
 ## Command conventions
 

@@ -16,9 +16,10 @@ already running on PROD.
 - `/shop quote <item> <jumlah>` estimates one sale in chat with the seller's own bulk penalty. It is read-only: no items leave the inventory, no wallet or ledger row is written, and the penalty does not move.
 - `/shop admin undo` previews the newest committed catalog change of the current run and `undo confirm` saves its inverse. The confirmation is bound to the admin and the catalog revision, is refused once any newer edit lands, and is persisted through the same atomic config write. One slot, no history and no redo; an unapproved legacy item is not priced again.
 - `/playtime` reads the vanilla `play_time` statistic: own hours with `nusacore.playtime.view`, another online player with `nusacore.playtime.others`. NusaCore stores no playtime of its own, and an offline name is refused.
+- `/economy stats [days]` prints a staff-only report: how many wallets hold Scrip, the total supply, the mean and nearest-rank median/p25/p90, the richest tenth's share, and the window's faucet, sink and net. Transfers are excluded from faucet and sink because they create and destroy nothing. The report reads the wallet cache and one aggregate ledger query; it never writes.
 - The decision log records GQ-085: a future shop buy side uses finite stock resold from what players sold, deferred until players accumulate Scrip.
 
-- `gradlew.bat build --offline` on Java 21 passed 878 tests in 107 suites with no failures. Jar `nusacore-0.4.3-dev.jar`, SHA256 `65E194D9A802D40402019696D1162CF7B60D30521C40A9DFFAA2AF2BD8B9C09D`.
+- `gradlew.bat build --offline` on Java 21 passed 888 tests in 109 suites with no failures. Jar `nusacore-0.4.3-dev.jar`, SHA256 `62AE9238E0015DCCE8BEA0A091F5FEF79D7CE1356EC2AAA6BC0856BD75532E77`.
 - A local Fabric 1.21.1 client and dedicated server with LuckPerms read `/shop quote minecraft:diamond 20` as 495 at a base price of 25, saw the editor move the price to 30 and the quote rise to 594, then `/shop admin undo` previewed and restored 25 so the quote read 495 again. The config ended at 25, the wallet stayed at 500, and no `SHOP_SALE` row was written.
 - A second local run joined a fresh world and `/playtime` answered `You have played under a minute.` from the vanilla counter.
 

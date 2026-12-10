@@ -6,8 +6,10 @@ import com.dave.nusacore.core.storage.StorageResult;
 
 import java.time.Instant;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.UUID;
@@ -116,6 +118,34 @@ public final class CurrencyService {
         synchronized (stateLock) {
             if (closed || !ready || unavailable) return OptionalLong.empty();
             return OptionalLong.of(balances.getOrDefault(playerId, 0L));
+        }
+    }
+
+    /** A copy of every cached wallet, for read-only monitoring. Empty while storage is not ready. */
+    public Optional<Map<UUID, Long>> wallets() {
+        synchronized (stateLock) {
+            if (closed || !ready || unavailable) return Optional.empty();
+            return Optional.of(Map.copyOf(balances));
+        }
+    }
+
+    /**
+     * Reads per-reason ledger totals since an instant. This is monitoring only: it never writes and never changes a
+     * cached balance, so a report cannot disagree with the wallets it is printed beside.
+     */
+    public CompletableFuture<StorageResult<List<CurrencyRepository.ReasonTotal>>> reasonTotals(Instant since) {
+        Objects.requireNonNull(since, "since");
+        synchronized (stateLock) {
+            if (closed) return closedFuture("currency service is closed");
+            if (!ready || unavailable) {
+                return CompletableFuture.completedFuture(StorageResult.failure(StorageFailure.NOT_READY,
+                        unavailable ? "currency storage is unavailable" : "currency storage is loading"));
+            }
+        }
+        try {
+            return repository.reasonTotals(since);
+        } catch (RuntimeException failure) {
+            return failedFuture(StorageFailure.FAILURE, failure.toString());
         }
     }
 

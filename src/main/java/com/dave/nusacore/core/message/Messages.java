@@ -305,6 +305,12 @@ public final class Messages {
     public static final String PLAYTIME_OTHER = "nusacore.playtime.other";
     public static final String PLAYTIME_TARGET_OFFLINE = "nusacore.playtime.target.offline";
 
+    // --- Economy monitoring ---------------------------------------------------
+    public static final String ECONOMY_SUPPLY = "nusacore.economy.supply";
+    public static final String ECONOMY_FLOW = "nusacore.economy.flow";
+    public static final String ECONOMY_TOP = "nusacore.economy.top";
+    public static final String ECONOMY_EMPTY = "nusacore.economy.empty";
+
     // --- Revival --------------------------------------------------------------
     public static final String REVIVAL_NO_SCRIP = "nusacore.revival.no_scrip";
     public static final String REVIVAL_CHARGED = "nusacore.revival.charged";

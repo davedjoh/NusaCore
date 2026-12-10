@@ -100,6 +100,11 @@ class ClaimHudRuntimeTest {
             return CompletableFuture.completedFuture(StorageResult.failure(
                     com.dave.nusacore.core.storage.StorageFailure.FAILURE, "this fake does not implement transfers"));
         }
+        @Override public CompletableFuture<StorageResult<java.util.List<
+                com.dave.nusacore.core.currency.CurrencyRepository.ReasonTotal>>> reasonTotals(
+                java.time.Instant since) {
+            return CompletableFuture.completedFuture(StorageResult.success(java.util.List.of()));
+        }
         @Override public void close() { }
     }
 }

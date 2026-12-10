@@ -366,6 +366,12 @@ public final class MessageText {
             Map.entry(Messages.PLAYTIME_OTHER, "%s has played %s."),
             Map.entry(Messages.PLAYTIME_TARGET_OFFLINE,
                     "That player must be online. Playtime is read from the live session."),
+            // --- Economy monitoring ----------------------------------------------
+            Map.entry(Messages.ECONOMY_SUPPLY,
+                    "Economy: %s wallets hold %s Scrip. Median %s, p25 %s, p90 %s; the richest tenth hold %s%%."),
+            Map.entry(Messages.ECONOMY_FLOW, "Last %s day(s): faucet %s, sink %s, net %s Scrip."),
+            Map.entry(Messages.ECONOMY_TOP, "Biggest source: %s. Biggest sink: %s."),
+            Map.entry(Messages.ECONOMY_EMPTY, "No Scrip is in circulation yet."),
             // --- Revival ---------------------------------------------------------
             Map.entry(Messages.REVIVAL_NO_SCRIP,
                     "Reviving a horse costs %s Scrip and your wallet does not have it."),

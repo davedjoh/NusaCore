@@ -327,6 +327,35 @@ class SqliteCurrencyRepositoryTest {
         releaseWorker.countDown();
     }
 
+    @Test
+    void reasonTotalsGroupTheLedgerByReasonInsideTheWindow() throws Exception {
+        try (var repository = SqliteCurrencyRepository.open(directory.resolve("currency.db"), WORKER)) {
+            await(repository.apply(new CurrencyMutation(UUID.randomUUID(), PLAYER, 100,
+                    CurrencyReason.SHOP_SALE, null, TIME)));
+            await(repository.apply(new CurrencyMutation(UUID.randomUUID(), PLAYER, 40,
+                    CurrencyReason.SHOP_SALE, null, TIME.plusSeconds(60))));
+            await(repository.apply(new CurrencyMutation(UUID.randomUUID(), PLAYER, -30,
+                    CurrencyReason.TAX_CLAIM, null, TIME.plusSeconds(120))));
+            await(repository.apply(new CurrencyMutation(UUID.randomUUID(), PLAYER, 7,
+                    CurrencyReason.ADMIN_GRANT, null, TIME.minusSeconds(3600))));
+
+            var inside = await(repository.reasonTotals(TIME)).valueOrNull();
+            assertEquals(java.util.Map.of(CurrencyReason.SHOP_SALE.name(), 140L,
+                    CurrencyReason.TAX_CLAIM.name(), -30L), totals(inside));
+            var all = await(repository.reasonTotals(TIME.minusSeconds(7200))).valueOrNull();
+            assertEquals(3, all.size(), "an older grant is included only in the wider window");
+            assertEquals(117, await(repository.loadAll()).valueOrNull().balances().get(PLAYER),
+                    "reading totals must not change a wallet");
+        }
+    }
+
+    private static java.util.Map<String, Long> totals(
+            java.util.List<com.dave.nusacore.core.currency.CurrencyRepository.ReasonTotal> totals) {
+        var map = new java.util.TreeMap<String, Long>();
+        for (var total : totals) map.put(total.reason(), total.total());
+        return map;
+    }
+
     private static CurrencyMutation mutation(UUID operation, long delta) {
         return new CurrencyMutation(operation, PLAYER, delta, CurrencyReason.ADMIN_GRANT, "test", TIME);
     }

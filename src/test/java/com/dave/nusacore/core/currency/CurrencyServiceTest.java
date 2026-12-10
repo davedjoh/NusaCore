@@ -330,6 +330,10 @@ class CurrencyServiceTest {
             pendingTransfer = nextTransfer;
             return nextTransfer;
         }
+        @Override public CompletableFuture<StorageResult<java.util.List<CurrencyRepository.ReasonTotal>>> reasonTotals(
+                java.time.Instant since) {
+            return CompletableFuture.completedFuture(StorageResult.success(java.util.List.of()));
+        }
         @Override public void close() { }
     }
 }

@@ -8,6 +8,7 @@ import com.dave.nusacore.server.claim.ClaimCommands;
 import com.dave.nusacore.server.claim.ClaimInspectRuntime;
 import com.dave.nusacore.server.currency.PayCommands;
 import com.dave.nusacore.server.currency.ScripCommands;
+import com.dave.nusacore.server.economy.EconomyCommands;
 import com.dave.nusacore.server.guild.GuildCommands;
 import com.dave.nusacore.server.playtime.PlaytimeCommands;
 import com.dave.nusacore.server.quest.QuestCommands;
@@ -81,6 +82,7 @@ public final class NusaCoreServer {
             scripCommands.register(dispatcher);
             payCommands.register(dispatcher);
             PlaytimeCommands.register(dispatcher);
+            EconomyCommands.register(dispatcher, () -> CurrencyStorageLifecycle.service().orElse(null));
             guildCommands.register(dispatcher);
             questCommands.register(dispatcher);
             taxCommands.register(dispatcher);

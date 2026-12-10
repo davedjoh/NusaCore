@@ -130,6 +130,29 @@ public final class SqliteCurrencyRepository implements CurrencyRepository {
     }
 
     @Override
+    public CompletableFuture<StorageResult<List<CurrencyRepository.ReasonTotal>>> reasonTotals(Instant since) {
+        Objects.requireNonNull(since, "since");
+        return submit(() -> reasonTotalsNow(since));
+    }
+
+    /** Reads the ledger only. {@code occurred_at} is stored as an ISO instant, so a string compare orders it. */
+    private StorageResult<List<CurrencyRepository.ReasonTotal>> reasonTotalsNow(Instant since) throws SQLException {
+        List<CurrencyRepository.ReasonTotal> totals = new ArrayList<>();
+        try (Connection connection = source.getConnection();
+                PreparedStatement statement = connection.prepareStatement(
+                        "SELECT reason, SUM(delta) FROM currency_transactions WHERE occurred_at >= ?"
+                                + " GROUP BY reason ORDER BY reason")) {
+            statement.setString(1, since.toString());
+            try (ResultSet result = statement.executeQuery()) {
+                while (result.next()) {
+                    totals.add(new CurrencyRepository.ReasonTotal(result.getString(1), result.getLong(2)));
+                }
+            }
+        }
+        return StorageResult.success(totals);
+    }
+
+    @Override
     public void close() {
         if (!closed.compareAndSet(false, true)) return;
         java.util.List<Runnable> queued;

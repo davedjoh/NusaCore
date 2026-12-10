@@ -2,6 +2,7 @@ package com.dave.nusacore.core.currency;
 
 import com.dave.nusacore.core.storage.StorageResult;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -20,8 +21,24 @@ public interface CurrencyRepository extends AutoCloseable {
      */
     CompletableFuture<StorageResult<CurrencyTransferResult>> transfer(CurrencyTransfer transfer);
 
+    /**
+     * Totals per ledger reason since an instant, for read-only economy monitoring.
+     *
+     * <p>This never writes and never changes a balance. Transfers appear as their own reason pair, so a caller that
+     * wants creation and destruction can leave {@code TRANSFER_IN} and {@code TRANSFER_OUT} out and treat the rest as
+     * faucet and sink.
+     */
+    CompletableFuture<StorageResult<List<ReasonTotal>>> reasonTotals(Instant since);
+
     @Override
     void close();
+
+    /** One reason's net Scrip movement over the queried window. */
+    record ReasonTotal(String reason, long total) {
+        public ReasonTotal {
+            if (reason == null || reason.isBlank()) throw new IllegalArgumentException("blank reason");
+        }
+    }
 
     record CurrencySnapshot(Map<UUID, Long> balances, List<String> unreadableRows, long lastLedgerId) {
         public CurrencySnapshot {

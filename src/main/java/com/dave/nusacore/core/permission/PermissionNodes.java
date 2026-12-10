@@ -145,6 +145,12 @@ public final class PermissionNodes {
      */
     public static final String PLAYTIME_OTHERS = "nusacore.playtime.others";
 
+    /**
+     * Allows {@code /economy stats}: the wallet distribution and the faucet/sink totals of the ledger. Staff only; the
+     * report describes every player's balance, not the caller's.
+     */
+    public static final String ECONOMY_STATS = "nusacore.economy.stats";
+
     /** Reads one's own NusaID, and resolves someone else's by name. */
     public static final String IDENTITY_VIEW = "nusacore.identity.view";
 
