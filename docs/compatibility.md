@@ -23,6 +23,7 @@ already running on PROD.
 - `gradlew.bat build --offline` on Java 21 passed 896 tests in 110 suites with no failures. Jar `nusacore-0.4.3-dev.jar`, SHA256 `557FBA48BCF4465060913126BD4799EE9405FAF276F3635E2F420A84CBA2D905`.
 - A local Fabric 1.21.1 client and dedicated server with LuckPerms read `/shop quote minecraft:diamond 20` as 495 at a base price of 25, saw the editor move the price to 30 and the quote rise to 594, then `/shop admin undo` previewed and restored 25 so the quote read 495 again. The config ended at 25, the wallet stayed at 500, and no `SHOP_SALE` row was written.
 - A second local run joined a fresh world and `/playtime` answered `You have played under a minute.` from the vanilla counter.
+- A third local run joined a fresh world, played 160 ticks and quit; on the next start the economy database had schema version 2 and exactly one `currency_player_days` row for that player: WITA day `2026-12-10`, balance 0, play ticks 164. The row came from the disconnect hook, not from a manual command.
 
 ## 0.4.2-dev: Penjual catalog editor
 
